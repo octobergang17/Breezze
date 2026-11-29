@@ -308,6 +308,12 @@ class NativeGuestTests(unittest.TestCase):
         self.assertEqual(client.get_watch_playlist(VID)["tracks"][0]["videoId"], VID)
         self.assertEqual(client.get_watch_playlist(VID, limit=50, radio=True)["tracks"][0]["videoId"], VID)
         self.assertEqual(seen[-1][1]["playlistId"], "RDAMVM" + VID)
+        self.assertEqual(seen[-1][1]["params"], "wAEB")
+        self.assertTrue(seen[-1][1]["enablePersistentPlaylistPanel"])
+        self.assertTrue(seen[-1][1]["isAudioOnly"])
+        self.assertEqual(seen[-1][1]["tunerSettingValue"], "AUTOMIX_SETTING_NORMAL")
+        self.assertNotIn("watchEndpointMusicSupportedConfigs", seen[-1][1])
+        self.assertIn("watchEndpointMusicSupportedConfigs", seen[-2][1])
         self.assertEqual(legacy.calls, [])
 
     def test_native_public_home_artist_queue_fallback_and_validation(self):
@@ -409,6 +415,7 @@ class NativeGuestTests(unittest.TestCase):
                          "PL0123456789ABCDE")
         self.assertEqual(reqs[0]["browseId"], "FEmusic_moods_and_genres")
         self.assertEqual(reqs[-1]["params"], "EgWKAQIIAWo")
+        self.assertEqual(reqs[-1]["browseId"], "FEmusic_moods_and_genres_category")
         self.assertEqual(legacy.calls, [])
 
     def test_explore_and_moods_public_fallback(self):
@@ -500,6 +507,29 @@ class NativeGuestTests(unittest.TestCase):
             guest.get_charts("Tz")
         with self.assertRaises(ValueError):
             guest.get_artist_albums("UCArtist987654321", "?bad")
+
+    def test_public_watch_queue_preserves_provider_lyrics_and_related_tabs(self):
+        queue = {"contents": [
+            {"playlistPanelVideoRenderer": {"title": {"runs": [{"text": "First"}]},
+                                            "videoId": VID}},
+            {"playlistPanelVideoRenderer": {"title": {"runs": [{"text": "Second"}]},
+                                            "videoId": NEXT_ID}},
+        ], "tabs": [
+            {"tabRenderer": {"endpoint": {"browseEndpoint": {
+                "browseId": "MPLYt12345",
+                "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_TRACK_LYRICS"}}}}}},
+            {"tabRenderer": {"endpoint": {"browseEndpoint": {
+                "browseId": "MPSrelated123",
+                "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_TRACK_RELATED"}}}}}},
+        ]}
+        result = parse_watch_queue(queue, VID)
+        self.assertEqual([item["videoId"] for item in result["tracks"]], [VID, NEXT_ID])
+        self.assertEqual(result["lyrics"], "MPLYt12345")
+        self.assertEqual(result["related"], "MPSrelated123")
 
     def test_status_error_never_leaks_session_data(self):
         class BadLegacy(Legacy):
