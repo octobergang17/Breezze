@@ -905,3 +905,16 @@
   }
   .breezze-experience .offline-play>img{width:20px;height:20px}
 }
+
+.breezze-experience .offline-playback-failure{
+  display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+  padding:20px;background:#1c1c20;border:1px solid #5a5157;
+  border-radius:12px;color:#f4eeee;
+}
+.breezze-experience .offline-playback-failure>p{
+  flex:1;min-width:200px;line-height:1.5;font-size:13px;
+}
+.breezze-experience .offline-playback-failure>.nav-symbol{
+  width:25px;height:25px;
+}
+.breezze-experience .offline-playback-failure button{min-height:44px}
