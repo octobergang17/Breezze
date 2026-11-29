@@ -249,7 +249,10 @@ export function App() {
   useEffect(()=>()=>radioAbortRef.current?.abort(),[]);
   const [radioLoading,setRadioLoading] = useState(false);
   const [radioError,setRadioError] = useState<string|null>(null);
+  const [soundCloudTrack, setSoundCloudTrack] = useState("");
   const [searchText, setSearchText] = useState("");
+  const soundCloudLink = searchText.trim().match(/^https:\/\/(?:www\.)?soundcloud\.com\/([a-z0-9_-]+\/[a-z0-9_-]+)\/?(?:\?[^#]*)?$/i);
+  const soundCloudUrl = soundCloudLink ? "https://soundcloud.com/" + soundCloudLink[1] : "";
   const [category, setCategory] = useState<CatalogCategory>("songs");
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
@@ -607,7 +610,7 @@ export function App() {
     // completion. A slow or aborted request must never display old suggestions.
     setSearchResults([]);setCatalogResults([]);setArtistResults([]);
     setSearchError(null);
-    if (page !== "search" || !searchText.trim()) {
+    if (page !== "search" || soundCloudUrl || !searchText.trim()) {
       setSearching(false);
       return;
     }
@@ -771,6 +774,7 @@ export function App() {
   }
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true) {
+    setSoundCloudTrack("");
     const requestId = ++requestSeq.current;
     radioAbortRef.current?.abort();
     radioAbortRef.current=null;
@@ -1417,8 +1421,18 @@ export function App() {
       {page==="search" && <section>
         <label htmlFor="music-search" className="search-label">Search music</label>
         <div className="search-box"><Glyph name="search"/>
-          <input id="music-search" type="search" autoComplete="off" placeholder="What do you want to listen to?"
+          <input id="music-search" type="search" autoComplete="off" placeholder="Search music or paste a SoundCloud track link"
             value={searchText} onChange={e=>setSearchText(e.target.value)}/></div>
+        {soundCloudUrl && <section aria-label="SoundCloud playback">
+          {soundCloudTrack === soundCloudUrl
+            ? <><iframe title="SoundCloud player" width="100%" height="166"
+                src={"https://w.soundcloud.com/player/?url="+encodeURIComponent(soundCloudUrl)}
+                allow="autoplay" /><button type="button" onClick={()=>setSoundCloudTrack("")}>Close SoundCloud player</button></>
+            : <button type="button" disabled={working} onClick={()=>{
+                player.current?.pause();
+                setSoundCloudTrack(soundCloudUrl);
+              }}>Open SoundCloud player</button>}
+        </section>}
         <div className="filter-scroll" role="group" aria-label="Result types">
           {(["songs","videos","artists","albums","playlists"] as CatalogCategory[]).map(item=>
             <button key={item} type="button" aria-pressed={category===item}
@@ -1519,7 +1533,7 @@ export function App() {
             <strong>{list.name}</strong><span>{list.trackIds.length} songs</span></button>)}
         </div>)}
         {(libraryView==="all"||libraryView==="downloads")&&
-          <OfflineLibraryPanel entries={offlineEntries} loading={offlineLoading}
+          <OfflineLibraryPanel key={profile.id} entries={offlineEntries} loading={offlineLoading}
             busy={offlineBusy} error={offlineError}
             onImport={file=>void importOfflineFile(file)}
             onPlay={playOfflineFile} onExport={entry=>void exportOfflineFile(entry)}

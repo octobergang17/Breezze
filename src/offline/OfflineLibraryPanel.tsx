@@ -1,3 +1,4 @@
+import { CommonsImport } from "./CommonsImport";
 import type { OfflineMediaEntry } from "./offlineMedia";
 import { iconUrl } from "../ui/icons";
 export function OfflineLibraryPanel({entries,loading,busy,error,onImport,onPlay,onExport,onRemove}:{
@@ -26,9 +27,10 @@ export function OfflineLibraryPanel({entries,loading,busy,error,onImport,onPlay,
           }}/>
       </label>
     </div>
-    <p className="offline-library-notice">Export local copy saves only a file you previously imported, where your browser supports downloads. No third-party music or videos are downloaded.
+    <p className="offline-library-notice">Export local copy saves only a file you previously imported, where your browser supports downloads. Commons imports are limited to recordings marked CC0.
       Supported files: MP3, M4A, WAV, OGG, FLAC, MP4 and WebM (up to 150 MB each).
       Import availability depends on your device storage.</p>
+    <CommonsImport onImport={onImport} disabled={busy}/>
     {error&&<p className="offline-library-error" role="alert">{error}</p>}
     {loading&&<p role="status" className="loading">Reading this device's offline files…</p>}
     {!loading&&entries.length===0&&<p className="empty">
