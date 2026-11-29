@@ -4,7 +4,7 @@
  */
 export type AppPage = "home" | "samples" | "new" | "library" | "search" |
   "activity" | "profile" | "artist" | "album" | "providerPlaylist";
-export type LibraryView = "all" | "playlists" | "liked" | "history" | "artists";
+export type LibraryView = "all" | "playlists" | "liked" | "history" | "artists" | "downloads";
 export type NavigationId = "home" | "samples" | "new" | "library" | "search";
 export type NavigationItem = {
   id: NavigationId; label: string;
@@ -41,7 +41,7 @@ export function activeMobileNavigation(page: AppPage): NavigationId {
 export function libraryViewLabel(view: LibraryView): string {
   const labels: Record<LibraryView,string> = {
     all:"All", playlists:"Playlists", liked:"Liked songs",
-    history:"Recently played", artists:"Artists",
+    history:"Recently played", artists:"Artists", downloads:"Offline files",
   };
   return labels[view];
 }
