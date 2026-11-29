@@ -1152,6 +1152,11 @@ export function App() {
     </aside>
 
     {active&&<section className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
+      <button type="button" className="player-view-toggle"
+        aria-label={expandedPlayer?"Minimize Now Playing":"Open full Now Playing"}
+        aria-expanded={expandedPlayer} onClick={()=>setExpandedPlayer(value=>!value)}>
+        <Glyph name={expandedPlayer?"minimize":"fullscreen"}/>
+      </button>
       <div className="player-details">
         <div className="small-art"><Cover track={active}/></div>
         <div className="player-title"><strong>{active.title}</strong><span>{active.artist}</span></div>
