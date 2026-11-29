@@ -212,8 +212,27 @@ export function App() {
   const [storageWarning, setStorageWarning] = useState(false);
   const [onboardName, setOnboardName] = useState("");
   const onboarding = useRef<HTMLDialogElement>(null);
-  useEffect(()=>{
-    if(!profile.onboarded && onboarding.current && !onboarding.current.open) onboarding.current.showModal();
+  useLayoutEffect(()=>{
+    const dialog=onboarding.current;
+    if(profile.onboarded || !dialog || dialog.open) return;
+    if(typeof dialog.showModal==="function"){dialog.showModal();return;}
+    // iOS 15.0–15.3 WebViews predate the native modal dialog.
+    dialog.setAttribute("open","");dialog.classList.add("legacy-dialog");
+    const background=Array.from(dialog.parentElement?.children??[]).filter(node=>node!==dialog);
+    const previousHidden=background.map(node=>node.getAttribute("aria-hidden"));
+    background.forEach(node=>node.setAttribute("aria-hidden","true"));
+    dialog.querySelector<HTMLElement>("input,button")?.focus();
+    function trapFocus(event:KeyboardEvent){
+      if(event.key!=="Tab" || !dialog) return;
+      const controls=dialog.querySelectorAll<HTMLElement>("input,button:not(:disabled)");
+      const first=controls[0],last=controls[controls.length-1];
+      if(event.shiftKey && document.activeElement===first){event.preventDefault();last?.focus();}
+      else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
+    }
+    dialog.addEventListener("keydown",trapFocus);
+    return ()=>{dialog.removeEventListener("keydown",trapFocus);
+      background.forEach((node,i)=>{if(previousHidden[i]===null)node.removeAttribute("aria-hidden");
+        else node.setAttribute("aria-hidden",previousHidden[i]!);});};
   },[profile.id,profile.onboarded]);
   const [page, setPage] = useState<Page>("home");
   const [detailOrigin,setDetailOrigin] = useState<Page>("home");
@@ -310,7 +329,7 @@ export function App() {
     useState<ProviderPlaylistDetail | null>(null);
   const [selectedPlaylist, setSelectedPlaylist] = useState<string | null>(null);
   useLayoutEffect(()=>{
-    window.scrollTo({top:0,behavior:"instant"});
+    window.scrollTo(0,0);
   },[page,libraryView,selectedPlaylist,detailTarget?.id]);
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [newProfileName, setNewProfileName] = useState("");

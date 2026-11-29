@@ -23,9 +23,8 @@ function ownToneWav(){
   if(buffer.readInt16LE(46)===0)throw new Error("Fixture unexpectedly silent");
   return buffer;
 }
-async function openOfflineLibrary(page){
-  const onboarding=page.getByRole("button",{name:"Explore everything"});
-  if(await onboarding.isVisible())await onboarding.click();
+async function openOfflineLibrary(page,firstLaunch=true){
+  if(firstLaunch) await page.getByRole("button",{name:"Explore everything"}).click();
   const mobile=page.getByRole("navigation",{name:"Mobile navigation"});
   await mobile.getByRole("button",{name:"Library",exact:true}).click();
   await page.locator(".platform-library-tabs").getByRole("button",{
@@ -54,7 +53,7 @@ test("own audio file persists offline and plays only inside Breezze",async({page
   expect(download.suggestedFilename()).toBe("My Original Recording.wav");
 
   await page.reload();
-  await openOfflineLibrary(page);
+  await openOfflineLibrary(page,false);
   await expect(row).toHaveCount(1);
   await row.getByRole("button",{name:"Play in Breezze"}).click();
   await expect(page.locator(".breezze-native-surface.audio-only")).toBeVisible();
@@ -144,7 +143,7 @@ test("a song search streams playable audio without mounting a video",async({page
   await page.setViewportSize({width:390,height:844});
   await page.goto("/");
   const onboarding=page.getByRole("button",{name:"Explore everything"});
-  if(await onboarding.isVisible())await onboarding.click();
+  await onboarding.click();
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.locator("#music-search").fill("Test Tone");
   await page.getByRole("button",{name:"Play Test Tone by QA"}).first().click();

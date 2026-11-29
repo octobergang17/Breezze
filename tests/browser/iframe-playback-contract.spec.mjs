@@ -62,7 +62,7 @@ async function playQA(page,paired=false){
   await installHarness(page,paired);
   await page.goto("/");
   const onboarding=page.getByRole("button",{name:"Explore everything"});
-  if(await onboarding.isVisible())await onboarding.click();
+  await onboarding.click();
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.locator("#music-search").fill("Original QA Playback");
   await page.getByRole("button",{name:"Play Original QA Playback by QA Composer"})
@@ -106,7 +106,7 @@ test("public SoundCloud track links open and close inside Search",async({page})=
   await page.route("https://w.soundcloud.com/player/**",route=>route.fulfill({body:"Widget contract fixture"}));
   await page.goto("/");
   const onboarding=page.getByRole("button",{name:"Explore everything"});
-  if(await onboarding.isVisible())await onboarding.click();
+  await onboarding.click();
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.getByLabel("Search music",{exact:true}).fill("https://soundcloud.com/artist/recording?utm_source=test");
   await page.getByRole("button",{name:"Open SoundCloud player"}).click();

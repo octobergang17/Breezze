@@ -101,14 +101,24 @@ Promise<OfflineMediaEntry> {
     mimeType:validated.mimeType,kind:validated.kind,
     sizeBytes:file.size,importedAt:Date.now(),
   };
-  await inDatabase(db=>new Promise<void>((resolve,reject)=>{
-    const transaction=db.transaction([ENTRY_STORE,BLOB_STORE],"readwrite");
-    transaction.objectStore(ENTRY_STORE).put(entry);
-    transaction.objectStore(BLOB_STORE).put(file,entry.id);
-    transaction.oncomplete=()=>resolve();
-    transaction.onerror=()=>reject(transaction.error||new Error("Offline import failed."));
-    transaction.onabort=()=>reject(transaction.error||new Error("Offline storage quota exceeded."));
-  }));
+  await inDatabase(async db=>{
+    const storeMedia=(content:Blob|ArrayBuffer)=>new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction([ENTRY_STORE,BLOB_STORE],"readwrite");
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error || new Error("Couldn’t save this file on your device."));
+      try {
+        tx.objectStore(BLOB_STORE).put(content,entry.id);
+        tx.objectStore(ENTRY_STORE).put(entry);
+      } catch(error) {tx.abort();reject(error);}
+    });
+    try {await storeMedia(file);}
+    catch(error) {
+      // Some WebKit stores reject File/Blob serialization but support the same bytes as an ArrayBuffer.
+      if(!(error instanceof DOMException) || !(error.name==="DataCloneError" ||
+        (error.name==="UnknownError" && /blob|file data/i.test(error.message)))) throw error;
+      await storeMedia(await file.arrayBuffer());
+    }
+  });
   return entry;
 }
 export async function listLocalMedia(ownerProfileId:string):Promise<OfflineMediaEntry[]>{
@@ -125,14 +135,17 @@ Promise<{entry:OfflineMediaEntry;blob:Blob}>{
   if(!isOfflineMediaId(id))throw new Error("Invalid offline track ID.");
   return inDatabase(async db=>{
     const tx=db.transaction([ENTRY_STORE,BLOB_STORE],"readonly");
-    const value=await requestValue(tx.objectStore(ENTRY_STORE).get(id));
+    const [value,content]=await Promise.all([
+      requestValue(tx.objectStore(ENTRY_STORE).get(id)),
+      requestValue(tx.objectStore(BLOB_STORE).get(id)),
+    ]);
     const entry=entryFromValue(value);
     if(!entry||entry.ownerProfileId!==ownerProfileId)
       throw new Error("Offline file is not available in this profile.");
-    const blob=await requestValue(tx.objectStore(BLOB_STORE).get(id));
-    if(!(blob instanceof Blob)||blob.size===0)
-      throw new Error("Offline file is missing. Import it again.");
-    return {entry,blob};
+    const blob=content instanceof ArrayBuffer ? new Blob([content],{type:entry.mimeType}) : content;
+    if(!(blob instanceof Blob)||blob.size!==entry.sizeBytes)
+      throw new Error("Offline file is missing or incomplete. Import it again.");
+    return {entry,blob:blob.type===entry.mimeType ? blob : blob.slice(0,blob.size,entry.mimeType)};
   });
 }
 export async function removeLocalMedia(id:string,ownerProfileId:string):Promise<void>{

@@ -22,7 +22,7 @@ test("backend status differentiates saturated gateway from ready gateway without
   });
   await page.goto("/");
   const onboarding=page.getByRole("button",{name:"Explore everything"});
-  if(await onboarding.isVisible())await onboarding.click();
+  await onboarding.click();
   await page.getByRole("button",{name:"Open profile and settings"}).click();
   const section=page.getByRole("region",{name:"Music connection"});
   // The backend's 503 must never masquerade as an empty music catalog.

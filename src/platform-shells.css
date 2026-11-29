@@ -1279,3 +1279,7 @@
   object-fit:cover;object-position:center 37%;filter:brightness(.65);
   mask-image:linear-gradient(90deg,transparent,#000 65%);
 }
+.breezze-experience .legacy-dialog[open] {
+  position:fixed;inset:0;z-index:60;margin:auto;isolation:isolate;display:table;height:fit-content;
+}
+.breezze-experience .legacy-dialog::before {content:"";position:fixed;inset:0;z-index:-1;background:rgb(0 0 0 / .88)}

@@ -103,7 +103,7 @@ for(const width of [320,375,768,1024,1600]){
     await installMockCatalog(page);
     await page.goto("/");
     const onboard=page.getByRole("button",{name:"Explore everything"});
-    if(await onboard.isVisible()) await onboard.click();
+    await onboard.click();
 
     const mobile=width<=920;
     await expect(page.locator(".app")).toHaveAttribute(
@@ -168,7 +168,7 @@ test("real radio API adds provider tracks to Up Next without inventing playback"
   await installMockCatalog(page);
   await page.goto("/");
   const onboarding=page.getByRole("button",{name:"Explore everything"});
-  if(await onboarding.isVisible())await onboarding.click();
+  await onboarding.click();
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.locator("#music-search").fill("Rivers");
   await page.getByRole("button",{name:"Play Rivers of Sound by Breezze QA Artist"}).first().click();
@@ -188,7 +188,7 @@ test("a mood playlist opens real provider song IDs before playback",async({page}
   await installMockCatalog(page);
   await page.goto("/");
   const onboard=page.getByRole("button",{name:"Explore everything"});
-  if(await onboard.isVisible())await onboard.click();
+  await onboard.click();
   await page.getByRole("navigation",{name:"Mobile navigation"})
     .getByRole("button",{name:"Explore",exact:true}).click();
   await page.getByRole("button",{name:/Dance & Electronic/}).click();
@@ -207,7 +207,7 @@ test("artist See all song and album actions use provider IDs",async({page})=>{
   await installMockCatalog(page);
   await page.goto("/");
   const onboard=page.getByRole("button",{name:"Explore everything"});
-  if(await onboard.isVisible())await onboard.click();
+  await onboard.click();
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.locator("#music-search").fill("Breezze");
   await page.getByRole("group",{name:"Result types"})
@@ -232,7 +232,7 @@ test("slow queue metadata must never disable manual playback controls",async({pa
   });
   await page.goto("/");
   const onboard=page.getByRole("button",{name:"Explore everything"});
-  if(await onboard.isVisible())await onboard.click();
+  await onboard.click();
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.locator("#music-search").fill("Rivers");
   const queueStarted=page.waitForRequest(request=>
@@ -357,7 +357,7 @@ test("desktop shelf arrows scroll records without moving the page sideways",asyn
 });
 
 test("a landscape touch tablet retains mobile navigation and artwork",async({browser})=>{
-  const tablet=await browser.newContext({viewport:{width:1180,height:820},hasTouch:true,isMobile:true});
+  const tablet=await browser.newContext({viewport:{width:1180,height:820},hasTouch:true});
   try {
     const page=await tablet.newPage();await installMockCatalog(page);await page.goto("/");
     await page.getByRole("button",{name:"Explore everything"}).click();
@@ -367,4 +367,16 @@ test("a landscape touch tablet retains mobile navigation and artwork",async({bro
     await expect(page.getByRole("button",{name:"Explore Breezze QA Artist"})).toBeVisible();
     await assertNoDocumentOverflow(page);
   } finally {await tablet.close();}
+});
+
+test("first launch remains usable on WebViews without native modal dialogs",async({page})=>{
+  await page.addInitScript(()=>{if(window.HTMLDialogElement)
+    Object.defineProperty(HTMLDialogElement.prototype,"showModal",{value:undefined,configurable:true});});
+  await installMockCatalog(page);await page.goto("/");
+  const dialog=page.getByRole("dialog",{name:"What do you like to hear?"});
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("main")).toHaveAttribute("aria-hidden","true");
+  await dialog.getByRole("button",{name:"Explore everything"}).click();
+  await expect(page.locator("main")).not.toHaveAttribute("aria-hidden","true");
+  await expect(page.getByRole("heading",{name:"Listen now"})).toBeVisible();
 });
