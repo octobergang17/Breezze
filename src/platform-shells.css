@@ -1035,3 +1035,34 @@
   .breezze-experience .provider-mood-tile{transition:none}
   .breezze-experience .provider-mood-tile:hover{transform:none}
 }
+
+/* Extended provider discography loads only when explicitly requested;
+ * no fake album/single/song items and no hardcoded content. */
+.breezze-experience .artist-more-discography{
+  padding:19px 0;margin:17px 0 28px;
+  border-top:1px solid #38383f;border-bottom:1px solid #38383f;
+}
+.breezze-experience .artist-more-discography>h2{
+  font-size:clamp(20px,2vw,25px);margin:0 0 16px;
+  letter-spacing:-.04em;
+}
+.breezze-experience .artist-more-actions{
+  display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:18px;
+}
+.breezze-experience .artist-more-actions button{
+  display:flex;align-items:center;gap:8px;min-height:44px;
+  padding:10px 16px;border:1px solid #494950;border-radius:100px;
+  color:#f2f2f5;background:#242429;font-size:12px;font-weight:720;
+}
+.breezze-experience .artist-more-actions button:hover:not(:disabled){
+  background:#39393f;border-color:#92929d;
+}
+.breezze-experience .artist-more-actions button[aria-pressed="true"]{
+  background:#f4f4f4;color:#111;border-color:#fff;
+}
+.breezze-experience .artist-more-actions button[aria-pressed="true"] .nav-symbol{
+  filter:invert(1);
+}
+.breezze-experience .artist-more-actions button:disabled{opacity:.62}
+.breezze-experience .artist-more-actions .nav-symbol{width:17px;height:17px}
+.breezze-experience .artist-more-results{display:grid;gap:15px;min-width:0}
