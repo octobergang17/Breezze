@@ -49,12 +49,9 @@ class MusicDiscoveryProvider:
         self.calls.append(("get_mood_categories",))
         return {"Genres": [{"title": "Dance", "params": MOOD}]}
 
-    def get_moods_genres(self, params):
-        self.calls.append(("get_moods_genres", params))
-        return [{"title": "Dance & Electronic", "contents": [
-            {"videoId": SONG, "title": "Real song", "artists": [{"name": "Real Artist"}]},
-            {"playlistId": "PLaaaaaaaaaaa", "title": "Playlist"},
-        ]}]
+    def get_mood_playlists(self, params):
+        self.calls.append(("get_mood_playlists", params))
+        return [{"playlistId": "PLaaaaaaaaaaa", "title": "Real Dance Playlist"}]
 
 
 class ProviderSongsTests(unittest.TestCase):
@@ -80,15 +77,15 @@ class ProviderSongsTests(unittest.TestCase):
                 self.assertEqual(dispatch(self.source,path)[0],400)
         self.assertEqual(self.client.calls, [])
 
-    def test_real_moods_and_browsed_category_tracks(self):
+    def test_real_moods_and_browsed_category_playlists(self):
         status, categories = dispatch(self.source, "/v1/moods")
         self.assertEqual(status, 200)
         self.assertEqual(categories["Genres"][0]["params"], MOOD)
         status, shelves = dispatch(self.source, "/v1/moods/" + MOOD)
         self.assertEqual(status, 200)
-        self.assertEqual(shelves[0]["contents"][0]["videoId"], SONG)
+        self.assertEqual(shelves[0]["playlistId"], "PLaaaaaaaaaaa")
         self.assertEqual(self.client.calls, [
-            ("get_mood_categories",),("get_moods_genres", MOOD),
+            ("get_mood_categories",),("get_mood_playlists", MOOD),
         ])
 
     def test_artist_full_songs_and_videos_follow_real_browse_pointers(self):
