@@ -13,6 +13,7 @@ type Props = {
   favorites: readonly LibraryTrack[];
   history: readonly LibraryTrack[];
   following: readonly string[];
+  offlineCount: number;
   onView: (view: LibraryView) => void;
   onCreate: () => void;
   onOpenPlaylist: (id: string) => void;
@@ -24,7 +25,7 @@ type Props = {
  * List contains only current profile metadata, never an invented catalog.
  */
 export function DesktopLibraryPanel({
-  playlists, favorites, history, following, onView,
+  playlists, favorites, history, following, offlineCount, onView,
   onCreate, onOpenPlaylist, onPlay, onArtist,
 }: Props) {
   const [filter, setFilter] = useState<"all" | "playlists" | "artists">("all");
@@ -92,6 +93,17 @@ export function DesktopLibraryPanel({
           </span>
           <span className="desktop-library-item-text">
             <strong>Recently played</strong><small>{history.length} tracks</small>
+          </span>
+        </button>
+      </div>}
+      {!needle && filter === "all" && <div role="listitem">
+        <button type="button" className="desktop-library-item"
+          onClick={() => onView("downloads")}>
+          <span className="desktop-library-thumb desktop-library-recent-art">
+            <img src={iconUrl("downloads")} alt="" />
+          </span>
+          <span className="desktop-library-item-text">
+            <strong>Offline files</strong><small>{offlineCount} files on this device</small>
           </span>
         </button>
       </div>}
