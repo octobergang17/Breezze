@@ -130,7 +130,8 @@ export function App() {
       // A descriptor is NOT proof that audio is playing: await real IFrame events.
       setPlayerUrl(info.embedUrl);
       setActive(track);
-      setHistory(previous => [track, ...previous.filter(t => t.id !== track.id)].slice(0, 100));
+      // Playback metadata resolution alone is not a play event. History is
+      // recorded only after the official YouTube player reports PLAYING.
       try {
         const next = await getQueue(track.id);
         if (requestId === requestSeq.current) setQueue(next.length ? next : [track]);
@@ -262,6 +263,9 @@ export function App() {
           onSignal={signal => {
             const requestId = session.requestId;
             setSession(previous => advanceSession(previous, { ...signal, requestId }));
+            if (signal.type === "PLAYING") {
+              setHistory(previous => [active, ...previous.filter(t => t.id !== active.id)].slice(0, 100));
+            }
             if (signal.type === "ENDED" && nextTrack) void play(nextTrack);
             if (signal.type === "BLOCKED" || signal.type === "ERROR" || signal.type === "AUTOPLAY_BLOCKED") setError(signal.message);
           }}/>
