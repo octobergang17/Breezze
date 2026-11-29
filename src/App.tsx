@@ -1177,7 +1177,49 @@ export function App() {
                 <Glyph name={profile.following.includes(artistDetail.title)?"check":"plus"}/>
                 {profile.following.includes(artistDetail.title)?"Following":"Follow artist"}
               </button></div></div>
-          <Shelf title="Songs" tracks={artistDetail.tracks} onPlay={play} activeId={active?.id}/>
+          <div className="platform-artist-actions">
+            <button type="button" className="primary-action"
+              disabled={!artistDetail.tracks.length}
+              onClick={()=>playCollection(artistDetail.tracks)}>
+              <Glyph name="play"/> Play popular tracks
+            </button>
+          </div>
+          <Shelf title="Popular songs" tracks={artistDetail.tracks}
+            onPlay={play} activeId={active?.id}/>
+          {!!artistDetail.videos.length&&<Shelf title="Music videos"
+            subtitle="Open video playback inside Breezze" tracks={artistDetail.videos}
+            onPlay={play} activeId={active?.id}/>}
+          {!!artistDetail.albums.length&&<section className="shelf" aria-label="Artist albums">
+            <h2>Albums</h2><div className="catalog-grid">
+              {artistDetail.albums.map(card=><button type="button" className="catalog-card"
+                key={card.id} onClick={()=>openAlbum(card)}>
+                <span className="catalog-art">{card.artwork?<img src={card.artwork} alt=""/>:
+                  <Glyph name="albums"/>}</span>
+                <strong>{card.title}</strong><small>{card.subtitle}</small>
+              </button>)}
+            </div>
+          </section>}
+          {!!artistDetail.singles.length&&<section className="shelf" aria-label="Artist singles">
+            <h2>Singles & EPs</h2><div className="catalog-grid">
+              {artistDetail.singles.map(card=><button type="button" className="catalog-card"
+                key={card.id} onClick={()=>openAlbum(card)}>
+                <span className="catalog-art">{card.artwork?<img src={card.artwork} alt=""/>:
+                  <Glyph name="albums"/>}</span>
+                <strong>{card.title}</strong><small>{card.subtitle}</small>
+              </button>)}
+            </div>
+          </section>}
+          {!!artistDetail.relatedArtists.length&&<section className="shelf"
+            aria-label="Fans also like">
+            <h2>Fans also like</h2><div className="artist-grid">
+              {artistDetail.relatedArtists.map(card=><button type="button"
+                className="artist-card" key={card.id} onClick={()=>openArtist(card)}>
+                <span className="artist-photo">{card.artwork?<img src={card.artwork} alt=""/>:
+                  <Glyph name="artists"/>}</span>
+                <strong>{card.title}</strong>
+              </button>)}
+            </div>
+          </section>}
         </>:<p role="status" className="loading">Loading artist information…</p>}
       </section>}
       {page==="album"&&<section className="detail-screen">
@@ -1185,6 +1227,13 @@ export function App() {
         {albumDetail?<><div className="detail-hero">
           <div className="detail-art">{albumDetail.artwork?<img src={albumDetail.artwork} alt=""/>:
             <Glyph name="albums"/>}</div><div><span className="eyebrow">ALBUM</span><h2>{albumDetail.title}</h2></div></div>
+          <div className="platform-artist-actions">
+            <button type="button" className="primary-action"
+              disabled={!albumDetail.tracks.length}
+              onClick={()=>playCollection(albumDetail.tracks)}>
+              <Glyph name="play"/> Play album
+            </button>
+          </div>
           <Shelf title="Tracklist" tracks={albumDetail.tracks} onPlay={play} activeId={active?.id}/>
         </>:<p role="status" className="loading">Loading album…</p>}
       </section>}
