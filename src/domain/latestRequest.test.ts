@@ -13,12 +13,12 @@ test("older artist response cannot overwrite a newer album detail",async()=>{
   const gate=new LatestRequest();
   const old=deferred<string>(),current=deferred<string>();
   const seen:string[]=[];
-  let oldSignal:AbortSignal|null=null;
-  gate.run(signal=>{oldSignal=signal;return old.promise;},x=>seen.push(x),
+  const observed:{signal?:AbortSignal}={};
+  gate.run(signal=>{observed.signal=signal;return old.promise;},x=>seen.push(x),
     ()=>seen.push("old failed"));
   await flush();
   gate.run(()=>current.promise,x=>seen.push(x),()=>seen.push("current failed"));
-  assert.equal(oldSignal?.aborted,true);
+  assert.equal(observed.signal?.aborted,true);
   old.resolve("Stale artist");
   current.resolve("Actual album");
   await flush();
