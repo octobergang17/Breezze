@@ -933,3 +933,39 @@
     transition:none;transform:none!important;
   }
 }
+
+
+/* True OLED, silent-white provider capability status (never false download buttons). */
+.breezze-experience .source-capability-list{
+  display:grid;gap:8px;margin:18px 0;
+}
+.breezze-experience .source-capability-row{
+  display:flex;gap:12px;align-items:center;justify-content:space-between;
+  padding:14px 15px;background:#0d0d0d;border:1px solid #333;
+  border-radius:14px;min-height:72px;
+}
+.breezze-experience .source-capability-row>div{
+  min-width:0;display:grid;gap:7px;
+}
+.breezze-experience .source-capability-row strong{
+  font-size:14px;line-height:1.35;color:#fff;
+}
+.breezze-experience .source-capability-row small{
+  color:#bcbcbc;font-size:12px;line-height:1.4;
+}
+.breezze-experience .source-ready{
+  flex:none;font-size:11px;font-weight:700;color:#c4c4c4;
+  border:1px solid #626262;padding:7px 11px;
+  border-radius:999px;white-space:nowrap;
+}
+.breezze-experience .source-ready.is-ready{
+  background:#f2f2f2;color:#050505;border-color:#fff;
+}
+.breezze-experience .source-privacy-note{
+  color:#c4c4c4;line-height:1.65;font-size:13px;
+}
+@media(max-width:580px){
+  .breezze-experience .source-capability-row{
+    align-items:start;flex-direction:column;
+  }
+}
