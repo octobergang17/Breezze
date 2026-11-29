@@ -24,6 +24,27 @@ class MusicDiscoveryProvider:
             {"videoId": NEXT, "title": "Radio recommendation", "artists": [{"name": "Real Artist"}]},
         ], "playlistId": "RDAMVM" + SONG, "lyrics": "MPLYt_AbCd"}
 
+    def get_artist(self, artist):
+        self.calls.append(("get_artist", artist))
+        return {
+            "name": "Real Artist",
+            "songs": {"browseId": "VLPLMpM3Z0118S42R1npOhcjoakLIv1aqnS1"},
+            "videos": {"browseId": "VLPLMpM3Z0118S5xuNckw1HUcj1D021AnMEB"},
+            "albums": {"browseId": "UCartist12345678", "params": "6gPTAUNwc0JDbndLYlFBQV"},
+            "singles": {"browseId": "UCartist12345678", "params": "6gPTAUNwc0JDbndLYlFBQV"},
+        }
+
+    def get_playlist(self, playlistId, limit):
+        self.calls.append(("get_playlist", playlistId, limit))
+        return {"tracks": [
+            {"videoId": SONG, "title": "Real Artist Song", "artists": [{"name": "Real Artist"}]},
+            {"videoId": NEXT, "title": "Real Artist Video", "artists": [{"name": "Real Artist"}]},
+        ]}
+
+    def get_artist_albums(self, artist, params, limit):
+        self.calls.append(("get_artist_albums", artist, params, limit))
+        return [{"browseId": "MPREbActualAlbum123", "title": "Real Album"}]
+
     def get_mood_categories(self):
         self.calls.append(("get_mood_categories",))
         return {"Genres": [{"title": "Dance", "params": MOOD}]}
@@ -69,6 +90,45 @@ class ProviderSongsTests(unittest.TestCase):
         self.assertEqual(self.client.calls, [
             ("get_mood_categories",),("get_moods_genres", MOOD),
         ])
+
+    def test_artist_full_songs_and_videos_follow_real_browse_pointers(self):
+        for kind in ("songs", "videos"):
+            with self.subTest(kind=kind):
+                self.client.calls.clear()
+                status, payload = dispatch(self.source,
+                    "/v1/artist-releases/UCartist12345678?kind=" + kind)
+                self.assertEqual(status, 200)
+                self.assertEqual(payload["kind"], kind)
+                self.assertEqual(len(payload["results"]), 2)
+                self.assertEqual(self.client.calls[0], ("get_artist", "UCartist12345678"))
+                self.assertEqual(self.client.calls[1][0], "get_playlist")
+                self.assertEqual(self.client.calls[1][2], 100)
+                self.assertEqual(len(self.client.calls), 2)
+
+    def test_artist_full_albums_and_singles_use_provider_params(self):
+        for kind in ("albums", "singles"):
+            with self.subTest(kind=kind):
+                self.client.calls.clear()
+                status, payload = dispatch(self.source,
+                    "/v1/artist-releases/UCartist12345678?kind=" + kind)
+                self.assertEqual(status, 200)
+                self.assertEqual(payload["results"][0]["title"], "Real Album")
+                self.assertEqual(self.client.calls[0], ("get_artist", "UCartist12345678"))
+                self.assertEqual(self.client.calls[1],
+                    ("get_artist_albums", "UCartist12345678",
+                     "6gPTAUNwc0JDbndLYlFBQV", 100))
+
+    def test_artist_more_rejects_unsafe_kind_and_unexpected_params(self):
+        for path in (
+            "/v1/artist-releases/UCartist12345678",
+            "/v1/artist-releases/UCartist12345678?kind=unknown",
+            "/v1/artist-releases/UCartist12345678?kind=songs&kind=videos",
+            "/v1/artist-releases/UCartist12345678?kind=songs&admin=1",
+            "/v1/artist-releases/../../secrets?kind=albums",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(dispatch(self.source, path)[0], 400)
+        self.assertEqual(self.client.calls, [])
 
     def test_invalid_mood_ids_and_unexpected_query_never_hit_upstream(self):
         for path in [
