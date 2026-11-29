@@ -283,6 +283,9 @@ export function App() {
     attemptedCandidatesRef.current=new Set();
     setLyrics(null);
     setRelatedShelves([]);
+    // Show the selected track even if a provider denies every playable format.
+    // Player state still waits for real media events; no playback is fabricated.
+    setActive(track);
     setSession(previous => advanceSession(previous, { type:"SELECT", videoId: track.id, requestId }));
     try {
       // Prefer directly usable media where available. Otherwise the provider-
@@ -484,6 +487,13 @@ export function App() {
           aria-label="Open this track on YouTube Music in a new tab">
           Open on YouTube Music
         </a>}
+        {failedPlaybackVideoId && active?.id===failedPlaybackVideoId && <button
+          type="button" onClick={() => {
+            setCategory("videos");
+            setSearchText((active.title + " " + active.artist).trim());
+            setPage("search");
+            setError(""); setFailedPlaybackVideoId(null);
+          }}>Find another video version</button>}
         <button type="button" onClick={() => {
           setError(""); setFailedPlaybackVideoId(null);
           if(page==="search") setSearchText(s=>s+" ");
