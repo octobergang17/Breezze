@@ -30,10 +30,10 @@ import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves,
+import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
   searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
-  type Playback, type LyricSheet, type MusicMoodCategory } from "./api/ytmusic";
+  type Playback, type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
@@ -251,6 +251,11 @@ export function App() {
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
   const [artistResults, setArtistResults] = useState<CatalogCard[]>([]);
   const [artistDetail, setArtistDetail] = useState<ArtistDetail | null>(null);
+  const [artistMore,setArtistMore]=useState<ArtistMore|null>(null);
+  const [artistMoreLoading,setArtistMoreLoading]=useState<ArtistMoreKind|null>(null);
+  const [artistMoreError,setArtistMoreError]=useState<string|null>(null);
+  const artistMoreRequests=useRef(new LatestRequest());
+  useEffect(()=>()=>artistMoreRequests.current.cancel(),[]);
   const [detailError,setDetailError] = useState<string|null>(null);
   const [detailTarget,setDetailTarget] = useState<CatalogCard|null>(null);
   const detailRequests = useRef(new LatestRequest());
@@ -631,6 +636,8 @@ export function App() {
   function switchPage(destination: Page) {
     // Any previous artist/album/playlist query is no longer relevant.
     detailRequests.current.cancel();
+    artistMoreRequests.current.cancel();
+    setArtistMore(null);setArtistMoreLoading(null);setArtistMoreError(null);
     setDetailError(null);setDetailTarget(null);
     if(destination!=="new"){
       setSelectedProviderMood(null);setProviderMoodShelves([]);
@@ -981,10 +988,21 @@ export function App() {
   }
   function openArtist(card: CatalogCard) {
     if (card.category !== "artists") return;
+    artistMoreRequests.current.cancel();
+    setArtistMore(null);setArtistMoreLoading(null);setArtistMoreError(null);
     setError("");setDetailError(null);setDetailTarget(card);
     setPage("artist");setArtistDetail(null);
     detailRequests.current.run(signal=>getArtistDetail(card.id,signal),
       setArtistDetail,error=>setDetailError(safeError(error)));
+  }
+  function loadArtistMore(kind:ArtistMoreKind) {
+    if(!artistDetail)return;
+    setArtistMoreLoading(kind);setArtistMore(null);setArtistMoreError(null);
+    artistMoreRequests.current.run(
+      signal=>getArtistMore(artistDetail.id,kind,signal),
+      result=>{setArtistMore(result);setArtistMoreLoading(null);},
+      error=>{setArtistMoreError(safeError(error));setArtistMoreLoading(null);}
+    );
   }
   function openAlbum(card: CatalogCard) {
     if (card.category !== "albums") return;
@@ -1523,6 +1541,44 @@ export function App() {
                 <strong>{card.title}</strong><small>{card.subtitle}</small>
               </button>)}
             </div>
+          </section>}
+          {!!artistDetail.availableMore.length&&<section className="artist-more-discography"
+            aria-label="Full artist discography">
+            <h2>More from {artistDetail.title}</h2>
+            <div className="artist-more-actions" role="group" aria-label="Full releases">
+              {artistDetail.availableMore.map(kind=><button type="button" key={kind}
+                aria-pressed={artistMore?.kind===kind||artistMoreLoading===kind}
+                disabled={artistMoreLoading!==null}
+                onClick={()=>loadArtistMore(kind)}>
+                <Glyph name={kind==="songs"||kind==="videos"?"songs":"albums"}/>
+                See all {kind}
+              </button>)}
+            </div>
+            {artistMoreLoading&&<p role="status" className="loading">
+              Loading more {artistMoreLoading} from YouTube Music…</p>}
+            {artistMoreError&&<div role="alert" className="platform-search-failure">
+              <span>{artistMoreError}</span>
+              <button type="button" onClick={()=>{
+                if(artistMoreLoading)return;
+                // Last choice stays available for another attempt below.
+                setArtistMoreError(null);
+              }}>Dismiss error</button>
+            </div>}
+            {artistMore&&<div className="artist-more-results">
+              {artistMore.tracks.length>0&&<Shelf
+                title={"All "+artistMore.kind} tracks={artistMore.tracks}
+                onPlay={play} activeId={active?.id}/>}
+              {artistMore.cards.length>0&&<div className="catalog-grid">
+                {artistMore.cards.map(card=><button type="button"
+                  key={card.id} className="catalog-card" onClick={()=>openAlbum(card)}>
+                  <span className="catalog-art">{card.artwork
+                    ?<img src={card.artwork} alt=""/>:<Glyph name="albums"/>}</span>
+                  <strong>{card.title}</strong><small>{card.subtitle}</small>
+                </button>)}
+              </div>}
+              {!artistMore.tracks.length&&!artistMore.cards.length&&
+                <p className="empty">No additional releases returned by the provider.</p>}
+            </div>}
           </section>}
           {!!artistDetail.relatedArtists.length&&<section className="shelf"
             aria-label="Fans also like">
