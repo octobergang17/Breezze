@@ -1,0 +1,175 @@
+"""Regression tests for Breezze's independent public music discovery engine."""
+import unittest
+
+from services.ytmusicapi_gateway.native_guest import (
+    GuestDiscoveryUnavailable, NativeFirstPublicClient, NativeGuestDiscovery,
+    parse_search, parse_suggestions,
+)
+from services.ytmusicapi_gateway.core import YTMusicSource
+from services.ytmusicapi_gateway.server import dispatch
+
+VID = "dQw4w9WgXcQ"
+BOOT = ('{"INNERTUBE_API_KEY":"AIzaSyExamplePublicKey1234567890",'
+        '"INNERTUBE_CLIENT_VERSION":"1.20261120.00.00"}')
+
+
+def song_result():
+    return {"musicResponsiveListItemRenderer": {
+        "flexColumns": [
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                {"text": "Actual upstream song", "navigationEndpoint": {
+                    "watchEndpoint": {"videoId": VID}}}
+            ]}}},
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                {"text": "Actual Artist", "navigationEndpoint": {
+                    "browseEndpoint": {"browseId": "UCartist12345"}}}
+            ]}}},
+        ],
+        "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [
+            {"url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/default.jpg"}
+        ]}}},
+    }}
+
+
+def artist_result():
+    return {"musicTwoRowItemRenderer": {
+        "title": {"runs": [{"text": "Artist Profile", "navigationEndpoint": {
+            "browseEndpoint": {"browseId": "UCArtist987654321",
+                "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"}}}}}]},
+    }}
+
+
+class Legacy:
+    def __init__(self):
+        self.calls = []
+    def search(self, q, **kwargs):
+        self.calls.append(("search", q, kwargs))
+        return [{"videoId": VID, "title": "Legacy anonymous"}]
+    def get_search_suggestions(self, q):
+        self.calls.append(("suggestions", q))
+        return [q]
+    def get_song(self, video):
+        raise AssertionError("Never request player streams for public guest search")
+
+
+class NativeGuestTests(unittest.TestCase):
+    def test_search_from_real_renderer_shapes(self):
+        payload = {"contents": {"tabbedSearchResultsRenderer": {"tabs": [
+            {"tabRenderer": {"content": {"sectionListRenderer": {"contents": [
+                {"musicShelfRenderer": {"contents": [
+                    song_result(), song_result(), artist_result()
+                ]}}
+            ]}}}}
+        ]}}}
+        songs = parse_search(payload, "songs")
+        self.assertEqual(len(songs), 1)
+        self.assertEqual(songs[0]["videoId"], VID)
+        self.assertEqual(songs[0]["title"], "Actual upstream song")
+        self.assertEqual(songs[0]["artists"], [{"name": "Actual Artist"}])
+        self.assertTrue(songs[0]["thumbnails"])
+        artists = parse_search(payload, "artists")
+        self.assertEqual(len(artists), 1)
+        self.assertEqual(artists[0]["browseId"], "UCArtist987654321")
+        self.assertNotIn("videoId", artists[0])
+        self.assertEqual(parse_search(payload, "playlists"), [])
+
+    def test_unknown_or_dangerous_ids_never_become_tracks(self):
+        invalid = song_result()
+        invalid["musicResponsiveListItemRenderer"]["flexColumns"][0][
+            "musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"][0][
+            "navigationEndpoint"]["watchEndpoint"]["videoId"] = "../../passwd"
+        self.assertEqual(parse_search({"contents": [invalid]}, "songs"), [])
+
+    def test_suggestions_only_provider_strings_and_deduplicated(self):
+        fixture = {"contents": [
+            {"searchSuggestionRenderer": {"suggestion": {"runs": [{"text": "Live Music"}]}}},
+            {"searchSuggestionRenderer": {"suggestion": {"runs": [{"text": "live music"}]}}},
+            {"searchSuggestionRenderer": {"suggestion": {"runs": [{"text": "Another Artist"}]}}},
+        ]}
+        self.assertEqual(parse_suggestions(fixture), ["Live Music", "Another Artist"])
+
+    def test_native_guest_has_no_personal_credentials(self):
+        calls = []
+        def exchange(endpoint, payload, key, version):
+            calls.append((endpoint, payload, key, version))
+            if endpoint == "search":
+                return {"contents": [song_result()]}
+            return {"contents": [{"searchSuggestionRenderer": {
+                "suggestion": {"runs": [{"text": "Actual Music"}]}}}]}
+        provider = NativeGuestDiscovery(fetch_home=lambda: BOOT, send_json=exchange)
+        legacy = Legacy()
+        client = NativeFirstPublicClient(provider, legacy)
+        self.assertEqual(client.search("  test music ", filter="songs")[0]["videoId"], VID)
+        self.assertEqual(client.get_search_suggestions("mus"), ["Actual Music"])
+        self.assertEqual(legacy.calls, [])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][0], "search")
+        self.assertEqual(calls[0][1]["query"], "test music")
+        self.assertEqual(calls[0][1]["context"]["client"]["clientName"], "WEB_REMIX")
+        self.assertFalse(any("authorization" in str(call).lower() or
+                             "cookie" in str(call).lower() for call in calls))
+
+        # The gateway still serves a guest iframe directly, without get_song.
+        status, player = dispatch(YTMusicSource(client), "/v1/playback/" + VID)
+        self.assertEqual(status, 200)
+        self.assertEqual(player["status"], "GUEST_PUBLIC_UNVERIFIED")
+        self.assertFalse(player["streamVerified"])
+
+    def test_bootstrap_is_cached_and_does_not_need_login(self):
+        counts = {"home": 0}
+        def bootstrap():
+            counts["home"] += 1
+            return BOOT
+        provider = NativeGuestDiscovery(
+            fetch_home=bootstrap,
+            send_json=lambda endpoint, payload, key, version: {"contents": []})
+        provider.search("song")
+        provider.search("other")
+        self.assertEqual(counts["home"], 1)
+
+    def test_public_provider_fails_over_only_on_temporary_failure(self):
+        legacy = Legacy()
+        broken = NativeGuestDiscovery(fetch_home=lambda: "<html>Sign in</html>")
+        client = NativeFirstPublicClient(broken, legacy)
+        self.assertEqual(client.search("music", filter="songs")[0]["title"],
+                         "Legacy anonymous")
+        self.assertEqual(legacy.calls[0], ("search", "music", {"filter": "songs"}))
+        self.assertEqual(client.get_search_suggestions("hello"), ["hello"])
+        with self.assertRaises(ValueError):
+            client.search("", filter="songs")
+        self.assertEqual(len(legacy.calls), 2)
+
+    def test_broken_upstream_body_does_not_trigger_fake_results(self):
+        for bad in (None, [], {"error": {"message": "LOGIN_REQUIRED"}}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(GuestDiscoveryUnavailable):
+                    parse_search(bad)
+                with self.assertRaises(GuestDiscoveryUnavailable):
+                    parse_suggestions(bad)
+
+    def test_query_validation_and_no_arbitrary_backend_urls(self):
+        guest = NativeGuestDiscovery(fetch_home=lambda: BOOT,
+                                     send_json=lambda *args: {})
+        for query in ("", " ", "x" * 161):
+            with self.assertRaises(ValueError):
+                guest.search(query)
+        with self.assertRaises(ValueError):
+            guest.search("valid", filter="untrusted")
+        with self.assertRaises(ValueError):
+            guest.get_search_suggestions("")
+
+    def test_status_error_never_leaks_session_data(self):
+        class BadLegacy(Legacy):
+            def search(self, q, **kwargs):
+                raise RuntimeError("token=privileged-session")
+        client = NativeFirstPublicClient(
+            NativeGuestDiscovery(fetch_home=lambda: "outdated"), BadLegacy())
+        code, result = dispatch(YTMusicSource(client), "/v1/search?q=song")
+        self.assertEqual(code, 502)
+        self.assertNotIn("privileged-session", str(result))
+
+
+if __name__ == "__main__":
+    unittest.main()
