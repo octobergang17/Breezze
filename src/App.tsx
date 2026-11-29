@@ -860,6 +860,17 @@ export function App() {
         <FeaturedHero track={heroTrack} recent={profile.history.some(t=>t.id===heroTrack?.id)}
           onPlay={track=>void play(track)}
           onDiscover={()=>switchPage("search")}/>
+        <div className="platform-home-actions" role="group" aria-label="Explore music">
+          <button type="button" onClick={()=>switchPage("samples")}>
+            <Glyph name="samples"/> Video Samples
+          </button>
+          <button type="button" onClick={()=>switchPage("new")}>
+            <Glyph name="new"/> New releases & charts
+          </button>
+          <button type="button" onClick={()=>openLibraryView("liked")}>
+            <Glyph name="liked"/> Liked music
+          </button>
+        </div>
         <div className="feed-controls">
           <p aria-live="polite">
             {loading ? "Refreshing public music discovery…" :
@@ -978,6 +989,19 @@ export function App() {
       </>}
 
       {page==="new" && <>
+        <div className="platform-explore-actions">
+          <button type="button" className="platform-samples-tile"
+            onClick={()=>switchPage("samples")}>
+            <span><Glyph name="samples"/> MUSIC VIDEO DISCOVERY</span>
+            <strong>Samples</strong>
+            <small>Explore real videos, then play them inside Breezze.</small>
+            <Glyph name="chevron-right"/>
+          </button>
+          <button type="button" className="platform-explore-search"
+            onClick={()=>{switchPage("search");setCategory("songs");}}>
+            <Glyph name="search"/> Search songs, artists and albums
+          </button>
+        </div>
         <div className="explore-hero">
           <div><span className="eyebrow">DISCOVER MORE</span><h2>Fresh finds, real artists.</h2>
             <p>Explore videos, new releases, familiar favorites and creators.</p></div>
@@ -1005,6 +1029,15 @@ export function App() {
               <img src="/brand/breezze-symbol-white.svg" alt=""/>}</span><strong>{card.title}</strong></button>)}
           </div></section>}
       </>}
+
+      {page==="samples" && <MobileSamples
+        cards={sampleCards} loading={sampleLoading} error={sampleError}
+        onPlay={track=>void play(track)}
+        onLike={track=>apply(l=>toggleFavorite(l,track))}
+        liked={likedIds} onBrowse={()=>{
+          switchPage("search");setCategory("videos");setSearchText("");
+        }}
+        onRetry={()=>setSampleRevision(x=>x+1)}/>}
 
       {page==="search" && <section>
         <label htmlFor="music-search" className="search-label">Search YouTube Music</label>
@@ -1047,17 +1080,25 @@ export function App() {
         </>}
       </section>}
 
-      {page==="library" && <section>
-        <div className="library-toolbar"><h2>Playlists & saved music</h2>
-          <span>On-device metadata · {profile.name}</span></div>
+      {page==="library" && <section className="platform-library-screen">
+        <div className="library-toolbar"><h2>Your Library</h2>
+          <span>Saved on this device · {profile.name}</span></div>
+        <div className="platform-library-tabs" role="group" aria-label="Library subsections">
+          {(["all","playlists","liked","history","artists"] as LibraryView[]).map(view=>
+            <button type="button" key={view} aria-pressed={libraryView===view}
+              onClick={()=>{setLibraryView(view);setSelectedPlaylist(null);}}>
+              {libraryViewLabel(view)}
+            </button>)}
+        </div>
+        {(libraryView==="all"||libraryView==="playlists")&&
         <form className="create-inline" onSubmit={event=>{event.preventDefault();createList();}}>
           <label htmlFor="playlist-name">Create a playlist</label>
           <div><input id="playlist-name" value={newPlaylistName} maxLength={80}
             placeholder="Playlist name" onChange={e=>setNewPlaylistName(e.target.value)}/>
             <button type="submit" className="primary-action" disabled={!newPlaylistName.trim()}>
               <Glyph name="plus"/> Create</button></div>
-        </form>
-        {selected ? <section className="playlist-detail">
+        </form>}
+        {(libraryView==="all"||libraryView==="playlists")&&(selected ? <section className="playlist-detail">
           <button className="text-back" type="button" onClick={()=>setSelectedPlaylist(null)}>
             <Glyph name="chevron-left"/> All playlists</button>
           <div className="playlist-head">
@@ -1095,13 +1136,34 @@ export function App() {
             onClick={()=>{setSelectedPlaylist(list.id);setRenameValue("");}}>
             <div className="playlist-cover"><ArtworkMosaic playlist={list} catalog={allTracks}/></div>
             <strong>{list.name}</strong><span>{list.trackIds.length} songs</span></button>)}
-        </div>}
-        <Shelf title="Liked Songs" tracks={profile.favorites} onPlay={play} activeId={active?.id}/>
+        </div>)}
+        {(libraryView==="all"||libraryView==="liked")&&
+          <section className="platform-library-subsection">
+            <Shelf title="Liked Songs" tracks={profile.favorites} onPlay={play} activeId={active?.id}/>
+            {!profile.favorites.length&&<p className="empty">
+              Like a real track to save it here.
+              <button type="button" className="action" onClick={()=>switchPage("search")}>Find music</button>
+            </p>}
+          </section>}
+        {(libraryView==="all"||libraryView==="history")&&
         <section className="vertical-results"><h2>Recently played</h2>
           {profile.history.map(t=><TrackRow key={t.id} track={t} active={active?.id===t.id}
             liked={likedIds.has(t.id)} onPlay={play} onLike={song=>apply(l=>toggleFavorite(l,song))}/>)}
           {!profile.history.length&&<p className="empty">Listening history is empty.</p>}
-        </section>
+        </section>}
+        {(libraryView==="all"||libraryView==="artists")&&
+          <section className="platform-followed-artists">
+            <div className="home-section-head"><div><h2>Following artists</h2>
+              <p>Your followed artist names, private to this device</p></div></div>
+            {profile.following.length ? <div className="platform-followed-artists-list">
+              {profile.following.map(name=><button type="button" key={name}
+                onClick={()=>openArtistSearch(name)}>
+                <span className="platform-artist-avatar"><Glyph name="artists"/></span>
+                <span><strong>{name}</strong><small>View matching real artist pages</small></span>
+                <Glyph name="chevron-right"/>
+              </button>)}
+            </div> : <p className="empty">Follow real artists from Search to see them here.</p>}
+          </section>}
       </section>}
 
       {page==="artist"&&<section className="detail-screen">
