@@ -828,8 +828,11 @@ export function App() {
       attemptedCandidatesRef.current=new Set();
       setResumeAt(Math.max(0, Math.floor(atSeconds)));
       setActive(track); setPlayerId(track.id);
-      try {
-        const context: QueueContext = await getQueueContext(track.id);
+      // Queue, counterpart, lyrics and related cards are OPTIONAL metadata.
+      // Never hold transport controls in a busy state while those HTTP calls
+      // are pending: browser autoplay may need a manual Play tap immediately.
+      // Guard every late result against song/profile changes.
+      void getQueueContext(track.id).then((context: QueueContext) => {
         if (requestId !== requestSeq.current) return;
         if (!preserveQueue && !curatedQueue?.length && !radioQueueOverrideRef.current) {
           setQueue(restoreQueue(track, context.tracks, allTracks));
@@ -847,9 +850,10 @@ export function App() {
             if (requestId === requestSeq.current) setRelatedShelves(value);
           }).catch(() => { /* no related rails for this source */ });
         }
-      } catch {
-        // Keep already-discovered track metadata as the functional queue.
-      }
+      }).catch(() => {
+        // Playback remains responsive with the discovered track/queue even
+        // when the optional provider watch queue is slow or unavailable.
+      });
     } catch (failure) {
       if (requestId === requestSeq.current) {
         const msg = safeError(failure);
