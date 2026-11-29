@@ -593,6 +593,22 @@ class NativeGuestTests(unittest.TestCase):
                     "browse", {"browseId": "FEmusic_home"},
                     "public-key", "1.20261130.01.00")
 
+    def test_native_search_uses_distinct_public_provider_category_filters(self):
+        from services.ytmusicapi_gateway.native_guest import PUBLIC_SEARCH_PARAMS
+        requests = []
+        def exchange(endpoint, payload, key, version):
+            requests.append(payload)
+            return {"contents": [song_result()]}
+        native = NativeGuestDiscovery(send_json=exchange)
+        for kind in ("songs", "videos", "artists", "albums", "playlists"):
+            native.search("afrobeats", filter=kind)
+            self.assertEqual(requests[-1]["params"], PUBLIC_SEARCH_PARAMS[kind])
+            self.assertEqual(requests[-1]["query"], "afrobeats")
+        self.assertEqual(len(set(PUBLIC_SEARCH_PARAMS.values())), 5)
+        native.search("afrobeats")
+        self.assertNotIn("params", requests[-1])
+        self.assertEqual(len(requests), 6)
+
     def test_status_error_never_leaks_session_data(self):
         class BadLegacy(Legacy):
             def search(self, q, **kwargs):
