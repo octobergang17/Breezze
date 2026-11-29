@@ -1,84 +1,100 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 
-const brand = [
-  "breezze-logo-white",
-  "breezze-lockup-ui",
-  "breezze-symbol-white",
-  "breezze-app-icon",
-  "breezze-mark-monochrome-bnote",
-  "b-note-mark",
-  "breezze-icon-app-glossy",
-];
-const navigation = ["home", "new", "search", "library", "play", "pause", "skip-next", "profile"];
+/** SHA-256 from the user's canonical breezze-brand-assets.zip (29 Nov 2026). */
+const originalHashes = {
+  "breezze-app-icon.svg": "418f20db5ae0e752bdb9561b874eaaa9f10011bf3c124a658ee400f0f5363572",
+  "breezze-symbol-white.svg": "f3640110afb01c83b511363ba6f1d5d1338358addadad91998efbc4f82065291",
+  "breezze-symbol-black.svg": "a830991ad00e61d742816a4531d96305ef76d7601ea775877bd0bed310d659ea",
+  "breezze-logo-white.svg": "6ed94fcad312cd3ecc4143806baa36cc571644ce681cbcac3143ed9b3f0f4001",
+  "breezze-logo-black.svg": "51e5dc93d7227db6b921beffa704d896ae5a9970479807869b04aba26b707292",
+};
+const approved = Object.keys(originalHashes).sort();
 
-test("approved Breezze brand assets exist as safe standalone SVGs", () => {
-  for (const name of brand) {
-    const path = "public/brand/" + name + ".svg";
-    assert.ok(existsSync(path), "Missing original Breezze asset: " + path);
-    const markup = readFileSync(path, "utf8");
-    assert.match(markup, /^<svg\s/);
-    assert.match(markup, /viewBox=/);
-    assert.doesNotMatch(markup, /<script|onload\s*=|<foreignObject|javascript:|<image[^>]+href=/i);
-    assert.ok(markup.length < 15000);
+test("every official Breezze brand vector matches exact user-uploaded bytes", () => {
+  for (const [file, expected] of Object.entries(originalHashes)) {
+    const path = "public/brand/" + file;
+    assert.ok(existsSync(path), "Missing authoritative brand file " + path);
+    const input = readFileSync(path);
+    const actual = createHash("sha256").update(input).digest("hex");
+    assert.equal(actual, expected, "Noncanonical Breezze brand asset: " + file);
   }
 });
 
-test("transparent logo/mark is distinct from rounded app icon", () => {
-  const logo = readFileSync("public/brand/breezze-logo-white.svg", "utf8");
-  const symbol = readFileSync("public/brand/breezze-symbol-white.svg", "utf8");
-  const appIcon = readFileSync("public/brand/breezze-app-icon.svg", "utf8");
-  assert.match(logo, />Breezze<\/text>/);
-  assert.match(logo, /#FFFFFF/);
-  assert.doesNotMatch(logo, /<rect/);
-  assert.doesNotMatch(symbol, /<rect/);
-  assert.match(appIcon, /<rect[^>]+rx="218"/);
+test("no fabricated B-note, glossy or cropped logo variants remain", () => {
+  const actual = readdirSync("public/brand").filter(name => name.endsWith(".svg")).sort();
+  assert.deepEqual(actual, approved);
+  for (const name of [
+    "b-note-mark.svg",
+    "breezze-mark-monochrome-bnote.svg",
+    "breezze-icon-app-glossy.svg",
+    "breezze-lockup-ui.svg",
+  ]) {
+    assert.ok(!existsSync("public/brand/" + name), "Noncanonical logo remains: " + name);
+  }
 });
 
-test("all responsive navigation and player control icons are present", () => {
-  for (const name of navigation) {
-    const path = "public/icons/" + name + ".svg";
-    assert.ok(existsSync(path), "Missing navigation asset: " + path);
-    const svg = readFileSync(path, "utf8");
+test("transparent official symbols differ from the branded rounded app icon", () => {
+  const white = readFileSync("public/brand/breezze-symbol-white.svg", "utf8");
+  const dark = readFileSync("public/brand/breezze-symbol-black.svg", "utf8");
+  const icon = readFileSync("public/brand/breezze-app-icon.svg", "utf8");
+  assert.doesNotMatch(white + dark, /<rect/i);
+  assert.match(icon, /<rect[^>]+rx="218"/);
+  assert.match(white, /color="#ffffff"/);
+  assert.match(dark, /color="#000000"/);
+});
+
+test("73 cross-platform rounded SVG navigation controls are present and safe", () => {
+  const source = readFileSync("src/ui/icons.ts", "utf8");
+  const match = source.match(/export const iconNames = (\[[\s\S]*?\]) as const;/);
+  assert.ok(match, "TypeScript icon registry missing");
+  const names = JSON.parse(match[1]);
+  assert.equal(names.length, 73);
+  assert.equal(new Set(names).size, names.length);
+  const actual = readdirSync("public/icons").filter(name => name.endsWith(".svg")).sort();
+  assert.deepEqual(actual, names.map(name => name + ".svg").sort());
+  for (const name of names) {
+    const svg = readFileSync("public/icons/" + name + ".svg", "utf8");
     assert.match(svg, /^<svg\s/);
-    assert.doesNotMatch(svg, /<script|onload\s*=|javascript:/i);
+    assert.match(svg, /viewBox="0 0 24 24"/);
+    assert.match(svg, /stroke="#FFFFFF"/);
+    assert.doesNotMatch(svg, /<script|onload\s*=|javascript:|<foreignObject|<image|(?:xlink:href|href)=["\u0027]https?:/i,
+      "Unsafe or provider-specific icon: " + name);
   }
 });
 
-test("React UI uses approved logo, branded fallback and original navigation assets", () => {
-  const app = readFileSync("src/App.tsx", "utf8");
-  const html = readFileSync("index.html", "utf8");
-  assert.match(app, /\/brand\/breezze-lockup-ui\.svg/);
-  assert.match(app, /\/brand\/breezze-mark-monochrome-bnote\.svg/);
-  assert.match(app, /<NavIcon name=\{item\.icon\}/);
-  assert.match(app, /previous-glyph/);
-  assert.match(html, /\/brand\/breezze-app-icon\.svg/);
+test("main navigation, player and library subsection icon inventory is complete", () => {
+  const mustHave = ["home", "new", "explore", "search", "library", "songs", "albums",
+    "artists", "playlists", "podcasts", "liked", "history", "activity", "notifications",
+    "settings", "profile", "queue", "lyrics", "video", "audio", "play", "pause",
+    "skip-next", "skip-previous", "shuffle", "repeat", "volume", "downloads",
+    "samples", "airplay", "cast", "picture-in-picture", "sleep"];
+  for (const name of mustHave) assert.ok(existsSync("public/icons/" + name + ".svg"), name);
 });
 
-test("PWA manifest references restored app icons and OLED base", () => {
+test("React uses official branding and image-backed icons with no Apple-only dependencies", () => {
+  const app = readFileSync("src/App.tsx", "utf8");
+  const css = readFileSync("src/styles.css", "utf8");
+  const html = readFileSync("index.html", "utf8");
+  assert.match(app, /\/brand\/breezze-logo-white\.svg/);
+  assert.match(app, /\/brand\/breezze-symbol-white\.svg/);
+  assert.match(app, /function NavIcon/);
+  assert.match(app, /<img className="nav-symbol"/);
+  assert.match(app, /\/icons\/skip-previous\.svg/);
+  assert.match(app, /\/icons\/skip-next\.svg/);
+  assert.doesNotMatch(app + html, /breezze-lockup-ui|b-note-mark|breezze-icon-app-glossy|monochrome-bnote/);
+  assert.match(html, /\/brand\/breezze-app-icon\.svg/);
+  assert.match(css, /Platform-neutral icon rendering/);
+  assert.doesNotMatch(app, /(?:from|import|require)\s*\(?["\u0027][^"\u0027]*(?:SF-Symbols|SwiftUI|SFSymbols)/i);
+});
+
+test("PWA manifest uses the single approved app icon and OLED theme", () => {
   const meta = JSON.parse(readFileSync("public/site.webmanifest", "utf8"));
   assert.equal(meta.name, "Breezze");
   assert.equal(meta.background_color, "#000000");
+  assert.equal(meta.theme_color, "#000000");
+  assert.deepEqual(meta.icons.map(icon => icon.src), ["/brand/breezze-app-icon.svg"]);
   assert.ok(meta.icons.every(icon => existsSync("public" + icon.src)));
-});
-
-test("B-note, monochrome and glossy variants share exact official pixel-B paths", () => {
-  const getPaths = (filename) => {
-    const markup = readFileSync("public/brand/" + filename + ".svg", "utf8");
-    return [...markup.matchAll(/<path d="([^"]+)"[^>]*\/>/g)].map((match) => match[1]);
-  };
-  const official = getPaths("breezze-symbol-white");
-  assert.equal(official.length, 2, "Official symbol must have exactly two pixel paths");
-  for (const variant of ["b-note-mark", "breezze-mark-monochrome-bnote", "breezze-icon-app-glossy"]) {
-    const paths = getPaths(variant);
-    for (const pixelPath of official) {
-      assert.ok(paths.includes(pixelPath), variant + " does not match official pixel-B geometry");
-    }
-  }
-  const plain = readFileSync("public/brand/b-note-mark.svg", "utf8");
-  const mono = readFileSync("public/brand/breezze-mark-monochrome-bnote.svg", "utf8");
-  assert.doesNotMatch(plain + mono, /<rect|stroke-width|<circle|<ellipse/);
-  assert.match(plain, /viewBox="0 0 512 512"/);
-  assert.match(mono, /viewBox="0 0 512 512"/);
 });

@@ -31,7 +31,7 @@ npm run build
 npm run test:gateway
 ```
 
-Native shell projects and packaging still require SDK setup and real device tests. No production build is verified. See [architecture decision](docs/architecture/ADR-001-web-core.md) and [platform matrix](docs/architecture/PLATFORM_MATRIX.md). The historical integration ZIP is retained as reference only; the newer user-supplied Breezze-main.zip provided the official brand artwork now used by the React UI.
+Native shell projects and packaging still require SDK setup and real device tests. No production build is verified. See [architecture decision](docs/architecture/ADR-001-web-core.md) and [platform matrix](docs/architecture/PLATFORM_MATRIX.md). The historical integration ZIP is retained as reference only; the newer user-supplied breezze-brand-assets.zip is the authoritative Breezze branding source.
 
 ## Product direction (November 2026)
 
@@ -68,11 +68,10 @@ starts both local discovery and web UI after dependencies are installed.
 There is no `main.dart` because the agreed active framework is React.
 Native Android/iOS projects and signed desktop packages remain unfinished.
 
-## Official Breezze artwork (restored from user archive)
+## Official Breezze branding and navigation
 
-The React UI now uses the original transparent pixel-B/Breezze wordmark and
-B-note assets supplied in `Breezze-main.zip`, not newly invented branding.
-Source attribution and the exact filename mapping are documented in
-[brand asset provenance](docs/design/BRAND_ASSET_PROVENANCE.md). The app icon
-is distinct from the transparent inline logo. Historical Flutter architecture,
-unused backends and media files were intentionally **not** imported.
+`breezze-brand-assets.zip` is the authoritative brand source. Only its **five exact official SVG vectors** are in `public/brand/`, not the extra B-note/glossy/cropped variants from older archives. Brand asset hashes are checked in CI.
+
+The **73 original Breezze UI control SVGs** in `public/icons/` follow a rounded iPhone/Apple Music-inspired visual language, but do not copy Apple's symbol assets. They load through normal image elements in all targeted webviews, so they do not require Apple-specific UI libraries.
+
+See [brand provenance](docs/design/BRAND_ASSET_PROVENANCE.md), [icon system](docs/design/CROSS_PLATFORM_ICON_SYSTEM.md), and [platform acceptance matrix](docs/architecture/PLATFORM_MATRIX.md). Actual Android/iOS builds, Windows/macOS packaging and distribution-specific Linux codec/WebKitGTK support still require testing.

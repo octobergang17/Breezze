@@ -78,3 +78,31 @@
   .profile-button .nav-symbol{width:21px;height:21px}
   .profile-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
+
+/* Platform-neutral icon rendering. SVG is loaded as <img>, not via mask-image.
+   Avoid Apple-only SF Symbols; always render on WebView2, WebKitGTK, iOS WKWebView,
+   Android WebView and regular browsers. */
+.nav-symbol{
+  display:block;flex:none;width:21px;height:21px;object-fit:contain;
+  background:transparent;mask:none;-webkit-mask:none;opacity:.78;
+}
+.nav-items button[aria-current="page"] .nav-symbol,
+.bottom-nav button[aria-current="page"] .nav-symbol{opacity:1}
+.nav-items button:hover .nav-symbol,.bottom-nav button:hover .nav-symbol{opacity:1}
+.transport-glyph{
+  display:block;width:23px;height:23px;object-fit:contain;background:transparent;
+  mask:none;-webkit-mask:none;transform:none;
+}
+.previous-glyph,.next-glyph,.play-glyph,.pause-glyph{
+  mask-image:none;-webkit-mask-image:none;transform:none;
+}
+.transport .play-toggle .transport-glyph{filter:invert(1)}
+.icon-button .nav-symbol{width:24px;height:24px;opacity:1}
+.no-cover .empty-mark{filter:none;opacity:.7}
+.wordmark{overflow:hidden;width:184px;min-width:0}
+.brand-lockup{width:272px;height:68px;max-width:none;object-fit:contain;object-position:left center}
+.mobile-brand{overflow:hidden;max-width:163px}
+@media(max-width:660px){
+  .mobile-brand img{width:250px;height:62.5px;max-width:none;object-fit:contain;object-position:left center}
+  .bottom-nav .nav-symbol{width:23px;height:23px}
+}
