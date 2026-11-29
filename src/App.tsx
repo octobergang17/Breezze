@@ -12,6 +12,7 @@ import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
   type AppPage, type LibraryView } from "./domain/adaptiveNavigation";
 import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
 import { LatestRequest } from "./domain/latestRequest";
+import { moveInQueue, removeFromUpNext } from "./domain/upNextQueue";
 import { selectPlatformShell } from "./domain/platformShell";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
@@ -1608,6 +1609,20 @@ export function App() {
             <span className="track-meta"><strong>{track.title}</strong><small>{track.artist}</small></span>
             {queueCursorId===track.id&&<Glyph name="audio"/>}
           </button>
+          <div className="queue-item-actions" role="group" aria-label={"Reorder "+track.title}>
+            <button type="button" aria-label={"Move "+track.title+" earlier"}
+              title="Move earlier" disabled={index===0}
+              onClick={()=>setQueue(current=>moveInQueue(current,index,index-1))}>↑</button>
+            <button type="button" aria-label={"Move "+track.title+" later"}
+              title="Move later" disabled={index===queue.length-1}
+              onClick={()=>setQueue(current=>moveInQueue(current,index,index+1))}>↓</button>
+            <button type="button" aria-label={"Remove "+track.title+" from Up Next"}
+              title={queueCursorId===track.id?"Playing now":"Remove from queue"}
+              disabled={queueCursorId===track.id}
+              onClick={()=>setQueue(current=>removeFromUpNext(current,index,queueCursorId))}>
+              <Glyph name="close"/>
+            </button>
+          </div>
         </li>)}</ol> : <p className="empty">Your queue is empty. Play any discovered song.</p>}
       </section>
     </div>}
