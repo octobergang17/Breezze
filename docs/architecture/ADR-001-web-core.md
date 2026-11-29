@@ -7,7 +7,7 @@
 - One React 19 + TypeScript strict + Vite UI, design-token system, navigation and music models.
 - Capacitor on Android/iOS, including native plugins for media session, lifecycle, notifications, audio focus, lock-screen controls and interruption handling where permitted.
 - Tauri 2 on Windows/macOS/Linux, with Rust used only for privileged OS integration. Webviews: WebView2 (Windows), WKWebView (macOS), WebKitGTK (Linux).
-- Standalone React web build; later add PWA manifest, service worker, official Breezze icon and web installation tests.
+- Standalone React web build; the user-supplied Breezze app icon and manifest are now present; still add service worker and perform web installation tests.
 - sigma67/ytmusicapi **sole music-data source**, accessed through a secure stateless Python gateway. The provider can return `streamingData.adaptiveFormats` via `get_song` in some cases; playback status, stream URL validity and licensing still require verification. Use provider-permitted embed first. No DRM or signature bypass; no media relay, file storage or third-party platform aggregation.
 - Only metadata, user profiles, playlists, favorites, settings and listening history may be persisted.
 
@@ -32,7 +32,7 @@ A browser cannot run Python directly, so a stateless HTTPS gateway or a platform
 
 ## UI contract
 
-Four primary tabs: Home, New/Explore, Library, Search. OLED #000 base; white interaction/selection; original Breezze mark, wordmark and icons (must be extracted and verified, not fabricated); accessible focus and reduced motion; artwork-led cards; persistent mini-player; real artists and thumbnails; functional queue with previous and next; lyrics, song/video switch, activity, profile, account switch and playlists in later verified stages.
+Four primary tabs: Home, New/Explore, Library, Search. OLED #000 base; white interaction/selection; original Breezze mark, wordmark and icons (now extracted from the supplied historical repo archive and imported); accessible focus and reduced motion; artwork-led cards; persistent mini-player; real artists and thumbnails; functional queue with previous and next; lyrics, song/video switch, activity, profile, account switch and playlists in later verified stages.
 
 ## Risks and verification
 
@@ -42,7 +42,7 @@ Four primary tabs: Home, New/Explore, Library, Search. OLED #000 base; white int
 - No guarantee of audio URLs in all `ytmusicapi` player responses. Unavailable responses must not be displayed as successful playback.
 - A third-party embed can show provider advertising; Breezze's own UI contains no advertisements.
 - Do not ship or merge without a verified source/license audit, CI, native media tests, accessibility audit and release approval.
-- Retain the historical `breezze-ytmusicapi-integration.zip` until its content and official assets can be inspected.
+- Retain the historical `breezze-ytmusicapi-integration.zip` as read-only source provenance. The separate user-uploaded `Breezze-main.zip` supplied official brand SVGs now used by the React UI; no old Flutter/backend source was imported.
 
 ## Sources
 

@@ -36,3 +36,12 @@ Verification evidence:
   `src/core/`, `src/sources/`, `src/store/`, `src/main.ts`,
   `src/style.css`, `server/`, `tests/` and `docs/`.
 - See `docs/architecture/ADR-001-web-core.md` for the current decision.
+
+## Follow-up: separately supplied historical full-repo archive
+
+The earlier 59 KB `breezze-ytmusicapi-integration.zip` in GitHub and the new
+user-uploaded 6.2 MB `Breezze-main.zip` are **two different archives**.
+The second contains 809 entries, including original Breezze SVG identity files.
+Only approved graphics were selectively ported into the modern React UI;
+see [the brand asset provenance document](../design/BRAND_ASSET_PROVENANCE.md).
+Old Flutter files, backend code and third-party music providers were not copied.

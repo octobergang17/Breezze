@@ -9,4 +9,4 @@
 | macOS Intel/ARM | Tauri 2 WKWebView | Playback, media keys, VoiceOver, notarization |
 | Ubuntu/Debian/Fedora/Arch/openSUSE + compatible derivatives | Tauri 2 WebKitGTK | WebKitGTK 4.1, audio/video codecs, desktop environments, packaging |
 
-These targets are **architectural**, not certifications that binaries have been compiled or tested. Real hardware, browser and OS checks are mandatory. The official Breezze mark must be recovered from the archive before final icon and onboarding work. PWA installation requires manifest, service worker and appropriate icons. No release before acceptance.
+These targets are **architectural**, not certifications that binaries have been compiled or tested. Real hardware, browser and OS checks are mandatory. The official Breezze SVG mark/wordmark and app icon have been restored from the user's historical source. PWA manifest is present; service worker, platform-specific raster icons and installation QA remain open. No release before acceptance.

@@ -47,3 +47,34 @@
 .playback-state input[type=range]{flex:1;min-width:30px;accent-color:#fff;cursor:pointer}
 .transport .play-toggle{font-size:20px;background:#fff;color:#000;border-radius:50%;height:42px;width:42px;min-width:42px;display:grid;place-items:center}
 @media(max-width:660px){.player{padding-bottom:10px}.playback-state{font-size:10px}}
+
+/* Imported approved Breezze branding from the user-provided source archive.
+   These are original project SVGs; legacy Dart/backend source is NOT used. */
+.wordmark{width:100%;min-height:44px;display:flex;align-items:center}
+.brand-lockup{width:160px;height:40px;object-fit:contain;object-position:left center;display:block}
+.nav-items button{display:flex;align-items:center;gap:15px;min-height:48px}
+.nav-symbol{width:21px;height:21px;flex:none;display:inline-block;background:currentColor;
+  -webkit-mask-position:center;-webkit-mask-size:contain;-webkit-mask-repeat:no-repeat;
+  mask-position:center;mask-size:contain;mask-repeat:no-repeat}
+.profile-button{display:flex;align-items:center;gap:8px}
+.profile-button .nav-symbol{width:18px;height:18px}
+.mobile-brand{display:none}
+.no-cover .empty-mark{width:48%;height:48%;max-width:64px;object-fit:contain;filter:invert(1);opacity:.6}
+.transport-glyph{height:24px;width:24px;display:block;background:currentColor;
+  -webkit-mask-position:center;-webkit-mask-size:contain;-webkit-mask-repeat:no-repeat;
+  mask-position:center;mask-size:contain;mask-repeat:no-repeat}
+.previous-glyph,.next-glyph{-webkit-mask-image:url("/icons/skip-next.svg");mask-image:url("/icons/skip-next.svg")}
+.previous-glyph{transform:rotate(180deg)}
+.play-glyph{-webkit-mask-image:url("/icons/play.svg");mask-image:url("/icons/play.svg");width:22px;height:22px}
+.pause-glyph{-webkit-mask-image:url("/icons/pause.svg");mask-image:url("/icons/pause.svg");width:22px;height:22px}
+.transport button{display:grid;place-items:center}
+@media(max-width:660px){
+  .mobile-brand{display:block;margin-bottom:14px}
+  .mobile-brand img{width:116px;height:29px;display:block;object-fit:contain;object-position:left center}
+  .bottom-nav button{display:flex;flex-direction:column;justify-content:center;align-items:center;
+    gap:5px;font-size:11px;min-height:64px}
+  .bottom-nav .nav-symbol{width:23px;height:23px}
+  .profile-button{width:44px;min-width:44px;height:44px;padding:0;justify-content:center;border-radius:50%}
+  .profile-button .nav-symbol{width:21px;height:21px}
+  .profile-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}

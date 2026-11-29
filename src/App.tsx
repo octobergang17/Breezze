@@ -7,11 +7,11 @@ import { getExplore, getHome, getPlayback, getQueue, searchSongs, type Shelf, ty
 type Tab = "home" | "new" | "library" | "search";
 const FAVORITES_KEY = "breezze.v8.favorites";
 const HISTORY_KEY = "breezze.v8.history";
-const NAV: { id: Tab; name: string }[] = [
-  { id: "home", name: "Home" },
-  { id: "new", name: "New" },
-  { id: "library", name: "Library" },
-  { id: "search", name: "Search" },
+const NAV: { id: Tab; name: string; icon: string }[] = [
+  { id: "home", name: "Home", icon: "home" },
+  { id: "new", name: "New", icon: "new" },
+  { id: "library", name: "Library", icon: "library" },
+  { id: "search", name: "Search", icon: "search" },
 ];
 // YouTube Music's current compact navigation: Explore is nested in Search.
 // Desktop retains the dedicated New/Explore workspace destination.
@@ -31,7 +31,17 @@ function saveLocal(key: string, items: Track[]) {
 function message(e: unknown) { return e instanceof Error ? e.message : "Unknown error"; }
 
 function Cover({ track }: { track: Track }) {
-  return track.artwork ? <img src={track.artwork} loading="lazy" alt="" /> : <span className="no-cover" aria-hidden="true">♪</span>;
+  return track.artwork ? <img src={track.artwork} loading="lazy" alt="" /> :
+    <span className="no-cover" aria-hidden="true">
+      <img className="empty-mark" src="/brand/breezze-mark-monochrome-bnote.svg" alt=""/>
+    </span>;
+}
+
+function NavIcon({ name }: { name: string }) {
+  // External source SVG uses currentColor; an alpha mask inherits the active
+  // white/gray Breezze control tint without editing the official asset.
+  const url = `url("/icons/${name}.svg")`;
+  return <span className="nav-symbol" style={{ maskImage: url, WebkitMaskImage: url }} aria-hidden="true"/>;
 }
 
 function TrackGrid({ tracks, onPlay, playingId }: { tracks: Track[]; onPlay: (track: Track) => void; playingId: string | null }) {
@@ -161,12 +171,14 @@ export function App() {
 
   return <div className="app">
     <aside className="sidebar" aria-label="Main navigation">
-      <div className="wordmark">Breezze</div>
+      <div className="wordmark">
+        <img src="/brand/breezze-lockup-ui.svg" alt="Breezze" className="brand-lockup" width="160" height="40"/>
+      </div>
       <nav className="nav-items" aria-label="Primary">
         {NAV.map(item => <button key={item.id} type="button"
           onClick={() => { setTab(item.id); setProfileOpen(false); setError(""); }}
           aria-current={tab === item.id ? "page" : undefined}>
-          {item.name}
+          <NavIcon name={item.icon}/><span>{item.name}</span>
         </button>)}
       </nav>
       <span className="sidebar-foot">Breezze V8 · Development</span>
@@ -174,11 +186,15 @@ export function App() {
 
     <main id="main" className="main">
       <header className="top-bar">
-        <div><span className="eyebrow">YOUR MUSIC EXPERIENCE</span><h1>
+        <div><div className="mobile-brand">
+          <img src="/brand/breezze-lockup-ui.svg" alt="Breezze" width="116" height="29"/>
+        </div><span className="eyebrow">YOUR MUSIC EXPERIENCE</span><h1>
           {tab === "home" ? "Listen now" : tab === "new" ? "Explore" : tab === "library" ? "Your library" : "Search"}
         </h1></div>
         <button type="button" className="profile-button" aria-label="Open local profile settings"
-          aria-expanded={profileOpen} onClick={() => setProfileOpen(v => !v)}>Profile</button>
+          aria-expanded={profileOpen} onClick={() => setProfileOpen(v => !v)}>
+          <NavIcon name="profile"/><span className="profile-label">Profile</span>
+        </button>
       </header>
 
       {profileOpen && <section className="settings-panel" aria-label="Guest account settings">
@@ -245,7 +261,9 @@ export function App() {
           aria-pressed={starred.has(active.id)} onClick={toggleFavorite}>{starred.has(active.id) ? "♥" : "♡"}</button></div>
       <div className="transport">
         <button type="button" aria-label="Previous track" disabled={!previousTrack || working}
-          onClick={() => { if (previousTrack) void play(previousTrack); }}>⏮</button>
+          onClick={() => { if (previousTrack) void play(previousTrack); }}>
+          <span className="transport-glyph previous-glyph" aria-hidden="true"/>
+        </button>
         <button type="button" className="play-toggle"
           onClick={() => {
             if (session.phase === "playing") player.current?.pause();
@@ -253,10 +271,12 @@ export function App() {
           }}
           aria-label={session.phase === "playing" ? "Pause music" : "Play music"}
           disabled={working || session.phase === "error"}>
-          {session.phase === "playing" ? "⏸" : "▶"}
+          <span className={session.phase === "playing" ? "transport-glyph pause-glyph" : "transport-glyph play-glyph"} aria-hidden="true"/>
         </button>
         <button type="button" aria-label="Next track" disabled={!nextTrack || working}
-          onClick={() => { if (nextTrack) void play(nextTrack); }}>⏭</button>
+          onClick={() => { if (nextTrack) void play(nextTrack); }}>
+          <span className="transport-glyph next-glyph" aria-hidden="true"/>
+        </button>
       </div>
       <div className="video">
         <YouTubePlayer ref={player} key={active.id + "-" + session.requestId} videoId={active.id}
@@ -283,7 +303,9 @@ export function App() {
 
     <nav className="bottom-nav" aria-label="Mobile navigation">
       {MOBILE_NAV.map(item => <button type="button" key={item.id} aria-current={tab === item.id ? "page" : undefined}
-        onClick={() => { setTab(item.id); setError(""); }}>{item.name}</button>)}
+        onClick={() => { setTab(item.id); setError(""); }}>
+        <NavIcon name={item.icon}/><span>{item.name}</span>
+      </button>)}
     </nav>
   </div>;
 }
