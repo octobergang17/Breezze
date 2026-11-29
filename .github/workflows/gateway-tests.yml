@@ -1,0 +1,19 @@
+name: ytmusicapi gateway contract tests
+on:
+  push:
+    branches: ['work/**']
+  pull_request:
+jobs:
+  gateway:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Compile Python gateway
+        run: python -m compileall -q services
+      - name: Unit and HTTP contract tests (mocked upstream)
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
