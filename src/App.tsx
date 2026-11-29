@@ -6,6 +6,7 @@ import { makeHomeMixes, quickPickTracks, speedDialTracks } from "./domain/homeCu
 import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
+import { inAppVideoAlternatives } from "./domain/inAppRecovery";
 import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
@@ -255,10 +256,8 @@ export function App() {
     void searchCatalog((active.title+" "+active.artist+" music video").slice(0,150),
       "videos",controller.signal).then(cards=>{
       if(controller.signal.aborted)return;
-      const seen=new Set<string>();
-      const results=cards.filter(c=>c.playable&&c.id!==id&&
-        /^[A-Za-z0-9_-]{11}$/.test(c.id)&&!seen.has(c.id)&&!!seen.add(c.id)).slice(0,8);
-      setRecoverySearch({forId:id,loading:false,results});
+      setRecoverySearch({forId:id,loading:false,
+        results:inAppVideoAlternatives(cards,id)});
     }).catch(()=>{
       if(!controller.signal.aborted)
         setRecoverySearch({forId:id,loading:false,results:[]});
