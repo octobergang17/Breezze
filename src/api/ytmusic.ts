@@ -7,7 +7,12 @@ export interface Track {
   duration?: string;
 }
 export interface Shelf { title: string; tracks: Track[] }
-export type Playback = { mode: string; status: string; videoId: string; embedUrl?: string; streamVerified: boolean };
+export interface MediaDescriptor { url: string; mimeType: string; bitrate: number }
+export type Playback = {
+  mode: string; status: string; videoId: string; embedUrl?: string;
+  audio: MediaDescriptor | null; video: MediaDescriptor | null;
+  expiresInSeconds: number | null; streamVerified: boolean;
+};
 type RecordLike = Record<string, unknown>;
 
 const apiBase = (import.meta.env.VITE_BREEZZE_API_URL || "/api").replace(/\/$/, "");
@@ -97,6 +102,22 @@ export async function getQueue(id: string): Promise<Track[]> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
   return tracksFrom(await getJson("/v1/queue/" + id));
 }
+function safeMediaDescriptor(value: unknown, kind: "audio" | "video"): MediaDescriptor | null {
+  const item = object(value);
+  if (!item || typeof item.url !== "string" || typeof item.mimeType !== "string" ||
+    !item.mimeType.startsWith(kind + "/")) return null;
+  try {
+    const url = new URL(item.url);
+    const host = url.hostname.toLowerCase();
+    const trusted = (host.endsWith(".googlevideo.com") && host !== ".googlevideo.com") ||
+      (host.endsWith(".c.youtube.com") && host !== ".c.youtube.com");
+    if (url.protocol !== "https:" || !trusted || url.username || url.password ||
+        !["", "443"].includes(url.port) || url.hash || url.href.length > 8192) return null;
+    return { url: item.url, mimeType: item.mimeType,
+      bitrate: typeof item.bitrate === "number" ? item.bitrate : 0 };
+  } catch { return null; }
+}
+
 export async function getPlayback(id: string): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
   const raw = object(await getJson("/v1/playback/" + id));
@@ -105,7 +126,12 @@ export async function getPlayback(id: string): Promise<Playback> {
     mode: raw.mode,
     status: typeof raw.status === "string" ? raw.status : "UNKNOWN",
     videoId: id,
-    embedUrl: typeof raw.embedUrl === "string" ? raw.embedUrl : undefined,
+    embedUrl: typeof raw.embedUrl === "string" &&
+      raw.embedUrl === "https://www.youtube.com/embed/" + id + "?enablejsapi=1" ? raw.embedUrl : undefined,
+    audio: safeMediaDescriptor(raw.audio, "audio"),
+    video: safeMediaDescriptor(raw.video, "video"),
+    expiresInSeconds: typeof raw.expiresInSeconds === "number" &&
+      raw.expiresInSeconds > 0 ? raw.expiresInSeconds : null,
     streamVerified: raw.streamVerified === true,
   };
 }
@@ -191,4 +217,25 @@ export async function getAlbumDetail(id: string): Promise<AlbumDetail> {
   const data = object(await getJson("/v1/album/" + id));
   return { title: typeof data?.title === "string" ? data.title : "Album",
     artwork: data ? firstArtwork(data) : null, tracks: tracksFrom(data?.tracks) };
+}
+
+/** Chart and related-song discovery uses sigma67/ytmusicapi exclusively. */
+export async function getCharts(country = "ZZ", signal?: AbortSignal): Promise<Track[]> {
+  if (!/^[A-Z]{2}$/.test(country)) throw new Error("Invalid charts region");
+  return tracksFrom(await getJson("/v1/charts?country=" + country, signal));
+}
+export async function getMoods(signal?: AbortSignal): Promise<string[]> {
+  const raw = object(await getJson("/v1/moods", signal));
+  if (!raw) return [];
+  return Object.keys(raw).filter(x => x && x.length < 100).slice(0, 30);
+}
+export async function getRelated(browseId: string, signal?: AbortSignal): Promise<Shelf[]> {
+  if (!/^[A-Za-z0-9_-]{4,160}$/.test(browseId)) throw new Error("Invalid related browse ID");
+  const data = await getJson("/v1/related/" + encodeURIComponent(browseId), signal);
+  if (!Array.isArray(data)) return [];
+  return data.map((value, index) => {
+    const item = object(value);
+    return { title: typeof item?.title === "string" ? item.title : "Related " + (index + 1),
+      tracks: tracksFrom(item?.contents) };
+  }).filter(shelf => shelf.tracks.length > 0);
 }
