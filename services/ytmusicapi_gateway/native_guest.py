@@ -31,6 +31,17 @@ BROWSE = re.compile(r"^[A-Za-z0-9_-]{4,180}$")
 KEY = re.compile(r'"INNERTUBE_API_KEY"\s*:\s*"([A-Za-z0-9_-]{20,90})"')
 VERSION = re.compile(r'"INNERTUBE_CLIENT_VERSION"\s*:\s*"([0-9.]{6,40})"')
 FILTERS = frozenset({"songs", "videos", "artists", "albums", "playlists"})
+# Explicit public search category selectors, not Google account/session tokens.
+# Return precise music categories instead of searching globally then filtering.
+_SEARCH_PREFIX = "EgWKAQ"
+_SEARCH_SUFFIX = "AWoMEA4QChADEAQQCRAF"
+PUBLIC_SEARCH_PARAMS = {
+    "songs": _SEARCH_PREFIX + "II" + _SEARCH_SUFFIX,
+    "videos": _SEARCH_PREFIX + "IQ" + _SEARCH_SUFFIX,
+    "albums": _SEARCH_PREFIX + "IY" + _SEARCH_SUFFIX,
+    "artists": _SEARCH_PREFIX + "Ig" + _SEARCH_SUFFIX,
+    "playlists": "Eg-KAQwIABAAGAAgACgBMABqChAEEAMQCRAFEAo%3D",
+}
 MAX_BYTES = 2_000_000
 # Large public mood categories can contain hundreds of music cards.
 # Only this specific anonymous browse endpoint gets the larger bounded limit.
@@ -602,7 +613,10 @@ class NativeGuestDiscovery:
     def search(self, query: str, *, filter: str | None = None) -> list[dict[str, Any]]:
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 160 or filter not in (None, *FILTERS):
             raise ValueError("Invalid public music search request")
-        return parse_search(self._request("search", {"query": query.strip()}), filter)
+        fields = {"query": query.strip()}
+        if filter:
+            fields["params"] = PUBLIC_SEARCH_PARAMS[filter]
+        return parse_search(self._request("search", fields), filter)
 
     def get_search_suggestions(self, query: str) -> list[str]:
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 160:
