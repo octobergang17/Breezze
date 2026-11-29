@@ -681,6 +681,7 @@ export function App() {
     attemptedCandidatesRef.current=new Set();
     setLyrics(null);
     setRelatedShelves([]);
+    setSourceType(null);
     // Show the selected track even if a provider denies every playable format.
     // Player state still waits for real media events; no playback is fabricated.
     setActive(track);
@@ -1687,7 +1688,16 @@ export function App() {
                 alternateType?.toLowerCase().includes("song")?"song":"song/video"}</button>}
           </div>
         </div>
-        {["blocked","error"].includes(session.phase) ?
+        {isOfflineMediaId(active.id)&&["blocked","error"].includes(session.phase) ?
+          <div className="offline-playback-failure" role="alert">
+            <Glyph name="info"/>
+            <p>{session.message||"Local file playback failed on this device."}</p>
+            <button type="button" className="action"
+              onClick={()=>void play(active,0,true)}>
+              <Glyph name="refresh"/> Retry local file
+            </button>
+          </div> :
+        ["blocked","error"].includes(session.phase) ?
           <InAppPlaybackRecovery track={active}
             loading={recoverySearch.forId===active.id&&recoverySearch.loading}
             alternatives={recoverySearch.forId===active.id?recoverySearch.results:[]}
