@@ -20,7 +20,7 @@ test("mobile retains the four Breezze Home Explore Library Search destinations",
   assert.equal(activeMobileNavigation("profile"),"home");
 });
 test("library subsections use explicit labels and no imaginary downloads feed",()=>{
-  assert.deepEqual(["all","playlists","liked","history","artists"].map(
+  assert.deepEqual(["all","playlists","liked","history","artists","downloads"].map(
     x=>libraryViewLabel(x as Parameters<typeof libraryViewLabel>[0])),
-    ["All","Playlists","Liked songs","Recently played","Artists"]);
+    ["All","Playlists","Liked songs","Recently played","Artists","Offline files"]);
 });
