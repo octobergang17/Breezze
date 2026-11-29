@@ -167,7 +167,11 @@ def make_handler(source: YTMusicSource, *,
             elif urlsplit(self.path).path == "/ready":
                 # Readiness is capacity, not a promise of provider availability
                 # or playable full-track media. No upstream request is made.
-                if slots.acquire(blocking=False):
+                # Unlike dispatch() this route is handled without an upstream
+                # call, so it must explicitly reject query/absolute targets.
+                if self.path != "/ready":
+                    status, result = 400, {"error": "Invalid readiness request"}
+                elif slots.acquire(blocking=False):
                     slots.release()
                     status, result = 200, {
                         "ready": True, "source": "ytmusicapi",
