@@ -1,4 +1,4 @@
-/** Pure, storage-less player state and next-track metadata planning.
+/** Pure player state and next-track metadata planning.
 
   Real playing status must come from the provider player, not API/iframe setup.
 */
@@ -25,6 +25,7 @@ export type PlayerSignal =
   | { type: "RESET" };
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+const LOCAL_OFFLINE_ID = /^local:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_POSITION = 60 * 60 * 24;
 export const idleSession: SessionState = Object.freeze({
   phase: "idle", videoId: null, requestId: 0,
@@ -34,7 +35,8 @@ export const idleSession: SessionState = Object.freeze({
 export function advanceSession(state: SessionState, signal: PlayerSignal): SessionState {
   if (signal.type === "RESET") return { ...idleSession };
   if (signal.type === "SELECT") {
-    if (!YOUTUBE_ID.test(signal.videoId) || !Number.isSafeInteger(signal.requestId) ||
+    if (!(YOUTUBE_ID.test(signal.videoId) || LOCAL_OFFLINE_ID.test(signal.videoId)) ||
+      !Number.isSafeInteger(signal.requestId) ||
       signal.requestId <= state.requestId) return state;
     return {
       phase: "resolving", videoId: signal.videoId, requestId: signal.requestId,
