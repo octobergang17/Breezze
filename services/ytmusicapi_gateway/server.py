@@ -253,7 +253,15 @@ def main():
     # They are not equivalent to licensed streaming or reliable audio.
     direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "0") == "1"
     from ytmusicapi import YTMusic
-    public_source = YTMusicSource(YTMusic(), direct_audio=direct)
+    # Breezze's anonymous native parser owns public search and suggestions by
+    # default. Other public routes remain on the existing guest-only provider
+    # until their contract tests and response parsers are migrated.
+    # This does NOT bypass private libraries, subscription or media rights.
+    public_client = YTMusic()
+    if os.getenv("BREEZZE_NATIVE_GUEST_DISCOVERY", "1") != "0":
+        from .native_guest import NativeFirstPublicClient, NativeGuestDiscovery
+        public_client = NativeFirstPublicClient(NativeGuestDiscovery(), public_client)
+    public_source = YTMusicSource(public_client, direct_audio=direct)
     # Private browser/OAuth authentication is ONLY supported in the
     # developer's separate auth_probe.py CLI. Never read it into an HTTP server.
     try:
@@ -266,7 +274,7 @@ def main():
     except ValueError as exc:
         raise SystemExit("Invalid Breezze gateway limits: " + str(exc)) from None
     httpd = ThreadingHTTPServer((host, port), handler)
-    print(f"Breezze ytmusicapi gateway listening at http://{host}:{port} (no media storage)")
+    print(f"Breezze public music gateway listening at http://{host}:{port} (native-first discovery, no media storage)")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
