@@ -23,7 +23,7 @@
       "domain": "playback",
       "phase": "P1",
       "feasibility": "conditional",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Requires matched counterparts and position-aware switching; each source must support permitted playback."
     },
     {
@@ -86,7 +86,7 @@
       "domain": "playback",
       "phase": "P1",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Full transport controls with keyboard, accessibility and queue state; seek permission depends on player."
     },
     {
@@ -140,7 +140,7 @@
       "domain": "playback",
       "phase": "P2",
       "feasibility": "conditional",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Full-screen/PiP require provider and platform support."
     },
     {
@@ -221,7 +221,7 @@
       "domain": "discovery",
       "phase": "P2",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Metadata + opted-in listening signals; not platform private recommendation algorithms."
     },
     {
@@ -329,7 +329,7 @@
       "domain": "discovery",
       "phase": "P2",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "On-device first, privacy controls, measurable quality, opt-in where appropriate."
     },
     {
@@ -671,7 +671,7 @@
       "domain": "platform",
       "phase": "P1",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "No audio/video upload, transcoding, download, catalog mirror or media relay."
     },
     {
