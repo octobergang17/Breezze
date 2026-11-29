@@ -499,3 +499,44 @@
 .breezze-experience .lyric-lines p{margin:0 0 13px;color:#b3b3b3;transition:color .15s ease}
 .breezze-experience .lyric-lines p.current-line{color:#fff;text-shadow:0 0 20px #ffffff40}
 .breezze-experience .lyrics-source{border-top:1px solid #333;padding-top:10px;color:#bbb;font-size:11px}
+
+
+/* V8 reliability: four reachable mobile destinations, usable queue on every OS. */
+.breezze-experience .queue-drawer-shade{
+  position:fixed;inset:0;z-index:55;display:flex;justify-content:flex-end;
+  background:rgba(0,0,0,.76);backdrop-filter:blur(12px);
+}
+.breezze-experience .queue-drawer{
+  width:min(100%,430px);height:100%;overflow-y:auto;
+  background:#0b0b0b;border-left:1px solid #333;
+  padding:clamp(18px,4vw,30px);box-shadow:-25px 0 60px #000;
+}
+.breezze-experience .queue-drawer .section-toolbar{align-items:flex-start}
+.breezze-experience .queue-drawer .section-toolbar h2{margin:0 0 8px}
+.breezze-experience .queue-drawer .section-toolbar p{font-size:12px;color:#999;margin:0}
+.breezze-experience .drawer-list{list-style:none;margin:18px 0 0;padding:0}
+.breezze-experience .drawer-list li{border-bottom:1px solid #252525}
+.breezze-experience .drawer-list .track-main{
+  width:100%;min-height:64px;display:flex;align-items:center;
+}
+.breezze-experience .drawer-list .track-main[aria-current="true"]{
+  background:#242424;color:#fff;border-radius:9px;
+}
+.breezze-experience .retry-playback{
+  background:#222;border:1px solid #555;border-radius:10px;color:#fff;
+  padding:5px 9px;display:inline-flex;gap:5px;align-items:center;min-height:34px;
+}
+.breezze-experience .retry-playback .nav-symbol{width:14px;height:14px}
+.breezze-experience button:focus-visible,
+.breezze-experience input:focus-visible{
+  outline:2px solid #fff;outline-offset:2px;
+}
+@media(max-width:660px){
+  .breezze-experience .bottom-nav{
+    grid-template-columns:repeat(4,minmax(0,1fr));z-index:20;
+    padding-bottom:env(safe-area-inset-bottom,0px);
+  }
+  .breezze-experience .bottom-nav button{min-width:0;font-size:11px}
+  .breezze-experience .queue-drawer{padding-bottom:calc(32px + env(safe-area-inset-bottom,0px))}
+  .breezze-experience .player-status{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+}
