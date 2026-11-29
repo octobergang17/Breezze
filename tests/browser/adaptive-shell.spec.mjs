@@ -220,3 +220,30 @@ test("artist See all song and album actions use provider IDs",async({page})=>{
   await page.getByRole("button",{name:"See all albums"}).click();
   await expect(page.locator(".artist-more-results")).toContainText("Discovery Sessions");
 });
+
+test("slow queue metadata must never disable manual playback controls",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  let releaseQueue=()=>{};
+  await page.route("**/api/v1/queue/**",async route=>{
+    await new Promise(resolve=>{releaseQueue=resolve;});
+    await route.fulfill({status:200,contentType:"application/json",
+      body:JSON.stringify({tracks})});
+  });
+  await page.goto("/");
+  const onboard=page.getByRole("button",{name:"Explore everything"});
+  if(await onboard.isVisible())await onboard.click();
+  await page.getByRole("navigation",{name:"Mobile navigation"})
+    .getByRole("button",{name:"Search",exact:true}).click();
+  await page.locator("#music-search").fill("Rivers");
+  const queueStarted=page.waitForRequest(request=>
+    request.url().includes("/v1/queue/") && request.method()==="GET");
+  await page.getByRole("button",{
+    name:"Play Rivers of Sound by Breezze QA Artist",
+  }).first().click();
+  await queueStarted;
+  // A delayed recommendations request must not strand a user whose browser
+  // requires a manual Play gesture. No real YouTube audio is mocked or claimed.
+  await expect(page.locator(".player .play-toggle")).toBeEnabled();
+  releaseQueue();
+});
