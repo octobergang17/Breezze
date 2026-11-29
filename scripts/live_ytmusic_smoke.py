@@ -47,7 +47,12 @@ def run() -> None:
         and isinstance(track.get("videoId"), str)
         and len(track["videoId"]) == 11
     ]
-    playback = source.playback(song["videoId"])
+    # Exercise the SAME default guest path as Breezze, which must not
+    # authenticate or call get_song. Report an optional unauthenticated
+    # direct-player probe separately so LOGIN_REQUIRED is not mistaken for
+    # an app login failure or a failure of public music discovery.
+    public_playback = YTMusicSource(source.client).guest_playback(song["videoId"])
+    direct_probe = source.playback(song["videoId"])
     print(json.dumps({
         "liveDiscovery": True,
         "musicProvider": "ytmusicapi",
@@ -57,10 +62,14 @@ def run() -> None:
         "moodPlaylistCount": len(mood_playlists),
         "samplePublicPlaylistTrackIds": len(actual_song_ids),
         "moodTracksVerifiedByLiveMetadata": bool(actual_song_ids),
-        "playerStatus": playback["status"],
-        "playerMode": playback["mode"],
-        "directAudioDescriptorPresent": bool(playback.get("audio")),
-        "muxedVideoDescriptorPresent": bool(playback.get("video")),
+        "playerStatus": public_playback["status"],
+        "playerMode": public_playback["mode"],
+        "guestNeedsDeveloperLogin": False,
+        "guestRequiresRealPlayerConfirmation": True,
+        "upstreamGetSongStatus": direct_probe["status"],
+        "directPlayerRequiresLogin": direct_probe["status"] == "LOGIN_REQUIRED",
+        "directAudioDescriptorPresent": bool(direct_probe.get("audio")),
+        "muxedVideoDescriptorPresent": bool(direct_probe.get("video")),
         "signatureTimestampUsedWhenAvailable": True,
         "firstSoundVerified": False,
         "audioOrVideoBytesDownloaded": False,
