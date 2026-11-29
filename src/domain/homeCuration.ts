@@ -1,7 +1,7 @@
 /** Deterministic Home shelves assembled from real ytmusicapi track metadata.
  * No preselected video IDs, invented playlists, music bytes or third-party feeds.
  */
-import { rankRecommendations, type ListeningSignal, type RecommendationTrack } from "./recommendations";
+import { rankRecommendations, type ListeningSignal, type RecommendationTrack } from "./recommendations.ts";
 
 export interface HomeTrack extends RecommendationTrack {
   artwork: string | null;
