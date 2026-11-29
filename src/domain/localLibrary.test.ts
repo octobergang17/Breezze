@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { addLocalProfile, addPlaylistTrack, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, emptyLibrary, followArtist, markActivityRead,
   recordPlay, recordListeningSignal, removePlaylistTrack, sanitizeLibrary, setPlaylistCover,
-  setPreference, switchLocalProfile, toggleFavorite } from "./localLibrary.ts";
+  setPreference, switchLocalProfile, toggleFavorite, toggleInterest } from "./localLibrary.ts";
 const song = { id: "dQw4w9WgXcQ", title: "From provider", artist: "Real artist", artwork: null };
 test("profile account switching isolates history, favorites and playlists", () => {
   const one = emptyLibrary();
@@ -100,4 +100,27 @@ test("reject malicious persisted signal metadata and preserve valid profile data
   state=sanitizeLibrary(bad);
   assert.equal(currentProfile(state).signals.length,1);
   assert.equal(currentProfile(state).signals[0].kind,"complete");
+});
+
+test("first-run genre seeds are optional, capped at four and scoped to a profile", () => {
+  let state=emptyLibrary();
+  for (const genre of ["Afrobeats","Bongo Flava","Amapiano","Pop","Jazz"] as const)
+    state=toggleInterest(state,genre);
+  assert.deepEqual(currentProfile(state).interests,["Afrobeats","Bongo Flava","Amapiano","Pop"]);
+  const first=state.activeId;
+  state=addLocalProfile(state,"Someone else");
+  assert.deepEqual(currentProfile(state).interests,[]);
+  state=switchLocalProfile(state,first);
+  assert.equal(currentProfile(state).interests.length,4);
+  state=toggleInterest(state,"Afrobeats");
+  assert.equal(currentProfile(state).interests.includes("Afrobeats"),false);
+});
+
+test("only allowed genre names can be restored from local storage", () => {
+  const state=emptyLibrary();
+  const profile=currentProfile(state);
+  const tampered=sanitizeLibrary({...state,profiles:[{
+    ...profile,interests:["Jazz","Unknown malicious genre","Pop","Jazz"],
+  }]});
+  assert.deepEqual(currentProfile(tampered).interests,["Jazz","Pop"]);
 });
