@@ -1,6 +1,7 @@
 /** Runtime-checked models for the single-source Breezze discovery API. */
 import { Capacitor } from "@capacitor/core";
 import { resolveGatewayBase } from "../domain/backendEndpoint.ts";
+import { gatewayErrorMessage } from "../domain/gatewayErrors.ts";
 export interface Track {
   id: string;
   /** Only user-imported device files set this; provider IDs are unchanged. */
@@ -103,19 +104,16 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
       throw new Error("Cannot reach the Breezze music gateway. A secure stateless API endpoint must be configured for mobile and desktop.");
     }
     if (!res.ok) {
-      // Explicit overload and timeout states, not a blank shelf or fake data.
-      // Do not automatically retry a 503 while the upstream concurrency
-      // limit is saturated; give the user an intentional Retry action.
-      const message = res.status === 503
-        ? "Breezze music gateway is busy. Retry in a moment."
-        : res.status === 429
-          ? "Music discovery is rate-limited. Retry shortly."
-          : res.status === 504
-            ? "Music provider timed out. Retry this request."
-            : res.status === 502
-              ? "YouTube Music could not complete that request."
-              : "Breezze music request failed (" + res.status + ").";
-      throw new Error(message);
+      // The error class determines a safe user-facing status. Never echo
+      // arbitrary exception text or signed URLs from the gateway response.
+      let code:unknown=null;
+      if((res.headers.get("content-type")||"").includes("application/json")){
+        try{
+          const failure=await res.json() as {error?:unknown};
+          code=failure && typeof failure==="object" ? failure.error : null;
+        }catch{/* unknown error body; preserve safe status mapping */}
+      }
+      throw new Error(gatewayErrorMessage(res.status,code));
     }
     const contentType = res.headers.get("content-type") || "";
     if (!/\b(?:application\/json|[a-z-]+\/[^;]+\+json)\b/i.test(contentType))
