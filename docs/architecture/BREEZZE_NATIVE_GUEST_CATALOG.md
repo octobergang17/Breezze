@@ -11,7 +11,7 @@ replacement for YouTube Music Premium or playback entitlements.
 
 | Feature | Breezze native first | Safe public fallback | Live evidence |
 | --- | --- | --- | --- |
-| Song search and suggestions | Yes | Anonymous ytmusicapi | Live success |
+| Song search and suggestions | Yes, with native category filter params | Anonymous ytmusicapi | Live success |
 | Artist/album/playlist/video search | Yes | Anonymous ytmusicapi on empty/unrecognized result | Live IDs found |
 | Playlist page | Yes | Anonymous ytmusicapi | 40 sampled track IDs |
 | Album page | Yes | Anonymous ytmusicapi | 1 sample track (may be a single) |
@@ -63,6 +63,16 @@ python -m scripts.live_native_guest_smoke
 The `BREEZZE_NATIVE_GUEST_DISCOVERY` flag defaults to `1`; set it to
 `0` to return completely to the existing **anonymous** ytmusicapi
 catalog for a safe rollback. Keep experimental direct playback off.
+
+## Native V2 search precision
+
+Native search now sends explicit public WEB_REMIX filter parameters for
+**songs, videos, artists, albums and playlists**, rather than relying
+only on filtering a broad generic search response locally. Returned
+provider IDs are still validated; if a category returns zero supported
+results, Breezze transparently retries against the existing anonymous
+catalog adapter. These parameters are public request selectors, not
+OAuth credentials or authentication bypass tokens.
 
 ## Native V2 reliability layer
 
