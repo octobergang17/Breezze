@@ -301,9 +301,96 @@ def parse_watch_queue(response: Any, video_id: str, *, limit: int = 25) -> dict[
         raise GuestDiscoveryUnavailable("Public watch queue unavailable")
     tracks = parse_search(response)
     tracks = [track for track in tracks if isinstance(track.get("videoId"), str)]
-    if not tracks:
-        raise GuestDiscoveryUnavailable("Public watch queue structure unavailable")
+    if len({track["videoId"] for track in tracks}) < 2 or not any(
+            track["videoId"] != video_id for track in tracks):
+        # A solitary item is only the current song, NOT a functioning
+        # radio or Up Next queue. Let the existing public provider try.
+        raise GuestDiscoveryUnavailable("Public watch queue is incomplete")
     return {"tracks": tracks[:limit], "videoId": video_id}
+
+
+def parse_explore(response: Any) -> dict[str, Any]:
+    """Only call sections 'trending', 'top', etc. when provider titles agree."""
+    shelves = parse_home(response, limit=20)
+    release_cards: list[dict[str, Any]] = []
+    videos: list[dict[str, Any]] = []
+    top_songs: list[dict[str, Any]] = []
+    trending: list[dict[str, Any]] = []
+    for shelf in shelves:
+        label = shelf["title"].casefold()
+        items = shelf["contents"]
+        if any(term in label for term in ("release", "new album", "latest album")):
+            release_cards.extend([x for x in items if x.get("resultType") == "album"])
+        if "video" in label:
+            videos.extend([x for x in items if x.get("resultType") == "video"])
+        if "top" in label or "popular" in label or "hit" in label:
+            top_songs.extend([x for x in items if x.get("resultType") == "song"])
+        if "trending" in label:
+            trending.extend([x for x in items if x.get("resultType") == "song"])
+    if not (release_cards or videos or top_songs or trending):
+        raise GuestDiscoveryUnavailable("Explore section categories unavailable")
+    return {
+        "new_releases": release_cards[:40],
+        "new_videos": videos[:40],
+        "top_songs": {"items": top_songs[:40]},
+        "trending": {"items": trending[:40]},
+    }
+
+
+def parse_mood_categories(response: Any) -> dict[str, list[dict[str, str]]]:
+    if not isinstance(response, dict) or isinstance(response.get("error"), dict):
+        raise GuestDiscoveryUnavailable("Public mood directory unavailable")
+    groups: dict[str, list[dict[str, str]]] = {}
+    seen: set[str] = set()
+    for node in _walk(response):
+        for key in ("musicCarouselShelfRenderer", "musicGridRenderer",
+                    "gridRenderer", "musicShelfRenderer"):
+            shelf = node.get(key)
+            if not isinstance(shelf, dict):
+                continue
+            heading = (_text(_path(shelf, "header", "musicCarouselShelfBasicHeaderRenderer",
+                                   "title", "runs")) or _text(_path(shelf, "title", "runs"))
+                       or "Moods & genres")
+            entries = []
+            for child in _walk(shelf):
+                button = child.get("musicNavigationButtonRenderer")
+                if not isinstance(button, dict):
+                    continue
+                title = (_text(_path(button, "buttonText", "runs"))
+                         or _text(_path(button, "text", "runs")))
+                endpoint = (_path(button, "clickCommand", "browseEndpoint")
+                            or _endpoint(button, "browseEndpoint"))
+                params = endpoint.get("params") if isinstance(endpoint, dict) else None
+                if (title and isinstance(params, str) and
+                        re.fullmatch(r"[A-Za-z0-9_-]{6,300}", params) and
+                        params not in seen):
+                    seen.add(params)
+                    entries.append({"title": title, "params": params})
+            if entries:
+                groups.setdefault(heading[:90], []).extend(entries[:60])
+            if len(seen) >= 100:
+                break
+    if not groups:
+        raise GuestDiscoveryUnavailable("Public mood category renderer unavailable")
+    return groups
+
+
+def parse_mood_playlists(response: Any) -> list[dict[str, Any]]:
+    tracks = parse_search(response, "playlists")
+    playlists: list[dict[str, Any]] = []
+    for row in tracks:
+        browse = row.get("browseId")
+        if isinstance(browse, str) and browse.startswith("VL"):
+            browse = browse[2:]
+        if (isinstance(browse, str) and
+                re.fullmatch(r"(?:PL|OLAK5uy_|RD)[A-Za-z0-9_-]{8,180}", browse)):
+            playlists.append({
+                "playlistId": browse, "title": row["title"],
+                "thumbnails": row.get("thumbnails", []),
+            })
+    if not playlists:
+        raise GuestDiscoveryUnavailable("No public mood playlists could be decoded")
+    return playlists[:60]
 
 
 class NativeGuestDiscovery:
@@ -427,6 +514,21 @@ class NativeGuestDiscovery:
         return {"title": title, "thumbnails": thumbnails, "tracks": tracks}
 
 
+    def get_explore(self):
+        return parse_explore(self._request("browse", {"browseId": "FEmusic_explore"}))
+
+    def get_mood_categories(self):
+        return parse_mood_categories(
+            self._request("browse", {"browseId": "FEmusic_moods_and_genres"})
+        )
+
+    def get_mood_playlists(self, params: str):
+        if not isinstance(params, str) or not re.fullmatch(r"[A-Za-z0-9_-]{6,300}", params):
+            raise ValueError("Invalid public mood category params")
+        return parse_mood_playlists(self._request("browse", {
+            "browseId": "FEmusic_moods_and_genres", "params": params,
+        }))
+
     def get_home(self, limit: int = 5):
         if type(limit) is not int or not 1 <= limit <= 10:
             raise ValueError("Invalid Home limit")
@@ -486,6 +588,24 @@ class NativeFirstPublicClient:
             return self.native.get_album(browseId)
         except GuestDiscoveryUnavailable:
             return self.legacy.get_album(browseId)
+
+    def get_explore(self):
+        try:
+            return self.native.get_explore()
+        except GuestDiscoveryUnavailable:
+            return self.legacy.get_explore()
+
+    def get_mood_categories(self):
+        try:
+            return self.native.get_mood_categories()
+        except GuestDiscoveryUnavailable:
+            return self.legacy.get_mood_categories()
+
+    def get_mood_playlists(self, params: str):
+        try:
+            return self.native.get_mood_playlists(params)
+        except GuestDiscoveryUnavailable:
+            return self.legacy.get_mood_playlists(params)
 
     def get_home(self, limit: int = 5):
         try:
