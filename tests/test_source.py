@@ -143,7 +143,7 @@ class SourceContract(unittest.TestCase):
     def test_ytmusicapi_direct_audio_selected_when_plain_https_available(self):
         r = normalize_playback(ID, {"playabilityStatus": {"status": "OK"},
             "streamingData": {"expiresInSeconds": "180", "adaptiveFormats": [
-                {"mimeType": "audio/mp4; codecs=\\"mp4a.40.2\\"",
+                {'mimeType': 'audio/mp4; codecs="mp4a.40.2"',
                  "url": URL, "bitrate": 150000}]}}, direct_audio=True)
         self.assertEqual(r["mode"], "ytmusicapi_direct")
         self.assertEqual(r["audio"]["bitrate"], 150000)
