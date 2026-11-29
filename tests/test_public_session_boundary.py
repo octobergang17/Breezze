@@ -1,6 +1,9 @@
 """A developer's personal YouTube account must never seed public discovery."""
+import http.client
+import threading
 import unittest
-from services.ytmusicapi_gateway.server import dispatch
+from http.server import ThreadingHTTPServer
+from services.ytmusicapi_gateway.server import dispatch, make_handler
 
 
 class PublicSource:
@@ -42,20 +45,60 @@ class PrivateSessionIsolationTests(unittest.TestCase):
             else:
                 self.assertIsInstance(value, list)
 
-    def test_private_playback_stays_separate_from_public_guest_video(self):
+    def test_private_player_never_accessible_from_any_http_playback_route(self):
         public, private = PublicSource(), PrivateSource()
-        status, actual = dispatch(public, "/v1/playback/abcdefghijk", playback_source=private)
-        self.assertEqual(status, 200)
-        self.assertEqual(actual["mode"], "private-player")
-        status, actual = dispatch(public, "/v1/playback/abcdefghijk?guest=1", playback_source=private)
-        self.assertEqual(status, 200)
-        self.assertEqual(actual["mode"], "guest")
+        for path in ("/v1/playback/abcdefghijk",
+                     "/v1/playback/abcdefghijk?guest=1"):
+            status, actual = dispatch(public, path, playback_source=private)
+            self.assertEqual(status, 200)
+            self.assertNotEqual(actual["mode"], "private-player")
+        self.assertEqual(dispatch(public, "/v1/playback/abcdefghijk",
+                                  playback_source=private)[1]["mode"], "public-player")
 
     def test_default_still_supports_guest_without_optional_private_client(self):
         status, actual = dispatch(PublicSource(), "/v1/playback/abcdefghijk")
         self.assertEqual(status, 200)
         self.assertEqual(actual["mode"], "public-player")
 
+
+    def test_loopback_server_rejects_rebinding_and_cross_site_requests(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(
+            PublicSource(), playback_source=PrivateSource()))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        def get(path, headers=None):
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port,
+                                              timeout=2)
+            try:
+                conn.request("GET", path, headers=headers or {})
+                response = conn.getresponse()
+                body = response.read().decode("utf-8")
+                return response.status, body
+            finally:
+                conn.close()
+        try:
+            good, body = get("/v1/playback/abcdefghijk")
+            self.assertEqual(good, 200)
+            self.assertIn("public-player", body)
+            self.assertNotIn("private-player", body)
+            status, body = get("/v1/playback/abcdefghijk",
+                               {"Host": "attacker.example:8765"})
+            self.assertEqual(status, 403)
+            self.assertNotIn("private-player", body)
+            status, _ = get("/v1/playback/abcdefghijk",
+                            {"Origin": "https://attacker.example"})
+            self.assertEqual(status, 403)
+            status, _ = get("/v1/playback/abcdefghijk",
+                            {"Sec-Fetch-Site": "cross-site"})
+            self.assertEqual(status, 403)
+            status, body = get("/health",
+                               {"Origin": "http://127.0.0.1:5173"})
+            self.assertEqual(status, 200)
+            self.assertIn("public-only", body)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
 
 if __name__ == "__main__":
     unittest.main()
