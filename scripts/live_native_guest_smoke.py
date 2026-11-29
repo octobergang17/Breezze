@@ -46,6 +46,14 @@ def run() -> None:
     album_data = _check(lambda: provider.get_album(album)) if album else None
     artist_data = _check(lambda: provider.get_artist(artist)) if artist else None
     home_data = _check(lambda: provider.get_home(limit=3))
+    explore_data = _check(provider.get_explore)
+    moods_data = _check(provider.get_mood_categories)
+    mood_tokens = [item.get("params") for items in moods_data.values()
+                   if isinstance(items, list) for item in items
+                   if isinstance(item, dict) and isinstance(item.get("params"), str)
+                   ] if isinstance(moods_data, dict) else []
+    mood_playlists = (_check(lambda: provider.get_mood_playlists(mood_tokens[0]))
+                      if mood_tokens else None)
     queue_data = _check(lambda: provider.get_watch_playlist(video_id)) if video_id else None
 
     print(json.dumps({
@@ -58,6 +66,11 @@ def run() -> None:
         "nativeAlbumTracks": len(album_data.get("tracks", [])) if isinstance(album_data, dict) else 0,
         "nativeArtistSections": bool(artist_data) if isinstance(artist_data, dict) else False,
         "nativeHomeShelves": len(home_data) if isinstance(home_data, list) else 0,
+        "nativeExploreCategories": sum(bool(explore_data.get(name)) for name in
+                                       ("new_releases", "new_videos", "top_songs", "trending"))
+                                   if isinstance(explore_data, dict) else 0,
+        "nativeMoodCategoryTokens": len(mood_tokens),
+        "nativeMoodPlaylists": len(mood_playlists) if isinstance(mood_playlists, list) else 0,
         "nativeQueueTracks": len(queue_data.get("tracks", [])) if isinstance(queue_data, dict) else 0,
         "mediaDownloaded": False,
         "playbackVerified": False,
