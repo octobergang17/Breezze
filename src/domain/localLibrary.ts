@@ -1,4 +1,5 @@
 /** Breezze local-first user metadata. No audio/video/catalog media is stored. */
+import type { ListeningKind, ListeningSignal } from "./recommendations";
 export interface LibraryTrack {
   id: string;
   title: string;
@@ -24,6 +25,10 @@ export type Mood = "All" | "Energize" | "Workout" | "Relax" | "Focus" |
   "Commute" | "Feel Good" | "Sad" | "Romance" | "Sleep" | "Party";
 export const MOODS: readonly Mood[] = ["All","Energize","Workout","Relax","Focus",
   "Commute","Feel Good","Sad","Romance","Sleep","Party"];
+/** Genre SEARCH seeds, never preselected tracks or hardcoded charts. */
+export const GENRES = ["Afrobeats","Bongo Flava","Amapiano","Hip-Hop","Pop",
+  "R&B","Gospel","Jazz","Dancehall","Electronic","Classical","Rock"] as const;
+export type Genre = typeof GENRES[number];
 export interface UserPreferences {
   historyEnabled: boolean;
   ambientEffects: boolean;
@@ -34,11 +39,16 @@ export interface LocalProfile {
   id: string;
   name: string;
   mood: Mood;
+  interests: Genre[];
   onboarded: boolean;
   favorites: LibraryTrack[];
   history: LibraryTrack[];
+  /** Profile-specific, bounded preference events (no media bytes). */
+  signals: ListeningSignal[];
   /** Minimal metadata for user-curated playlists; not a music catalog. */
   savedTracks: LibraryTrack[];
+  /** Pins are in-device metadata, never an imported Google playlist. */
+  pinnedTrackIds: string[];
   playlists: LibraryPlaylist[];
   following: string[];
   notices: ActivityNotice[];
@@ -61,8 +71,9 @@ const generateId = () =>
 export const validVideoId = (id: string) => TRACK_ID.test(id);
 
 export function createProfile(name: string = "Guest", id: string = generateId()): LocalProfile {
-  return { id, name: max(name, 40) || "Guest", mood: "All", onboarded: false,
-    favorites: [], history: [], savedTracks: [], playlists: [], following: [], notices: [],
+  return { id, name: max(name, 40) || "Guest", mood: "All", interests: [], onboarded: false,
+    favorites: [], history: [], signals: [], savedTracks: [], pinnedTrackIds: [],
+    playlists: [], following: [], notices: [],
     preferences: { ...DEFAULT_SETTINGS } };
 }
 export function emptyLibrary(): LocalLibrary {
@@ -97,9 +108,20 @@ export function setMood(library: LocalLibrary, mood: Mood): LocalLibrary {
   if (!MOODS.includes(mood)) return library;
   return updateActive(library, p => ({ ...p, mood }));
 }
+export function toggleInterest(library: LocalLibrary, genre: Genre): LocalLibrary {
+  if (!GENRES.includes(genre)) return library;
+  return updateActive(library, p => ({
+    ...p,
+    interests: p.interests.includes(genre)
+      ? p.interests.filter(item=>item!==genre)
+      : p.interests.length >= 4 ? p.interests : [...p.interests, genre],
+  }));
+}
 export function setPreference(library: LocalLibrary, key: keyof UserPreferences, enabled: boolean): LocalLibrary {
   return updateActive(library, p => ({ ...p,
-    preferences: { ...p.preferences, [key]: Boolean(enabled) } }));
+    preferences: { ...p.preferences, [key]: Boolean(enabled) },
+    ...(key === "historyEnabled" && !enabled ? { history: [], signals: [] } : {}),
+  }));
 }
 const allowedTrack = (track: LibraryTrack): boolean =>
   !!track && validVideoId(track.id) && typeof track.title === "string" &&
@@ -118,6 +140,44 @@ export function toggleFavorite(library: LocalLibrary, track: LibraryTrack): Loca
         [notice("Added " + track.title + " to Liked Songs"), ...p.notices].slice(0, 100) };
   });
 }
+const SIGNAL_TYPES: readonly ListeningKind[] = [
+  "like", "skip", "replay", "complete", "add_to_playlist",
+];
+const MAX_SIGNALS = 300;
+const SIGNAL_TTL_MS = 12 * 7 * 24 * 60 * 60 * 1000;
+
+/** Record only metadata in the ACTIVE local profile, respecting history opt-out. */
+export function recordListeningSignal(
+  library: LocalLibrary, videoId: string, kind: ListeningKind,
+  at: number = Date.now(),
+): LocalLibrary {
+  if (!validVideoId(videoId) || !SIGNAL_TYPES.includes(kind) ||
+      !Number.isFinite(at) || at < 0 || at > Date.now() + 60_000) return library;
+  return updateActive(library, p => {
+    if (!p.preferences.historyEnabled) return p;
+    return { ...p, signals: [
+      ...p.signals.filter(e => Number.isFinite(e.timestampMs) &&
+        e.timestampMs <= at && at - e.timestampMs <= SIGNAL_TTL_MS),
+      { videoId, kind, timestampMs: at },
+    ].slice(-MAX_SIGNALS) };
+  });
+}
+
+/** Toggle a true local Speed Dial pin; persist the track metadata for display. */
+export function toggleSpeedDialPin(library: LocalLibrary, track: LibraryTrack): LocalLibrary {
+  if (!allowedTrack(track)) return library;
+  return updateActive(library, p => {
+    const exists = p.pinnedTrackIds.includes(track.id);
+    return {
+      ...p,
+      pinnedTrackIds: exists ? p.pinnedTrackIds.filter(id=>id!==track.id) :
+        [track.id, ...p.pinnedTrackIds].slice(0, 27),
+      savedTracks: exists ? p.savedTracks :
+        [track, ...p.savedTracks.filter(t=>t.id!==track.id)].slice(0, 1000),
+    };
+  });
+}
+
 export function recordPlay(library: LocalLibrary, track: LibraryTrack): LocalLibrary {
   if (!allowedTrack(track)) return library;
   return updateActive(library, p => !p.preferences.historyEnabled ? p : {
@@ -125,7 +185,7 @@ export function recordPlay(library: LocalLibrary, track: LibraryTrack): LocalLib
   });
 }
 export function clearHistory(library: LocalLibrary): LocalLibrary {
-  return updateActive(library, p => ({ ...p, history: [] }));
+  return updateActive(library, p => ({ ...p, history: [], signals: [] }));
 }
 export function createPlaylist(library: LocalLibrary, name: string): LocalLibrary {
   const trimmed = max(name, 80);
@@ -194,10 +254,21 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
     !!p && typeof p.id === "string" && typeof p.name === "string").map(p => ({
     ...createProfile(p.name, p.id),
     mood: MOODS.includes(p.mood) ? p.mood : "All",
+    interests: Array.isArray(p.interests)
+      ? [...new Set(p.interests.filter((genre): genre is Genre => GENRES.includes(genre as Genre)))].slice(0,4)
+      : [],
     onboarded: p.onboarded === true,
     favorites: Array.isArray(p.favorites) ? p.favorites.filter(allowedTrack).slice(0, 400) : [],
     history: Array.isArray(p.history) ? p.history.filter(allowedTrack).slice(0, 200) : [],
+    signals: Array.isArray(p.signals) ? p.signals.filter((e): e is ListeningSignal =>
+      !!e && typeof e.videoId === "string" && validVideoId(e.videoId) &&
+      SIGNAL_TYPES.includes(e.kind) && Number.isFinite(e.timestampMs) &&
+      e.timestampMs > 0 && e.timestampMs <= Date.now()
+      && Date.now() - e.timestampMs <= SIGNAL_TTL_MS).slice(-MAX_SIGNALS) : [],
     savedTracks: Array.isArray(p.savedTracks) ? p.savedTracks.filter(allowedTrack).slice(0, 1000) : [],
+    pinnedTrackIds: Array.isArray(p.pinnedTrackIds) ?
+      [...new Set(p.pinnedTrackIds.filter((id): id is string =>
+        typeof id === "string" && validVideoId(id)))].slice(0,27) : [],
     playlists: Array.isArray(p.playlists) ? p.playlists.filter(x => x && typeof x.id === "string" &&
       typeof x.name === "string" && Array.isArray(x.trackIds)).slice(0, 150).map(x => ({
       id: x.id, name: max(x.name, 80),

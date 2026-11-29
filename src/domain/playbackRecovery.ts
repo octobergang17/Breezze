@@ -42,10 +42,18 @@ export function transportCandidates(
   return result;
 }
 export function nextCandidate(candidates: readonly TransportCandidate[],
-    attempted: ReadonlySet<number>): number | null {
-  const index = candidates.findIndex((candidate, i) =>
-    !!candidate && !attempted.has(i));
-  return index < 0 ? null : index;
+    attempted: ReadonlySet<number>, failedIndex = -1): number | null {
+  // Try remaining variants *after* the one that just failed, then wrap once.
+  // This avoids restarting an earlier variant ahead of a newer valid codec.
+  const length = candidates.length;
+  if (!length) return null;
+  const start = Number.isSafeInteger(failedIndex) && failedIndex >= 0 &&
+    failedIndex < length ? (failedIndex + 1) % length : 0;
+  for (let offset = 0; offset < length; offset++) {
+    const index = (start + offset) % length;
+    if (candidates[index] && !attempted.has(index)) return index;
+  }
+  return null;
 }
 /** Prefer source queue, otherwise return actual metadata from already discovered cards.
  * Does not invent songs or require downloading any media.

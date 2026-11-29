@@ -1,5 +1,11 @@
 name: Optional live ytmusicapi metadata smoke
 on:
+  pull_request:
+    paths:
+      - 'services/ytmusicapi_gateway/**'
+      - 'src/api/ytmusic.ts'
+      - 'scripts/live_ytmusic_smoke.py'
+      - '.github/workflows/live-provider-smoke.yml'
   push:
     branches: ['work/**']
     paths:

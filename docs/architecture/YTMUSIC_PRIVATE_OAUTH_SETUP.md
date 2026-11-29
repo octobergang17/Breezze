@@ -26,14 +26,20 @@ authorized media bytes for every track.
    Google's own device-code flow, optionally using Safari on an iPhone.
 4. The session is saved outside the repository by default at
    `~/.config/breezze/ytmusic-oauth.json` with private file permissions.
-5. Set `BREEZZE_YTMUSIC_OAUTH_FILE` to this file path in the same private
-   environment as the local gateway and start
-   `python -m services.ytmusicapi_gateway.server`.
-   With all three settings, the gateway constructs
-   `YTMusic(path, oauth_credentials=OAuthCredentials(...))`.
-   Otherwise the original no-login/guest source is unchanged.
+5. Set `BREEZZE_YTMUSIC_OAUTH_FILE` to this file path in the same
+   **private terminal** and run
+   `python -m services.ytmusicapi_gateway.auth_probe --search "Adele Hello"`.
+   The probe constructs
+   `YTMusic(path, oauth_credentials=OAuthCredentials(...))` to test that
+   individual session without printing credentials or streaming URLs.
 
-These settings are consumed **only by the loopback development gateway**. No
+**The public HTTP gateway intentionally does not load personal OAuth or
+browser sessions, even if those environment variables are set.** Its default
+song playback response is an unverified guest video embed, not an authenticated
+`get_song` response. A user-specific, independently authenticated session
+service is a separate production feature and is not implemented.
+
+These settings are consumed **only by the private diagnostic CLI**. No
 OAuth token, cookie, refresh token, client ID or client secret belongs in
 React/Vite, public Railway variables, the GitHub repository, or app logs.
 Running one person's account on a public, shared music gateway is unsafe and

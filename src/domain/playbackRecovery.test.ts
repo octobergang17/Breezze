@@ -33,3 +33,16 @@ test("fallback queue uses real discovered songs if provider queue is missing",()
   assert.deepEqual(restoreQueue(a,[b],[b,c]),[a,b,c]);
   assert.deepEqual(restoreQueue(b,[],[a,b,b,c]),[a,b,c]);
 });
+
+test("fallback starts after failed format, wraps only after later variants",()=>{
+  const options=transportCandidates({
+    audioOptions:[mp4,opus],
+    videoOptions:[video],
+    embedUrl:"https://www.youtube.com/embed/id",
+  },()=>true);
+  assert.equal(options.length,4);
+  assert.equal(nextCandidate(options,new Set([1]),1),2);
+  assert.equal(nextCandidate(options,new Set([1,2,3]),1),0);
+  assert.equal(nextCandidate(options,new Set([0,1,2,3]),1),null);
+  assert.equal(nextCandidate([],new Set(),0),null);
+});

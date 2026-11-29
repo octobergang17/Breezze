@@ -1,0 +1,1068 @@
+/*
+ * Breezze V8 responsive information architecture
+ * DESKTOP: independent Spotify-inspired left library + curated center canvas
+ *          + Now Playing rail, Apple-inspired editorial scale and motion.
+ * MOBILE: YouTube Music-inspired browse rails, adaptive 4-tab navigation,
+ *         in-app video discovery; original Breezze OLED/white identity.
+ * Rules are scoped to data-shell, so iOS/Android tablets never inherit
+ * a desktop interface merely due to their physical pixel width.
+ */
+.breezze-experience {
+  --b-touch: 44px;
+  --b-hairline: #29292f;
+  --b-muted-copy: #aeb0b8;
+  --b-easing: cubic-bezier(.2,.8,.2,1);
+}
+.breezze-experience .mobile-top-search { display:none; }
+.breezze-experience .platform-home-actions {
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin:0 0 22px;
+}
+.breezze-experience .platform-home-actions button {
+  display:inline-flex;align-items:center;gap:9px;
+  min-height:44px;padding:9px 17px;border-radius:100px;
+  color:#e5e5e9;background:#18181b;border:1px solid #38383e;
+  font-size:13px;font-weight:680;
+  transition:background .22s var(--b-easing),transform .22s var(--b-easing);
+}
+.breezze-experience .platform-home-actions button:hover {
+  background:#29292e;transform:translateY(-2px);
+}
+.breezze-experience .platform-home-actions .nav-symbol {width:18px;height:18px}
+.breezze-experience .platform-explore-actions {
+  display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:12px;
+  margin:0 0 24px;
+}
+.breezze-experience .platform-explore-actions button {
+  text-align:left;min-width:0;border:1px solid #39393f;
+  border-radius:18px;background:#151517;padding:17px 20px;
+  min-height:94px;color:white;transition:border-color .18s,background .18s;
+}
+.breezze-experience .platform-explore-actions button:hover{border-color:#77777d;background:#202023}
+.breezze-experience .platform-samples-tile{
+  display:grid;grid-template-columns:1fr auto;gap:7px;
+  background:radial-gradient(ellipse at 80% 30%,#353139,#161517 70%)!important;
+}
+.breezze-experience .platform-samples-tile>span,
+.breezze-experience .platform-samples-tile>strong,
+.breezze-experience .platform-samples-tile>small{grid-column:1}
+.breezze-experience .platform-samples-tile>span{
+  display:flex;gap:7px;align-items:center;font-size:10px;
+  font-weight:740;letter-spacing:.11em;color:#bfc0c9;
+}
+.breezze-experience .platform-samples-tile>strong{font-size:24px;letter-spacing:-.045em}
+.breezze-experience .platform-samples-tile>small{font-size:12px;color:#c7c7cd;line-height:1.5}
+.breezze-experience .platform-samples-tile>.nav-symbol:last-child{
+  grid-column:2;grid-row:1/4;align-self:center;width:24px;height:24px;
+}
+.breezze-experience .platform-explore-search{
+  display:flex;align-items:center;gap:14px;justify-content:flex-start;
+  font-size:14px;font-weight:720;
+}
+.breezze-experience .platform-explore-search .nav-symbol{width:25px;height:25px}
+.breezze-experience .platform-library-tabs {
+  display:flex;align-items:center;gap:9px;overflow-x:auto;
+  margin:0 0 21px;padding:4px 2px 10px;
+  scrollbar-width:none;scroll-snap-type:x proximity;
+}
+.breezze-experience .platform-library-tabs button {
+  border:1px solid #393940;background:#18181b;color:#dedee2;
+  min-height:43px;padding:9px 17px;border-radius:999px;
+  white-space:nowrap;font-size:12px;font-weight:680;scroll-snap-align:start;
+}
+.breezze-experience .platform-library-tabs button[aria-pressed="true"] {
+  background:white;color:#000;border-color:#fff;
+}
+.breezze-experience .platform-library-subsection .shelf{margin:0 0 24px}
+.breezze-experience .platform-library-screen>.create-inline {
+  max-width:700px;margin:0 0 25px;
+}
+.breezze-experience .platform-followed-artists {
+  margin:20px 0 32px;
+}
+.breezze-experience .platform-followed-artists-list{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;
+}
+.breezze-experience .platform-followed-artists-list>button {
+  display:flex;align-items:center;gap:12px;text-align:left;
+  padding:10px;min-height:66px;min-width:0;
+  border:1px solid #33333a;border-radius:12px;background:#131316;
+}
+.breezze-experience .platform-followed-artists-list>button:hover{background:#25252a}
+.breezze-experience .platform-followed-artists-list>button>span:nth-child(2) {
+  display:grid;min-width:0;flex:1;gap:4px;
+}
+.breezze-experience .platform-followed-artists-list strong,
+.breezze-experience .platform-followed-artists-list small{
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.breezze-experience .platform-followed-artists-list strong{font-size:13px}
+.breezze-experience .platform-followed-artists-list small{font-size:11px;color:#b3b3bc}
+.breezze-experience .platform-artist-avatar {
+  display:grid;place-items:center;width:44px;height:44px;flex:none;
+  border-radius:50%;background:#2b2b30;
+}
+.breezze-experience .platform-artist-avatar .nav-symbol{width:21px;height:21px}
+.breezze-experience .platform-followed-artists-list>button>.nav-symbol:last-child{
+  width:17px;height:17px;
+}
+/* Desktop keeps the library panel navigable while content scrolls independently. */
+.app.breezze-experience[data-shell="desktop"] {
+  --b-desktop-side: 296px;
+  grid-template-columns:var(--b-desktop-side) minmax(0,1fr) 294px;
+  gap:0;padding-bottom:256px;
+}
+.breezze-experience[data-shell="desktop"] .sidebar {
+  display:flex;position:sticky;top:0;height:100dvh;max-height:100dvh;
+  overflow:hidden;min-height:0;padding:20px 10px 10px;gap:12px;
+  border-right:1px solid #212126;background:#070708;
+}
+.breezze-experience[data-shell="desktop"] .wordmark{
+  padding:4px 12px 6px;margin:0;flex:none;
+}
+.breezze-experience[data-shell="desktop"] .nav-items{
+  flex:none;padding:5px;border-radius:14px;background:#101013;gap:2px;
+}
+.breezze-experience[data-shell="desktop"] .nav-items button{min-height:43px}
+.breezze-experience[data-shell="desktop"] .legacy-library-shortcuts{display:none}
+.breezze-experience[data-shell="desktop"] .sidebar-foot{
+  padding:8px 12px 0;font-size:10px;color:#919198;
+  margin-top:0;flex:none;min-height:24px;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-panel{
+  display:flex;flex-direction:column;gap:11px;
+  border:1px solid #26262a;background:#111114;
+  border-radius:14px;padding:13px 10px;flex:1;min-height:0;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-heading{
+  display:flex;align-items:center;gap:7px;justify-content:space-between;
+  padding:1px 4px;flex:none;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-title {
+  display:flex;align-items:center;gap:11px;flex:1;
+  min-height:40px;border:0;background:none;text-align:left;color:#f4f4f6;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-title .nav-symbol,
+.breezze-experience[data-shell="desktop"] .desktop-library-title>img{
+  height:22px;width:22px;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-title strong{font-size:15px}
+.breezze-experience[data-shell="desktop"] .desktop-library-create{
+  display:grid;place-items:center;width:40px;height:40px;
+  border:0;background:#242428;border-radius:50%;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-create img{width:19px;height:19px}
+.breezze-experience[data-shell="desktop"] .desktop-library-create:hover{background:#333339}
+.breezze-experience[data-shell="desktop"] .desktop-library-filters{
+  display:flex;align-items:center;gap:6px;flex:none;padding:2px;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-filters button{
+  background:#222226;border:1px solid #34343a;color:#d2d2d9;
+  border-radius:100px;padding:8px 12px;min-height:37px;font-size:11px;font-weight:700;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-filters button[aria-pressed="true"]{
+  background:#f7f7f7;color:#000;border-color:#f7f7f7;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-search{
+  display:flex;align-items:center;gap:9px;min-height:40px;margin:0 2px;
+  padding:0 12px;border-radius:9px;background:#202024;border:1px solid #303036;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-search>img{
+  flex:none;width:16px;height:16px;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-search input{
+  min-width:0;width:100%;color:white;background:none;border:0;
+  height:39px;outline:0!important;font-size:12px;margin:0;padding:0;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-search:focus-within{
+  outline:2px solid white;outline-offset:2px;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-scroll{
+  display:flex;flex-direction:column;gap:3px;
+  min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-color:#424249 transparent;padding:0 2px 10px;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-scroll>div[role="listitem"]{flex:none}
+.breezze-experience[data-shell="desktop"] .desktop-library-item{
+  display:flex;align-items:center;gap:11px;min-width:0;width:100%;min-height:62px;
+  background:none;border:0;border-radius:10px;color:white;
+  text-align:left;padding:8px 7px;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-item:hover{
+  background:#26262b;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-thumb{
+  display:grid;place-items:center;width:48px;height:48px;
+  flex:none;overflow:hidden;background:#29292e;border-radius:8px;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-thumb.artist-thumb{border-radius:50%}
+.breezze-experience[data-shell="desktop"] .desktop-library-thumb>img{
+  width:100%;height:100%;object-fit:cover;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-thumb>img.desktop-library-empty-symbol{
+  width:23px;height:23px;object-fit:contain;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-liked-art {
+  background:linear-gradient(140deg,#39353b,#a3a1ae);
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-recent-art{background:#333338}
+.breezze-experience[data-shell="desktop"] .desktop-library-liked-art>img,
+.breezze-experience[data-shell="desktop"] .desktop-library-recent-art>img{
+  width:23px;height:23px;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-item-text{
+  display:grid;gap:4px;min-width:0;flex:1;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-item-text strong{
+  font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-item-text small {
+  color:#aeb0b7;font-size:11px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-row-action{
+  width:14px;height:14px;opacity:0;flex:none;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-item:hover .desktop-library-row-action,
+.breezze-experience[data-shell="desktop"] .desktop-library-item:focus-visible .desktop-library-row-action{opacity:.9}
+.breezze-experience[data-shell="desktop"] .desktop-library-empty{
+  font-size:12px;line-height:1.5;color:#b5b5bd;padding:10px;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-footer {
+  flex:none;border-top:1px solid #29292e;padding:9px 2px 0;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-footer button{
+  display:flex;align-items:center;gap:7px;justify-content:center;
+  width:100%;min-height:40px;border:0;border-radius:8px;
+  background:#202024;color:#f5f5f5;font-size:12px;font-weight:720;
+}
+.breezze-experience[data-shell="desktop"] .desktop-library-footer button:hover{background:#303036}
+.breezze-experience[data-shell="desktop"] .desktop-library-footer img{width:16px;height:16px}
+.breezze-experience[data-shell="desktop"] .main {
+  background:#000;min-width:0;padding:24px clamp(22px,3.1vw,52px) 65px;
+}
+.breezze-experience[data-shell="desktop"] .right-pane{
+  display:block;background:#0b0b0e;border-left:1px solid #242429;
+  min-width:0;height:calc(100dvh - 250px);padding:22px 16px;
+  position:sticky;top:0;max-height:100dvh;overflow-y:auto;
+}
+.breezze-experience[data-shell="desktop"] .player:not(.expanded) {
+  left:var(--b-desktop-side);right:0;bottom:0;
+}
+.breezze-experience[data-shell="desktop"] .player.expanded {
+  left:0;top:0;right:0;bottom:0;
+}
+.breezze-experience[data-shell="desktop"] .bottom-nav{display:none!important}
+.breezze-experience[data-shell="desktop"] .mobile-brand{display:none}
+.breezze-experience[data-shell="desktop"] .mobile-top-search{display:none}
+/* Native mobile + narrow browser use same YT Music discovery composition. */
+.app.breezze-experience[data-shell="mobile"] {
+  display:block;grid-template-columns:unset;
+  min-height:100dvh;padding-bottom:390px;
+  background:#000;
+}
+.breezze-experience[data-shell="mobile"] .sidebar,
+.breezze-experience[data-shell="mobile"] .right-pane{display:none!important}
+.breezze-experience[data-shell="mobile"] .desktop-library-panel{display:none!important}
+.breezze-experience[data-shell="mobile"] .main {
+  padding:calc(env(safe-area-inset-top) + 14px) clamp(15px,3vw,24px) 48px;
+  background:#000;min-height:100dvh;
+}
+.breezze-experience[data-shell="mobile"] .top-bar {
+  margin:0 0 20px;min-height:68px;gap:7px;
+}
+.breezze-experience[data-shell="mobile"] .top-bar::before{display:none}
+.breezze-experience[data-shell="mobile"] .mobile-brand{display:block}
+.breezze-experience[data-shell="mobile"] .mobile-brand img{
+  display:block;max-width:min(45vw,205px);width:100%;height:45px;
+  object-fit:contain;object-position:left center;
+}
+.breezze-experience[data-shell="mobile"] .top-bar h1{
+  font-size:clamp(27px,5vw,34px);letter-spacing:-.05em;margin:1px 0 0;
+}
+.breezze-experience[data-shell="mobile"] .top-bar .eyebrow{display:none}
+.breezze-experience[data-shell="mobile"] .top-actions{gap:4px}
+.breezze-experience[data-shell="mobile"] .top-actions .mobile-top-search{
+  display:grid;width:43px;height:43px;
+}
+.breezze-experience[data-shell="mobile"] .header-icon{
+  width:43px;height:43px;
+}
+.breezze-experience[data-shell="mobile"] .profile-button{
+  display:grid;place-items:center;width:43px;height:43px;min-height:43px;padding:0;
+}
+.breezze-experience[data-shell="mobile"] .profile-button .profile-label{display:none}
+.breezze-experience[data-shell="mobile"] .hero.premium-featured-hero{
+  grid-template-columns:minmax(0,1fr) minmax(95px,35%);
+  padding:clamp(17px,3.5vw,24px);min-height:230px;
+}
+.breezze-experience[data-shell="mobile"] .premium-featured-content h2{
+  font-size:clamp(26px,5vw,39px);line-height:1.06;
+}
+.breezze-experience[data-shell="mobile"] .platform-home-actions{
+  display:flex;overflow-x:auto;flex-wrap:nowrap;gap:8px;
+  scrollbar-width:none;scroll-snap-type:x proximity;
+  margin-bottom:20px;padding:2px 0 10px;
+}
+.breezze-experience[data-shell="mobile"] .platform-home-actions button{
+  white-space:nowrap;scroll-snap-align:start;flex:none;
+  padding:9px 13px;min-height:43px;font-size:12px;
+}
+.breezze-experience[data-shell="mobile"] .platform-explore-actions{
+  grid-template-columns:1fr;
+}
+.breezze-experience[data-shell="mobile"] .platform-explore-actions button{
+  min-height:75px;
+}
+.breezze-experience[data-shell="mobile"] .platform-library-tabs button{
+  min-height:44px;
+}
+.breezze-experience[data-shell="mobile"] .card-grid {
+  gap:12px;grid-auto-columns:minmax(142px,40vw);
+  padding-bottom:18px;
+}
+.breezze-experience[data-shell="mobile"] .music-card-main .artwork{
+  border-radius:12px;
+}
+.breezze-experience[data-shell="mobile"] .home-section-head h2,
+.breezze-experience[data-shell="mobile"] .shelf h2{font-size:21px}
+.breezze-experience[data-shell="mobile"] .bottom-nav{
+  position:fixed;z-index:21;bottom:0;left:0;right:0;
+  display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));
+  padding:4px 6px calc(env(safe-area-inset-bottom) + 6px);
+  min-height:68px;background:rgba(12,12,14,.96);
+  border-top:1px solid #38383e;backdrop-filter:blur(22px);
+  box-shadow:0 -9px 25px #0009;
+}
+.breezze-experience[data-shell="mobile"] .bottom-nav button {
+  display:flex;align-items:center;justify-content:center;flex-direction:column;
+  gap:4px;min-height:56px;min-width:0;padding:7px 1px;border-radius:12px;
+  font-size:11px;color:#b8b8bf;font-weight:600;
+}
+.breezze-experience[data-shell="mobile"] .bottom-nav button[aria-current="page"]{
+  background:#252529;color:#fff;
+}
+.breezze-experience[data-shell="mobile"] .bottom-nav button .nav-symbol{
+  width:22px;height:22px;opacity:.8;
+}
+.breezze-experience[data-shell="mobile"] .bottom-nav button[aria-current="page"] .nav-symbol{
+  opacity:1;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded){
+  left:0;right:0;bottom:calc(68px + env(safe-area-inset-bottom));
+  max-height:none;border-radius:16px 16px 0 0;
+  box-shadow:0 -7px 27px #000a;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded{
+  left:0;right:0;top:0;bottom:0;
+  max-height:100dvh;border-radius:0;z-index:32;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded) .breezze-youtube-surface{
+  width:min(100%,360px);height:210px;min-height:200px;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .breezze-youtube-surface{
+  width:100%;height:max(200px,calc((100vw - 30px)*.5625));
+  min-height:200px;
+}
+/* Samples are visual recommendations; play always uses actual provider player. */
+.breezze-experience .mobile-samples{
+  display:grid;gap:18px;min-width:0;max-width:920px;margin:0 auto;
+}
+.breezze-experience .samples-topline{
+  display:flex;justify-content:space-between;align-items:center;gap:12px;
+}
+.breezze-experience .samples-topline h2{
+  font-size:clamp(28px,4vw,38px);letter-spacing:-.05em;margin:6px 0;
+}
+.breezze-experience .samples-topline p{
+  color:#b9b9c2;font-size:12px;line-height:1.45;margin:0;
+}
+.breezze-experience .samples-search{
+  display:flex;align-items:center;gap:8px;flex:none;min-height:43px;
+  padding:9px 14px;border-radius:100px;
+  background:#212126;border:1px solid #414149;font-weight:700;
+  font-size:12px;
+}
+.breezze-experience .samples-search img{width:17px;height:17px}
+.breezze-experience .samples-viewport{
+  width:100%;max-width:560px;margin:0 auto;
+}
+.breezze-experience .sample-story{
+  position:relative;isolation:isolate;overflow:hidden;
+  width:100%;min-height:min(65dvh,690px);
+  border:1px solid #424248;border-radius:23px;
+  background:linear-gradient(135deg,#1e1e22,#080808);
+  display:flex;flex-direction:column;justify-content:flex-end;
+}
+.breezze-experience .sample-story-backdrop{
+  position:absolute;inset:-17%;z-index:-2;pointer-events:none;
+  overflow:hidden;
+}
+.breezze-experience .sample-story-backdrop img{
+  display:block;width:100%;height:100%;object-fit:cover;
+  filter:blur(65px) brightness(.65) saturate(1.1);
+  transform:scale(1.2);
+}
+.breezze-experience .sample-story:after{
+  position:absolute;content:"";inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(180deg,#0002 7%,#0008 61%,#000e 100%);
+}
+.breezze-experience .sample-story-cover{
+  position:absolute;top:5%;left:50%;transform:translateX(-50%);
+  width:min(65%,300px);aspect-ratio:1;background:#1a1a20;
+  border:1px solid #ffffff50;border-radius:17px;overflow:hidden;
+  box-shadow:0 20px 54px #000a;
+}
+.breezze-experience .sample-story-cover img{
+  display:block;width:100%;height:100%;object-fit:cover;
+}
+.breezze-experience .sample-story-cover img.sample-story-mark{
+  object-fit:contain;padding:26%;
+}
+.breezze-experience .sample-story-content{
+  position:relative;z-index:2;padding:26px 95px 25px 23px;
+}
+.breezze-experience .sample-story-kicker{
+  color:#e1e1e7;font-size:10px;letter-spacing:.12em;font-weight:760;
+}
+.breezze-experience .sample-story-content h3{
+  font-size:clamp(25px,4vw,38px);letter-spacing:-.055em;
+  line-height:1.08;margin:12px 0 8px;overflow-wrap:anywhere;
+}
+.breezze-experience .sample-story-content p{
+  color:#dadbe1;font-size:14px;line-height:1.4;margin:0 0 19px;
+}
+.breezze-experience .sample-story-play{
+  display:inline-flex;align-items:center;justify-content:center;gap:9px;
+  min-height:49px;padding:10px 20px;border-radius:999px;
+  background:white;color:#000;border:1px solid white;font-weight:770;
+  font-size:13px;
+}
+.breezze-experience .sample-story-play img{width:18px;height:18px;filter:invert(1)}
+.breezze-experience .sample-story-actions{
+  position:absolute;z-index:3;right:15px;bottom:30px;
+  display:flex;flex-direction:column;gap:16px;
+}
+.breezze-experience .sample-story-actions button{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:4px;color:white;border:0;background:#0007;border-radius:14px;
+  padding:10px;min-width:62px;min-height:62px;font-size:11px;
+}
+.breezze-experience .sample-story-actions button img{width:24px;height:24px}
+.breezze-experience .sample-story-actions button[aria-pressed="true"]{background:#ffffff36}
+.breezze-experience .samples-pager{
+  display:flex;justify-content:space-between;align-items:center;
+  max-width:560px;width:100%;margin:0 auto;padding:0 2px;
+}
+.breezze-experience .samples-pager button{
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  min-height:44px;padding:8px 15px;border-radius:100px;
+  background:#232326;border:1px solid #4b4b52;font-size:12px;
+}
+.breezze-experience .samples-pager button img{width:14px;height:14px}
+.breezze-experience .samples-pager>span{color:#cccdd4;font-size:12px}
+.breezze-experience .samples-empty,
+.breezze-experience .samples-error{
+  padding:35px 24px;border:1px solid #3b3b40;
+  background:#131317;border-radius:15px;color:#d6d6de;
+}
+.breezze-experience .samples-empty button,
+.breezze-experience .samples-error button{
+  display:inline-block;background:#fff;color:#000;border:0;border-radius:999px;
+  padding:12px 20px;font-size:13px;font-weight:720;min-height:44px;
+}
+@media(max-width:1480px){
+  .app.breezze-experience[data-shell="desktop"]{grid-template-columns:296px minmax(0,1fr)}
+  .breezze-experience[data-shell="desktop"] .right-pane{display:none}
+}
+@media(max-width:1190px){
+  .app.breezze-experience[data-shell="desktop"]{--b-desktop-side:260px;grid-template-columns:260px minmax(0,1fr)}
+  .breezze-experience[data-shell="desktop"] .player:not(.expanded){left:260px}
+}
+@media(max-width:680px){
+  .breezze-experience[data-shell="mobile"] .hero.premium-featured-hero{
+    grid-template-columns:minmax(0,1fr) minmax(95px,36%);
+    min-height:226px;padding:18px;
+  }
+  .breezze-experience[data-shell="mobile"] .premium-featured-content h2{
+    font-size:clamp(25px,6vw,33px);
+  }
+  .breezze-experience[data-shell="mobile"] .premium-featured-kicker{
+    font-size:9px;letter-spacing:.08em;
+  }
+  .breezze-experience[data-shell="mobile"] .samples-topline{
+    align-items:flex-start;
+  }
+  .breezze-experience[data-shell="mobile"] .samples-topline h2{font-size:30px}
+  .breezze-experience[data-shell="mobile"] .samples-topline p{max-width:230px}
+  .breezze-experience[data-shell="mobile"] .samples-search{font-size:0;padding:10px 12px}
+  .breezze-experience[data-shell="mobile"] .samples-search img{width:19px;height:19px}
+  .breezze-experience[data-shell="mobile"] .sample-story{
+    min-height:min(61dvh,660px);border-radius:18px;
+  }
+  .breezze-experience[data-shell="mobile"] .sample-story-content{padding:22px 80px 23px 18px}
+  .breezze-experience[data-shell="mobile"] .sample-story-content h3{font-size:26px}
+  .breezze-experience[data-shell="mobile"] .sample-story-actions{
+    bottom:25px;right:11px;
+  }
+  .breezze-experience[data-shell="mobile"] .sample-story-actions button{
+    min-width:55px;min-height:56px;padding:8px;
+  }
+  .breezze-experience[data-shell="mobile"] .sample-story-cover{
+    width:min(60%,260px);top:7%;
+  }
+}
+@media(max-width:380px){
+  .breezze-experience[data-shell="mobile"] .header-icon,
+  .breezze-experience[data-shell="mobile"] .profile-button{
+    width:38px;height:38px;min-height:38px;
+  }
+  .breezze-experience[data-shell="mobile"] .mobile-brand img{max-width:170px}
+  .breezze-experience[data-shell="mobile"] .sample-story-cover{width:58%}
+  .breezze-experience[data-shell="mobile"] .sample-story-content h3{font-size:24px}
+}
+@media(prefers-reduced-motion:reduce){
+  .breezze-experience .platform-home-actions button,
+  .breezze-experience .desktop-library-item{transition:none!important;transform:none!important}
+}
+.breezze-experience.reduce-motion .platform-home-actions button:hover{transform:none}
+
+/* Native tablets still use the mobile navigation and player composition,
+ * independent of iPad width or device pixel ratio. */
+.breezze-experience[data-shell="mobile"] .player:not(.expanded){
+  display:grid;grid-template-columns:minmax(110px,1fr) auto;
+  grid-template-rows:auto auto;gap:6px 10px;
+  align-items:center;padding:10px 14px;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded) .player-details{
+  grid-column:1;grid-row:1;min-width:0;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded) .player-center{
+  grid-column:2;grid-row:1;min-width:0;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded) .player-actions{
+  display:none;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded) .video{
+  grid-column:1/-1;grid-row:2;display:flex;
+  flex-direction:column;align-items:center;gap:7px;
+  width:100%;max-width:none;min-width:0;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded) .media-mode-toolbar{
+  width:100%;min-width:0;flex-wrap:wrap;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  grid-template-rows:auto auto minmax(0,1fr);
+  gap:14px;padding:calc(env(safe-area-inset-top) + 62px) clamp(15px,4vw,42px)
+    calc(env(safe-area-inset-bottom) + 22px);
+  overflow-y:auto;overscroll-behavior:contain;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .player-details{
+  grid-column:1;grid-row:1;min-width:0;padding-right:0;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .player-center{
+  grid-column:2;grid-row:1;min-width:0;max-width:100%;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .player-actions{
+  grid-column:1/-1;grid-row:2;display:flex;justify-content:center;
+  padding:0;min-width:0;flex-wrap:wrap;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .video{
+  grid-column:1/-1;grid-row:3;min-width:0;width:100%;
+  max-width:1080px;justify-self:center;align-self:start;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .breezze-youtube-surface{
+  width:min(100%,1080px);height:min(55dvh,620px);
+  min-height:200px;aspect-ratio:16/9;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .player-view-toggle{
+  position:fixed;top:calc(env(safe-area-inset-top) + 10px);right:15px;
+}
+.breezze-experience[data-shell="mobile"] .samples-viewport{
+  touch-action:pan-y;outline-offset:5px;
+}
+@media(max-width:760px){
+  .breezze-experience[data-shell="mobile"] .player.expanded{
+    grid-template-columns:1fr;
+    grid-template-rows:auto auto auto minmax(0,1fr);
+    gap:11px;
+  }
+  .breezze-experience[data-shell="mobile"] .player.expanded .player-details{
+    grid-column:1;grid-row:1;
+  }
+  .breezze-experience[data-shell="mobile"] .player.expanded .player-center{
+    grid-column:1;grid-row:2;justify-self:center;width:100%;
+  }
+  .breezze-experience[data-shell="mobile"] .player.expanded .player-actions{
+    grid-column:1;grid-row:3;
+  }
+  .breezze-experience[data-shell="mobile"] .player.expanded .video{
+    grid-column:1;grid-row:4;
+  }
+  .breezze-experience[data-shell="mobile"] .player.expanded .breezze-youtube-surface{
+    height:max(200px,calc((100vw - 30px)*.5625));
+    aspect-ratio:auto;
+  }
+}
+/* Respect system accessibility; never make controls rely on color alone. */
+@media(prefers-contrast:more){
+  .breezze-experience .platform-library-tabs button,
+  .breezze-experience .bottom-nav button,
+  .breezze-experience .desktop-library-item{
+    border:1px solid #a5a5af;
+  }
+  .breezze-experience .desktop-library-item-text small,
+  .breezze-experience .samples-pager>span{
+    color:#f0f0f0;
+  }
+}
+@media(forced-colors:active){
+  .breezze-experience .platform-library-tabs button[aria-pressed="true"],
+  .breezze-experience .bottom-nav button[aria-current="page"]{
+    outline:2px solid Highlight;outline-offset:2px;
+  }
+}
+
+/* Native Tauri windows can be resized below the Web mobile breakpoint while
+ * retaining desktop IA. Collapse the left rail instead of switching OS shell. */
+@media(max-width:920px){
+  .app.breezze-experience[data-shell="desktop"]{
+    --b-desktop-side:220px;
+    grid-template-columns:220px minmax(0,1fr);min-width:0;
+  }
+  .breezze-experience[data-shell="desktop"] .sidebar{padding:10px 6px}
+  .breezze-experience[data-shell="desktop"] .main{
+    min-width:0;padding:18px 16px 58px;
+  }
+  .breezze-experience[data-shell="desktop"] .player:not(.expanded){left:220px}
+}
+@media(max-width:610px){
+  .app.breezze-experience[data-shell="desktop"]{
+    --b-desktop-side:72px;
+    grid-template-columns:72px minmax(0,1fr);
+  }
+  .breezze-experience[data-shell="desktop"] .sidebar{
+    padding:11px 6px;gap:9px;align-items:stretch;
+  }
+  .breezze-experience[data-shell="desktop"] .sidebar .brand-lockup{
+    width:47px;max-width:47px;object-fit:cover;object-position:left center;
+  }
+  .breezze-experience[data-shell="desktop"] .wordmark{padding:8px 4px}
+  .breezze-experience[data-shell="desktop"] .nav-items{padding:3px}
+  .breezze-experience[data-shell="desktop"] .nav-items button{
+    display:flex;justify-content:center;align-items:center;min-height:48px;
+    padding:8px;font-size:0;
+  }
+  .breezze-experience[data-shell="desktop"] .nav-items button span{display:none}
+  .breezze-experience[data-shell="desktop"] .nav-items button .nav-symbol{
+    width:22px;height:22px;
+  }
+  .breezze-experience[data-shell="desktop"] .desktop-library-panel,
+  .breezze-experience[data-shell="desktop"] .sidebar-foot{
+    display:none;
+  }
+  .breezze-experience[data-shell="desktop"] .main{padding:15px 12px 60px}
+  .breezze-experience[data-shell="desktop"] .top-bar h1{font-size:26px}
+  .breezze-experience[data-shell="desktop"] .player:not(.expanded){
+    left:72px;grid-template-columns:minmax(0,1fr) auto;
+  }
+  .breezze-experience[data-shell="desktop"] .player:not(.expanded) .video{
+    grid-column:1/-1;max-width:100%;
+  }
+  .breezze-experience[data-shell="desktop"] .platform-explore-actions{grid-template-columns:1fr}
+}
+
+/* Visible, actionable source failures instead of empty search and
+ * indefinite detail-loading placeholders. Shared across both OS shells. */
+.breezze-experience .platform-search-failure,
+.breezze-experience .platform-detail-failure {
+  display:flex;align-items:flex-start;gap:15px;flex-wrap:wrap;
+  padding:19px 21px;margin:13px 0 24px;
+  border:1px solid #555560;border-radius:14px;
+  background:#161619;color:#ececf0;
+  font-size:13px;line-height:1.6;
+}
+.breezze-experience .platform-search-failure>span,
+.breezze-experience .platform-detail-failure>p {
+  flex:1;min-width:min(100%,220px);margin:0;
+  overflow-wrap:anywhere;
+}
+.breezze-experience .platform-search-failure button {
+  display:inline-flex;align-items:center;justify-content:center;gap:9px;
+  flex:none;min-height:44px;padding:10px 17px;border-radius:100px;
+  background:#fff;color:#000;border:1px solid #fff;font-size:12px;
+  font-weight:750;
+}
+.breezze-experience .platform-search-failure button .nav-symbol{
+  width:16px;height:16px;filter:invert(1);
+}
+.breezze-experience .platform-search-failure button:hover{background:#e9e9ed}
+.breezze-experience .platform-detail-failure{display:grid;grid-template-columns:1fr;gap:10px;max-width:640px}
+.breezze-experience .platform-detail-failure h2{
+  font-size:clamp(19px,2.5vw,24px);font-weight:760;
+  letter-spacing:-.035em;margin:0;
+}
+.breezze-experience .platform-detail-failure .primary-action{
+  justify-self:start;min-height:44px;
+}
+.breezze-experience .platform-detail-failure .primary-action .nav-symbol{
+  width:17px;height:17px;
+}
+@media(max-width:620px){
+  .breezze-experience .platform-search-failure,
+  .breezze-experience .platform-detail-failure{padding:16px;margin:10px 0 20px}
+  .breezze-experience .platform-search-failure{
+    flex-direction:column;align-items:stretch;
+  }
+  .breezze-experience .platform-search-failure button{align-self:flex-start}
+}
+
+/* Real, accessible Up Next queue management on desktop and mobile. */
+.breezze-experience .drawer-list>li {
+  display:flex;align-items:center;gap:6px;
+  min-width:0;padding:7px 0;border-bottom:1px solid #303036;
+}
+.breezze-experience .drawer-list>li>.track-main {
+  min-width:0;flex:1;padding:6px 3px;border:0;background:transparent;
+}
+.breezze-experience .queue-item-actions {
+  display:flex;gap:3px;align-items:center;flex:none;padding-left:5px;
+}
+.breezze-experience .queue-item-actions button {
+  display:grid;place-items:center;min-width:38px;min-height:44px;
+  padding:5px;background:#222227;color:#f8f8f8;
+  border:1px solid #3d3d45;border-radius:9px;
+  font-size:20px;font-weight:700;line-height:1;
+}
+.breezze-experience .queue-item-actions button:hover:not(:disabled) {
+  background:#35353c;border-color:#a0a0a8;
+}
+.breezze-experience .queue-item-actions button:disabled {
+  cursor:not-allowed;opacity:.32;
+}
+.breezze-experience .queue-item-actions .nav-symbol {
+  height:17px;width:17px;
+}
+@media(max-width:420px){
+  .breezze-experience .drawer-list>li{gap:3px}
+  .breezze-experience .queue-item-actions button{
+    min-width:32px;min-height:44px;padding:4px;
+  }
+}
+
+
+/* Opt-in cloud account: designed as a first-class Breezze settings flow, not
+ * an external Google sign-in panel. Never advertise unsupported connectivity. */
+.breezze-experience .cloud-accounts {
+  border:1px solid #38383f;background:#101013;border-radius:18px;
+  padding:clamp(17px,2.4vw,27px);margin-block:20px;
+}
+.breezze-experience .cloud-accounts h3{
+  font-size:clamp(19px,2vw,23px);letter-spacing:-.035em;margin:0 0 13px;
+}
+.breezze-experience .cloud-accounts>p{
+  color:#bfc0c7;line-height:1.55;font-size:13px;max-width:750px;
+}
+.breezze-experience .cloud-account-status,
+.breezze-experience .cloud-not-configured {
+  display:grid;gap:6px;padding:16px;margin:14px 0;
+  background:#1b1b20;border:1px solid #414149;border-radius:12px;
+}
+.breezze-experience .cloud-account-status strong,
+.breezze-experience .cloud-not-configured strong{color:#fff;font-size:13px}
+.breezze-experience .cloud-account-status span,
+.breezze-experience .cloud-not-configured span{
+  color:#c0c0c8;font-size:12px;line-height:1.6;overflow-wrap:anywhere;
+}
+.breezze-experience .cloud-account-form{display:grid;gap:9px;margin:17px 0}
+.breezze-experience .cloud-account-form label{
+  font-size:12px;color:#e0e0e5;font-weight:680;
+}
+.breezze-experience .cloud-account-form>div,
+.breezze-experience .cloud-account-actions{
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px;
+}
+.breezze-experience .cloud-account-form input{
+  flex:1;min-width:min(100%,230px);min-height:44px;
+  padding:11px 14px;border:1px solid #50505a;border-radius:11px;
+  background:#202024;color:#fff;font-size:14px;
+}
+.breezze-experience .cloud-account-form input:focus-visible{
+  outline:2px solid #fff;outline-offset:2px;
+}
+.breezze-experience .cloud-account-form button,
+.breezze-experience .cloud-account-actions button{
+  min-height:44px;min-width:120px;border-radius:100px;padding:10px 18px;
+  font-size:12px;font-weight:720;
+}
+.breezze-experience .cloud-account-actions button:disabled,
+.breezze-experience .cloud-account-form button:disabled{
+  opacity:.45;cursor:not-allowed;
+}
+.breezze-experience .cloud-message{
+  margin:12px 0 0;padding:12px;border:1px solid #45454d;border-radius:10px;
+  background:#202025;color:#f1f1f4;font-size:12px;line-height:1.5;
+}
+.breezze-experience .cloud-message.cloud-message-error{
+  border-color:#775960;background:#261c20;color:#ffdfdf;
+}
+@media(max-width:550px){
+  .breezze-experience .cloud-account-form>div{
+    align-items:stretch;flex-direction:column;
+  }
+  .breezze-experience .cloud-account-form input,
+  .breezze-experience .cloud-account-form button{
+    width:100%;
+  }
+}
+
+
+/* Offline files are user-selected device media, never unauthorized source
+ * downloads. Controls remain the same Breezze player and mobile Library. */
+.breezze-experience .offline-library-panel {
+  margin:20px 0 31px;padding:clamp(16px,2.5vw,25px);
+  background:#111114;border:1px solid #34343a;border-radius:20px;
+}
+.breezze-experience .offline-library-heading {
+  display:flex;align-items:center;justify-content:space-between;
+  gap:18px;flex-wrap:wrap;margin-bottom:13px;
+}
+.breezze-experience .offline-library-heading>div{
+  flex:1;min-width:min(100%,260px);
+}
+.breezze-experience .offline-library-heading h2{
+  font-size:clamp(23px,2.5vw,30px);letter-spacing:-.05em;margin:7px 0;
+}
+.breezze-experience .offline-library-heading p{
+  max-width:670px;color:#c1c1c8;line-height:1.5;
+  margin:7px 0;font-size:13px;
+}
+.breezze-experience .offline-import-button {
+  position:relative;display:inline-flex;align-items:center;justify-content:center;
+  gap:9px;padding:12px 18px;min-height:46px;flex:none;
+  color:#080808;background:#fff;border-radius:100px;font-size:12px;
+  font-weight:760;cursor:pointer;
+}
+.breezze-experience .offline-import-button:hover{background:#e8e8ec}
+.breezze-experience .offline-import-button>img{width:17px;height:17px;filter:invert(1)}
+.breezze-experience .offline-import-button input {
+  position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;
+}
+.breezze-experience .offline-import-button:focus-within{
+  outline:2px solid #fff;outline-offset:4px;
+}
+.breezze-experience .offline-import-button:has(input:disabled){opacity:.5;cursor:not-allowed}
+.breezze-experience .offline-library-notice{
+  color:#b5b5bd;font-size:11px;line-height:1.55;
+  border-bottom:1px solid #34343a;padding-bottom:15px;margin-bottom:15px;
+}
+.breezze-experience .offline-library-error{
+  border:1px solid #82555c;background:#301b1f;color:#ffe0e0;
+  padding:12px 14px;border-radius:11px;font-size:12px;
+}
+.breezze-experience .offline-library-list{
+  display:grid;gap:7px;max-height:480px;overflow-y:auto;
+  scrollbar-color:#4d4d55 transparent;
+}
+.breezze-experience .offline-library-row {
+  display:flex;align-items:center;gap:12px;min-width:0;
+  padding:11px;background:#1b1b1f;border:1px solid #303037;
+  border-radius:13px;
+}
+.breezze-experience .offline-library-icon {
+  width:45px;height:45px;flex:none;display:grid;place-items:center;
+  border-radius:10px;background:#303038;
+}
+.breezze-experience .offline-library-icon>img{width:22px;height:22px}
+.breezze-experience .offline-library-meta{flex:1;display:grid;gap:5px;min-width:0}
+.breezze-experience .offline-library-meta strong,
+.breezze-experience .offline-library-meta small{
+  display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.breezze-experience .offline-library-meta strong{font-size:13px;font-weight:730}
+.breezze-experience .offline-library-meta small{font-size:11px;color:#babac2}
+.breezze-experience .offline-play{
+  display:flex;align-items:center;justify-content:center;gap:7px;flex:none;
+  min-height:44px;border-radius:100px;padding:9px 14px;
+  background:#fff;border:0;color:#000;font-size:12px;font-weight:710;
+}
+.breezze-experience .offline-play>img{width:17px;height:17px;filter:invert(1)}
+.breezze-experience .offline-delete{
+  display:grid;place-items:center;flex:none;min-width:44px;min-height:44px;
+  border:1px solid #56565e;border-radius:10px;background:#25252b;
+}
+.breezze-experience .offline-delete>img{width:18px;height:18px}
+.breezze-experience .offline-play:disabled,
+.breezze-experience .offline-delete:disabled{opacity:.45}
+@media(max-width:550px){
+  .breezze-experience .offline-library-heading{align-items:stretch;flex-direction:column}
+  .breezze-experience .offline-import-button{align-self:flex-start}
+  .breezze-experience .offline-library-row{gap:7px;padding:9px 7px}
+  .breezze-experience .offline-library-icon{width:38px;height:38px}
+  .breezze-experience .offline-play{
+    padding:10px;min-width:44px;font-size:0;
+  }
+  .breezze-experience .offline-play>img{width:20px;height:20px}
+}
+
+.breezze-experience .offline-playback-failure{
+  display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+  padding:20px;background:#1c1c20;border:1px solid #5a5157;
+  border-radius:12px;color:#f4eeee;
+}
+.breezze-experience .offline-playback-failure>p{
+  flex:1;min-width:200px;line-height:1.5;font-size:13px;
+}
+.breezze-experience .offline-playback-failure>.nav-symbol{
+  width:25px;height:25px;
+}
+.breezze-experience .offline-playback-failure button{min-height:44px}
+
+/* Gateway diagnostics: distinguish process readiness from commercial
+ * playback capability; available on phones and desktops alike. */
+.breezze-experience .backend-diagnostics{
+  margin:18px 0;border:1px solid #34343c;border-radius:17px;
+  background:#111115;padding:clamp(16px,2vw,24px);
+}
+.breezze-experience .backend-diagnostics-heading{
+  display:flex;justify-content:space-between;align-items:flex-start;
+  gap:16px;flex-wrap:wrap;
+}
+.breezze-experience .backend-diagnostics-heading>div{
+  flex:1;min-width:min(100%,240px);
+}
+.breezze-experience .backend-diagnostics-heading h3{
+  font-size:clamp(19px,2vw,23px);letter-spacing:-.035em;
+  margin:0 0 8px;
+}
+.breezze-experience .backend-diagnostics-heading p,
+.breezze-experience .backend-help{
+  font-size:12px;line-height:1.6;color:#bcbcc4;margin:0;
+}
+.breezze-experience .backend-diagnostics-heading button{
+  min-height:44px;border-radius:100px;padding:10px 18px;font-size:12px;
+}
+.breezze-experience .backend-status{
+  display:flex;align-items:center;gap:13px;
+  min-height:73px;margin:17px 0 0;padding:15px;
+  border:1px solid #414148;border-radius:12px;background:#202026;
+}
+.breezze-experience .backend-status-light{
+  flex:none;width:12px;height:12px;border-radius:50%;
+  background:#92929a;border:2px solid #c8c8cd;
+}
+.breezze-experience .backend-status-light.is-ready{
+  background:#9ad4a3;border-color:#9ad4a3;
+}
+.breezze-experience .backend-status-light.is-error{
+  background:#ff8e93;border-color:#ff8e93;
+}
+.breezze-experience .backend-status>div{display:grid;gap:5px;min-width:0}
+.breezze-experience .backend-status strong{font-size:13px;color:white}
+.breezze-experience .backend-status small{
+  font-size:11px;line-height:1.5;color:#c5c5cd;
+  overflow-wrap:anywhere;
+}
+.breezze-experience .backend-help{margin-top:14px}
+@media(max-width:540px){
+  .breezze-experience .backend-diagnostics-heading{
+    flex-direction:column;align-items:stretch;
+  }
+  .breezze-experience .backend-diagnostics-heading button{align-self:flex-start}
+}
+
+
+/* ytmusicapi-backed discovery categories. These tiles use actual category
+ * params returned by get_mood_categories(); none is a fake song listing. */
+.breezze-experience .provider-moods{margin:0 0 27px;min-width:0}
+.breezze-experience .provider-mood-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));
+  gap:10px;margin:15px 0 22px;
+}
+.breezze-experience .provider-mood-tile{
+  min-height:112px;display:flex;flex-direction:column;gap:8px;
+  padding:15px;text-align:left;align-items:flex-start;justify-content:center;
+  border:1px solid #48484f;border-radius:16px;background:
+  radial-gradient(ellipse at 90% 15%,#35353c,#17171a 75%);
+  color:#fff;position:relative;overflow:hidden;
+  transition:border-color .18s ease,transform .18s ease;
+}
+.breezze-experience .provider-mood-tile:hover{
+  border-color:#aaaab2;transform:translateY(-2px);
+}
+.breezze-experience .provider-mood-tile>span{
+  color:#bdbdc7;font-size:10px;line-height:1.4;font-weight:690;
+  text-transform:uppercase;letter-spacing:.07em;
+}
+.breezze-experience .provider-mood-tile>strong{
+  font-size:16px;line-height:1.2;letter-spacing:-.025em;
+  overflow-wrap:anywhere;max-width:90%;
+}
+.breezze-experience .provider-mood-tile>.nav-symbol{
+  position:absolute;bottom:13px;right:11px;width:17px;height:17px;
+}
+.breezze-experience .provider-mood-back{
+  min-height:44px;display:flex;align-items:center;gap:10px;
+  margin:8px 0 16px;border:1px solid #47474e;border-radius:999px;
+  padding:10px 18px;background:#242429;color:#fff;font-weight:700;
+}
+.breezze-experience .provider-mood-back>.nav-symbol{width:17px;height:17px}
+.breezze-experience .provider-mood-results{display:grid;gap:22px;min-width:0}
+.breezze-experience .provider-mood-results .shelf h3{
+  font-size:19px;letter-spacing:-.03em;margin:0 0 13px;
+}
+.breezze-experience .player-radio-error{
+  margin:10px 0;padding:11px 14px;border-radius:11px;
+  border:1px solid #66535b;background:#271c22;
+  color:#ffe5e9;font-size:12px;line-height:1.5;
+}
+.breezze-experience .player-radio-error button{
+  border:1px solid #d8bfc7;border-radius:100px;
+  padding:8px 12px;margin-left:9px;background:#fff;color:#000;
+  min-height:38px;font-weight:680;
+}
+@media(max-width:450px){
+  .breezze-experience .provider-mood-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;
+  }
+  .breezze-experience .provider-mood-tile{
+    padding:13px;min-height:99px;
+  }
+  .breezze-experience .provider-mood-tile>strong{font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){
+  .breezze-experience .provider-mood-tile{transition:none}
+  .breezze-experience .provider-mood-tile:hover{transform:none}
+}
+
+/* Extended provider discography loads only when explicitly requested;
+ * no fake album/single/song items and no hardcoded content. */
+.breezze-experience .artist-more-discography{
+  padding:19px 0;margin:17px 0 28px;
+  border-top:1px solid #38383f;border-bottom:1px solid #38383f;
+}
+.breezze-experience .artist-more-discography>h2{
+  font-size:clamp(20px,2vw,25px);margin:0 0 16px;
+  letter-spacing:-.04em;
+}
+.breezze-experience .artist-more-actions{
+  display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:18px;
+}
+.breezze-experience .artist-more-actions button{
+  display:flex;align-items:center;gap:8px;min-height:44px;
+  padding:10px 16px;border:1px solid #494950;border-radius:100px;
+  color:#f2f2f5;background:#242429;font-size:12px;font-weight:720;
+}
+.breezze-experience .artist-more-actions button:hover:not(:disabled){
+  background:#39393f;border-color:#92929d;
+}
+.breezze-experience .artist-more-actions button[aria-pressed="true"]{
+  background:#f4f4f4;color:#111;border-color:#fff;
+}
+.breezze-experience .artist-more-actions button[aria-pressed="true"] .nav-symbol{
+  filter:invert(1);
+}
+.breezze-experience .artist-more-actions button:disabled{opacity:.62}
+.breezze-experience .artist-more-actions .nav-symbol{width:17px;height:17px}
+.breezze-experience .artist-more-results{display:grid;gap:15px;min-width:0}

@@ -1,4 +1,4 @@
-/** Pure, storage-less player state and next-track metadata planning.
+/** Pure player state and next-track metadata planning.
 
   Real playing status must come from the provider player, not API/iframe setup.
 */
@@ -18,12 +18,14 @@ export interface SessionState {
 export type PlayerSignal =
   | { type: "SELECT"; videoId: string; requestId: number; mode?: MediaMode }
   | { type: "SWITCH"; requestId: number; mode: MediaMode }
+  | { type: "RESTART"; requestId: number }
   | { type: "READY" | "PLAYING" | "PAUSED" | "BUFFERING" | "ENDED"; requestId: number }
   | { type: "POSITION"; requestId: number; seconds: number; durationSeconds?: number }
   | { type: "BLOCKED" | "ERROR" | "AUTOPLAY_BLOCKED"; requestId: number; message: string }
   | { type: "RESET" };
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+const LOCAL_OFFLINE_ID = /^local:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_POSITION = 60 * 60 * 24;
 export const idleSession: SessionState = Object.freeze({
   phase: "idle", videoId: null, requestId: 0,
@@ -33,7 +35,8 @@ export const idleSession: SessionState = Object.freeze({
 export function advanceSession(state: SessionState, signal: PlayerSignal): SessionState {
   if (signal.type === "RESET") return { ...idleSession };
   if (signal.type === "SELECT") {
-    if (!YOUTUBE_ID.test(signal.videoId) || !Number.isSafeInteger(signal.requestId) ||
+    if (!(YOUTUBE_ID.test(signal.videoId) || LOCAL_OFFLINE_ID.test(signal.videoId)) ||
+      !Number.isSafeInteger(signal.requestId) ||
       signal.requestId <= state.requestId) return state;
     return {
       phase: "resolving", videoId: signal.videoId, requestId: signal.requestId,
@@ -46,6 +49,12 @@ export function advanceSession(state: SessionState, signal: PlayerSignal): Sessi
   if (signal.type === "SWITCH") {
     return { ...state, phase: "resolving", mode: signal.mode,
       durationSeconds: null, message: null };
+  }
+  if (signal.type === "RESTART") {
+    // Repeat-one seeks the *same* player. Wait for a new real PLAYING event;
+    // otherwise it stays stuck in 'ended' despite audio having restarted.
+    if (state.phase !== "ended") return state;
+    return { ...state, phase: "ready", positionSeconds: 0, message: null };
   }
   if (signal.type === "AUTOPLAY_BLOCKED") {
     return { ...state, phase: "ready", message: signal.message.slice(0, 180) };

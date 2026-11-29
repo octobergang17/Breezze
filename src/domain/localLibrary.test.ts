@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addLocalProfile, addPlaylistTrack, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, emptyLibrary, followArtist, markActivityRead,
-  recordPlay, removePlaylistTrack, sanitizeLibrary, setPlaylistCover,
-  switchLocalProfile, toggleFavorite } from "./localLibrary.ts";
+  recordPlay, recordListeningSignal, removePlaylistTrack, sanitizeLibrary, setPlaylistCover,
+  setPreference, switchLocalProfile, toggleFavorite, toggleInterest,
+  toggleSpeedDialPin } from "./localLibrary.ts";
 const song = { id: "dQw4w9WgXcQ", title: "From provider", artist: "Real artist", artwork: null };
 test("profile account switching isolates history, favorites and playlists", () => {
   const one = emptyLibrary();
@@ -60,4 +61,91 @@ test("malformed persisted data cannot inject unsigned media or bogus profile", (
   assert.equal(currentProfile(broken).favorites.length,0);
   assert.equal(currentProfile(broken).history.length,1);
   assert.equal(currentProfile(broken).mood,"All");
+});
+
+test("private playback signals never appear in another local profile", () => {
+  let state = recordListeningSignal(emptyLibrary(), song.id, "replay");
+  const originalId = state.activeId;
+  assert.equal(currentProfile(state).signals.length,1);
+  state = addLocalProfile(state,"User Two");
+  assert.equal(currentProfile(state).signals.length,0);
+  state = recordListeningSignal(state,song.id,"skip");
+  assert.equal(currentProfile(state).signals[0].kind,"skip");
+  state = switchLocalProfile(state,originalId);
+  assert.equal(currentProfile(state).signals[0].kind,"replay");
+});
+test("clearing history also clears recommendation events", () => {
+  let state = recordPlay(emptyLibrary(),song);
+  state = recordListeningSignal(state,song.id,"complete");
+  state = clearHistory(state);
+  assert.equal(currentProfile(state).history.length,0);
+  assert.equal(currentProfile(state).signals.length,0);
+});
+test("disabling history explicitly purges previous events and stops future tracking", () => {
+  let state = recordPlay(emptyLibrary(),song);
+  state = recordListeningSignal(state,song.id,"replay");
+  state = setPreference(state,"historyEnabled",false);
+  state = recordListeningSignal(state,song.id,"skip");
+  assert.equal(currentProfile(state).history.length,0);
+  assert.equal(currentProfile(state).signals.length,0);
+});
+test("reject malicious persisted signal metadata and preserve valid profile data", () => {
+  const now=Date.now();
+  let state=recordListeningSignal(emptyLibrary(),song.id,"complete",now);
+  const profile=currentProfile(state);
+  const bad={...state,profiles:[{
+    ...profile,signals:[...profile.signals,{videoId:"bad!url",kind:"skip",timestampMs:now},
+      {videoId:song.id,kind:"invalid",timestampMs:now},
+      {videoId:song.id,kind:"replay",timestampMs:now+60_000_000}],
+  }]};
+  state=sanitizeLibrary(bad);
+  assert.equal(currentProfile(state).signals.length,1);
+  assert.equal(currentProfile(state).signals[0].kind,"complete");
+});
+
+test("first-run genre seeds are optional, capped at four and scoped to a profile", () => {
+  let state=emptyLibrary();
+  for (const genre of ["Afrobeats","Bongo Flava","Amapiano","Pop","Jazz"] as const)
+    state=toggleInterest(state,genre);
+  assert.deepEqual(currentProfile(state).interests,["Afrobeats","Bongo Flava","Amapiano","Pop"]);
+  const first=state.activeId;
+  state=addLocalProfile(state,"Someone else");
+  assert.deepEqual(currentProfile(state).interests,[]);
+  state=switchLocalProfile(state,first);
+  assert.equal(currentProfile(state).interests.length,4);
+  state=toggleInterest(state,"Afrobeats");
+  assert.equal(currentProfile(state).interests.includes("Afrobeats"),false);
+});
+
+test("only allowed genre names can be restored from local storage", () => {
+  const state=emptyLibrary();
+  const profile=currentProfile(state);
+  const tampered=sanitizeLibrary({...state,profiles:[{
+    ...profile,interests:["Jazz","Unknown malicious genre","Pop","Jazz"],
+  }]});
+  assert.deepEqual(currentProfile(tampered).interests,["Jazz","Pop"]);
+});
+
+test("Speed Dial pin toggling is private to a local profile and survives sanitation",()=>{
+  let state=toggleSpeedDialPin(emptyLibrary(),song);
+  assert.deepEqual(currentProfile(state).pinnedTrackIds,[song.id]);
+  assert.equal(currentProfile(state).savedTracks[0].id,song.id);
+  const first=state.activeId;
+  state=addLocalProfile(state,"Other listener");
+  assert.deepEqual(currentProfile(state).pinnedTrackIds,[]);
+  state=switchLocalProfile(state,first);
+  assert.deepEqual(currentProfile(sanitizeLibrary(state)).pinnedTrackIds,[song.id]);
+  state=toggleSpeedDialPin(state,song);
+  assert.deepEqual(currentProfile(state).pinnedTrackIds,[]);
+});
+test("Speed Dial pins reject malformed media IDs and stay below 27",()=>{
+  const state=emptyLibrary();
+  assert.equal(toggleSpeedDialPin(state,{...song,id:"https://bad.invalid"}),state);
+  const p=currentProfile(state);
+  const restored=sanitizeLibrary({...state,profiles:[{
+    ...p,pinnedTrackIds:[song.id,song.id,"invalid",...Array.from({length:35},
+      (_,i)=>String(i).padStart(11,"0"))],
+  }]});
+  assert.equal(currentProfile(restored).pinnedTrackIds.length,27);
+  assert.equal(currentProfile(restored).pinnedTrackIds[0],song.id);
 });

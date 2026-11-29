@@ -12,12 +12,14 @@
     "test:gateway": "python -m unittest discover -s tests -p 'test_*.py'",
     "test:domain": "node --experimental-strip-types --test src/domain/*.test.ts",
     "check:source": "node scripts/verify-single-source.mjs",
-    "test:brand": "node --test tests/brand-assets.test.mjs"
+    "test:brand": "node --test tests/brand-assets.test.mjs",
+    "check:native": "node scripts/check-native-config.mjs"
   },
   "dependencies": {
     "@capacitor/core": "8.6.3",
     "react": "19.2.0",
-    "react-dom": "19.2.0"
+    "react-dom": "19.2.0",
+    "@supabase/supabase-js": "2.119.2"
   },
   "devDependencies": {
     "@capacitor/android": "8.6.3",

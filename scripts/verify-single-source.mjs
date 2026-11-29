@@ -16,7 +16,12 @@ function visit(path) {
     if (!/\.(?:ts|tsx|py|js)$/.test(entry)) continue;
     const contents = readFileSync(file, "utf8");
     assert.ok(!illegalImports.test(contents), "Unsupported provider adapter imported: " + file);
-    assert.ok(!pattern.test(contents), "Unsupported provider implementation in: " + file);
+    // A type-only capability inventory can name future providers without
+    // installing, importing or calling their APIs. The old single-source
+    // invariant still blocks actual provider implementations everywhere else.
+    const capabilityContract = file === "src/domain/sourceCapabilities.ts";
+    if (!capabilityContract)
+      assert.ok(!pattern.test(contents), "Unsupported provider implementation in: " + file);
     checked++;
   }
 }

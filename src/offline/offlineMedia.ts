@@ -1,0 +1,143 @@
+/**
+ * Offline playback of media the USER selects from their own device.
+ *
+ * This store never fetches ytmusicapi, YouTube, Spotify, Deezer, third-party
+ * streams or DRM media. Audio/video bytes stay in this device's IndexedDB;
+ * cloud sync includes library metadata only, never these files.
+ */
+export interface OfflineMediaEntry {
+  id: string;
+  ownerProfileId: string;
+  title: string;
+  artist: string;
+  mimeType: string;
+  kind: "audio" | "video";
+  sizeBytes: number;
+  importedAt: number;
+}
+const STORE = "breezze.v8.offline-media";
+const ENTRY_STORE = "entries";
+const BLOB_STORE = "media";
+export const MAX_LOCAL_FILE_BYTES = 150 * 1024 * 1024;
+const ID = /^local:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MIMES = new Set([
+  "audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/ogg",
+  "audio/webm", "audio/wav", "audio/x-wav", "audio/flac",
+  "video/mp4", "video/webm",
+]);
+export function isOfflineMediaId(id: string): boolean {return ID.test(id)}
+export function validateOfflineFile(file: Pick<File,"size"|"type"|"name">):{
+  kind:"audio"|"video";mimeType:string;title:string;
+} {
+  if (!file || !Number.isSafeInteger(file.size) ||
+      file.size <= 0 || file.size > MAX_LOCAL_FILE_BYTES)
+    throw new Error("Select an audio/video file between 1 byte and 150 MB.");
+  const mimeType=file.type.toLowerCase().split(";")[0].trim();
+  if (!MIMES.has(mimeType))
+    throw new Error("Unsupported audio/video format. Use MP3, M4A, WAV, OGG, FLAC, MP4 or WebM.");
+  const title=file.name.replace(/\.[^./\\]+$/,"").trim().slice(0,150);
+  if(!title)throw new Error("File must have a descriptive name.");
+  return {kind:mimeType.startsWith("video/")?"video":"audio",mimeType,title};
+}
+function openDatabase(): Promise<IDBDatabase> {
+  if(typeof indexedDB==="undefined")
+    return Promise.reject(new Error("Offline storage is unavailable in this browser or device."));
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open(STORE,1);
+    request.onerror=()=>reject(new Error("Cannot open on-device media storage."));
+    request.onblocked=()=>reject(new Error("Offline database upgrade blocked. Close other Breezze tabs."));
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      if(!db.objectStoreNames.contains(ENTRY_STORE))
+        db.createObjectStore(ENTRY_STORE,{keyPath:"id"});
+      if(!db.objectStoreNames.contains(BLOB_STORE))
+        db.createObjectStore(BLOB_STORE);
+    };
+    request.onsuccess=()=>resolve(request.result);
+  });
+}
+function entryFromValue(value:unknown):OfflineMediaEntry|null {
+  if(!value||typeof value!=="object")return null;
+  const v=value as Partial<OfflineMediaEntry>;
+  if(typeof v.id!=="string"||!isOfflineMediaId(v.id)||
+     typeof v.ownerProfileId!=="string"||
+     typeof v.title!=="string"||typeof v.artist!=="string"||
+     typeof v.mimeType!=="string"||!MIMES.has(v.mimeType)||
+     (v.kind!=="audio"&&v.kind!=="video")||
+     typeof v.sizeBytes!=="number"||!Number.isSafeInteger(v.sizeBytes)||
+     v.sizeBytes<=0||v.sizeBytes>MAX_LOCAL_FILE_BYTES||
+     typeof v.importedAt!=="number"||!Number.isFinite(v.importedAt))return null;
+  return v as OfflineMediaEntry;
+}
+async function inDatabase<T>(run:(db:IDBDatabase)=>Promise<T>):Promise<T>{
+  const db=await openDatabase();
+  try{return await run(db)}finally{db.close()}
+}
+function requestValue<T>(request:IDBRequest<T>):Promise<T>{
+  return new Promise((resolve,reject)=>{
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error||new Error("Device storage failed."));
+  });
+}
+export async function importLocalMedia(file:File,ownerProfileId:string):
+Promise<OfflineMediaEntry> {
+  if(!ownerProfileId||ownerProfileId.length>150)
+    throw new Error("Choose a valid local profile first.");
+  const validated=validateOfflineFile(file);
+  const entry:OfflineMediaEntry={
+    id:"local:"+crypto.randomUUID(),ownerProfileId,
+    title:validated.title,artist:"Local file",
+    mimeType:validated.mimeType,kind:validated.kind,
+    sizeBytes:file.size,importedAt:Date.now(),
+  };
+  await inDatabase(db=>new Promise<void>((resolve,reject)=>{
+    const transaction=db.transaction([ENTRY_STORE,BLOB_STORE],"readwrite");
+    transaction.objectStore(ENTRY_STORE).put(entry);
+    transaction.objectStore(BLOB_STORE).put(file,entry.id);
+    transaction.oncomplete=()=>resolve();
+    transaction.onerror=()=>reject(transaction.error||new Error("Offline import failed."));
+    transaction.onabort=()=>reject(transaction.error||new Error("Offline storage quota exceeded."));
+  }));
+  return entry;
+}
+export async function listLocalMedia(ownerProfileId:string):Promise<OfflineMediaEntry[]>{
+  return inDatabase(async db=>{
+    const values=await requestValue(db.transaction(ENTRY_STORE,"readonly")
+      .objectStore(ENTRY_STORE).getAll());
+    return values.map(entryFromValue).filter((entry):entry is OfflineMediaEntry=>
+      !!entry&&entry.ownerProfileId===ownerProfileId)
+      .sort((a,b)=>b.importedAt-a.importedAt);
+  });
+}
+export async function openLocalMedia(id:string,ownerProfileId:string):
+Promise<{entry:OfflineMediaEntry;blob:Blob}>{
+  if(!isOfflineMediaId(id))throw new Error("Invalid offline track ID.");
+  return inDatabase(async db=>{
+    const tx=db.transaction([ENTRY_STORE,BLOB_STORE],"readonly");
+    const value=await requestValue(tx.objectStore(ENTRY_STORE).get(id));
+    const entry=entryFromValue(value);
+    if(!entry||entry.ownerProfileId!==ownerProfileId)
+      throw new Error("Offline file is not available in this profile.");
+    const blob=await requestValue(tx.objectStore(BLOB_STORE).get(id));
+    if(!(blob instanceof Blob)||blob.size===0)
+      throw new Error("Offline file is missing. Import it again.");
+    return {entry,blob};
+  });
+}
+export async function removeLocalMedia(id:string,ownerProfileId:string):Promise<void>{
+  if(!isOfflineMediaId(id))return;
+  await inDatabase(async db=>{
+    const entry=entryFromValue(await requestValue(
+      db.transaction(ENTRY_STORE,"readonly").objectStore(ENTRY_STORE).get(id)));
+    if(!entry||entry.ownerProfileId!==ownerProfileId)
+      throw new Error("Cannot remove another profile's offline file.");
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction([ENTRY_STORE,BLOB_STORE],"readwrite");
+      tx.objectStore(ENTRY_STORE).delete(id);
+      tx.objectStore(BLOB_STORE).delete(id);
+      tx.oncomplete=()=>resolve();
+      tx.onerror=()=>reject(tx.error||new Error("Offline delete failed."));
+      tx.onabort=()=>reject(tx.error||new Error("Offline delete failed."));
+    });
+  });
+}

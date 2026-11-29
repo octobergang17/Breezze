@@ -1,0 +1,249 @@
+import { test, expect } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+
+// These are fixtures used ONLY for deterministic layout/route smoke testing.
+// They are not returned by the app's real provider gateway or shipped as songs.
+const art="https://fixtures.breezze.invalid/art.svg";
+const song=(id,title,artist="Breezze QA Artist")=>({
+  videoId:id,title,artists:[{name:artist}],
+  thumbnails:[{url:art+"?v="+encodeURIComponent(id)}],
+  duration:"3:41",
+});
+const tracks=[
+  song("dQw4w9WgXcQ","Rivers of Sound"),
+  song("RgKAFK5djSk","Night Signals"),
+  song("jNQXAC9IVRw","Morning Rhythm"),
+];
+const artists=[{browseId:"UCqaArtist00001",title:"Breezze QA Artist",
+  resultType:"artist",thumbnails:[{url:art}]}];
+const albums=[{browseId:"MPREbQADemoAlbum0001",title:"Discovery Sessions",
+  resultType:"album",artists:[{name:"Breezze QA Artist"}],
+  thumbnails:[{url:art}]}];
+const list=[{playlistId:"PLqaDemoPlaylist123",title:"Tracks for Today",
+  resultType:"playlist",thumbnails:[{url:art}]}];
+
+async function installMockCatalog(page){
+  await page.route("https://fixtures.breezze.invalid/**",route=>route.fulfill({
+    status:200,contentType:"image/svg+xml",
+    body:`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#101015"/><stop offset=".55" stop-color="#66616d"/><stop offset="1" stop-color="#dfdce3"/></linearGradient></defs><rect width="600" height="600" fill="url(#g)"/><circle cx="290" cy="300" r="140" stroke="#fff" stroke-width="34" stroke-opacity=".7" fill="none"/><path d="M370 230v185" stroke="#fff" stroke-width="26" stroke-linecap="round"/></svg>`,
+  }));
+  await page.route("**/api/v1/**",async route=>{
+    const request=new URL(route.request().url());
+    const path=request.pathname.replace(/^\/api/,"");
+    let body=[];
+    if(path==="/v1/home") body=[
+      {title:"New and noteworthy",contents:tracks},
+      {title:"Meet the artists",contents:artists},
+      {title:"For you",contents:[tracks[2],tracks[0]]},
+    ];
+    else if(path==="/v1/explore") body={
+      top_songs:{items:tracks},trending:{items:tracks.slice(1)},
+      new_videos:tracks.slice(0,2),new_releases:albums,
+    };
+    else if(path==="/v1/charts") body={};
+    else if(path==="/v1/moods") body={
+      "Genres":[{title:"Dance & Electronic",params:"ggMPOg1uXzVLbmZnaWI4STNs"}],
+    };
+    else if(path.startsWith("/v1/moods/")) body=list;
+    else if(path.startsWith("/v1/radio/")) body={tracks};
+    else if(path.startsWith("/v1/search")){
+      const filter=request.searchParams.get("filter")||"songs";
+      body=filter==="artists"?artists:filter==="albums"?albums:
+        filter==="playlists"?list:filter==="videos"?tracks.slice(0,2):tracks;
+    }
+    else if(path.startsWith("/v1/artist-releases/")){
+      const kind=request.searchParams.get("kind");
+      body={kind,results:["songs","videos"].includes(kind)?tracks:albums};
+    }
+    else if(path.startsWith("/v1/artist/"))body={
+      name:"Breezze QA Artist",
+      songs:{browseId:"VLPLMpM3Z0118S42R1npOhcjoakLIv1aqnS1",results:tracks.slice(0,1)},
+      videos:{browseId:"VLPLMpM3Z0118S5xuNckw1HUcj1D021AnMEB",results:tracks.slice(0,1)},
+      albums:{browseId:"UCqaArtist00001",params:"6gPTAUNwc0JDbndLYlFBQV",results:albums},
+      singles:{browseId:"UCqaArtist00001",params:"6gPTAUNwc0JDbndLYlFBQV",results:albums},
+      related:{results:artists},
+    };
+    else if(path.startsWith("/v1/album/"))body={title:"Discovery Sessions",tracks};
+    else if(path.startsWith("/v1/playlist/"))body={
+      title:"Tracks for Today",author:"QA",tracks,
+    };
+    else if(path.startsWith("/v1/queue/"))body={tracks};
+    else if(path.startsWith("/v1/playback/"))body={
+      mode:"embedded_video_attempt",status:"GUEST_PUBLIC_UNVERIFIED",
+      videoId:path.split("/").at(-1),
+      embedUrl:"https://www.youtube.com/embed/"+path.split("/").at(-1)+"?enablejsapi=1",
+      streamVerified:false,
+    };
+    else if(path.startsWith("/v1/lyrics/"))body={};
+    await route.fulfill({
+      status:200,contentType:"application/json",body:JSON.stringify(body),
+    });
+  });
+}
+async function capture(page,testInfo,name){
+  const output=testInfo.outputPath(name+".png");
+  mkdirSync(dirname(output),{recursive:true});
+  await page.screenshot({path:output,fullPage:false,animations:"disabled"});
+  await testInfo.attach(name,{path:output,contentType:"image/png"});
+}
+async function assertNoDocumentOverflow(page){
+  const dimensions=await page.evaluate(()=>({
+    document:document.documentElement.scrollWidth,
+    viewport:document.documentElement.clientWidth,
+  }));
+  expect(dimensions.document,
+    "Unexpected horizontal page overflow; inspect responsive screenshot")
+    .toBeLessThanOrEqual(dimensions.viewport+3);
+}
+
+for(const width of [320,375,768,1024,1600]){
+  test(`Home, Explore, Samples, Search, Library at ${width}px`,async({page},testInfo)=>{
+    await page.setViewportSize({width,height:850});
+    await installMockCatalog(page);
+    await page.goto("/");
+    const onboard=page.getByRole("button",{name:"Explore everything"});
+    if(await onboard.isVisible()) await onboard.click();
+
+    const mobile=width<=920;
+    await expect(page.locator(".app")).toHaveAttribute(
+      "data-shell",mobile?"mobile":"desktop");
+    const nav=mobile
+      ?page.getByRole("navigation",{name:"Mobile navigation"})
+      :page.getByRole("navigation",{name:"Primary"});
+    await expect(nav).toBeVisible();
+    if(mobile){
+      await expect(page.locator(".sidebar")).toBeHidden();
+      await expect(page.locator(".bottom-nav")).toBeVisible();
+    }else{
+      await expect(page.locator(".sidebar")).toBeVisible();
+      await expect(page.locator(".desktop-library-panel")).toBeVisible();
+    }
+    await expect(page.getByRole("heading",{name:"Listen now"})).toBeVisible();
+    await expect(page.locator(".premium-featured-hero")).toBeVisible();
+    await capture(page,testInfo,`home-${width}`);
+    await assertNoDocumentOverflow(page);
+
+    await nav.getByRole("button",{name:mobile?"Explore":"Discover",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Explore"})).toBeVisible();
+    await expect(page.locator(".platform-samples-tile")).toBeVisible();
+    await capture(page,testInfo,`explore-${width}`);
+    await expect(page.locator(".provider-mood-grid")).toBeVisible();
+    await page.getByRole("button",{name:/Dance & Electronic/}).click();
+    await expect(page.locator(".provider-mood-results"))
+      .toContainText("Tracks for Today");
+    await expect(page.locator(".provider-mood-results .catalog-card"))
+      .toHaveCount(1);
+    await page.getByRole("button",{name:"All moods & genres"}).click();
+    await assertNoDocumentOverflow(page);
+
+    await page.locator(".platform-samples-tile").click();
+    await expect(page.getByRole("heading",{name:"Samples",level:2})).toBeVisible();
+    await expect(page.locator(".sample-story")).toBeVisible();
+    await capture(page,testInfo,`samples-${width}`);
+    await assertNoDocumentOverflow(page);
+
+    await nav.getByRole("button",{name:"Search",exact:true}).click();
+    const input=page.locator("#music-search");
+    await expect(input).toBeVisible();
+    await input.fill("Rivers");
+    await expect(page.getByRole("button",{
+      name:"Play Rivers of Sound by Breezze QA Artist",
+    }).first()).toBeVisible();
+    await capture(page,testInfo,`search-${width}`);
+    await assertNoDocumentOverflow(page);
+
+    await nav.getByRole("button",{
+      name:mobile?"Library":"Your Library",exact:true,
+    }).click();
+    await expect(page.getByRole("heading",{name:"Your Library",level:1})).toBeVisible();
+    await expect(page.locator(".platform-library-tabs").getByRole("button",{name:"Liked songs",exact:true})).toBeVisible();
+    await capture(page,testInfo,`library-${width}`);
+    await assertNoDocumentOverflow(page);
+  });
+}
+
+test("real radio API adds provider tracks to Up Next without inventing playback",async({page})=>{
+  await page.setViewportSize({width:375,height:812});
+  await installMockCatalog(page);
+  await page.goto("/");
+  const onboarding=page.getByRole("button",{name:"Explore everything"});
+  if(await onboarding.isVisible())await onboarding.click();
+  await page.getByRole("navigation",{name:"Mobile navigation"})
+    .getByRole("button",{name:"Search",exact:true}).click();
+  await page.locator("#music-search").fill("Rivers");
+  await page.getByRole("button",{name:"Play Rivers of Sound by Breezze QA Artist"}).first().click();
+  const radio=page.getByRole("button",{name:"Start song radio"});
+  await expect(radio).toBeVisible();
+  await radio.click();
+  await expect(page.getByRole("dialog",{name:"Now Playing queue"})).toBeVisible();
+  const drawer=page.getByRole("dialog",{name:"Now Playing queue"});
+  await expect(drawer).toContainText("Night Signals");
+  await expect(drawer).toContainText("Morning Rhythm");
+  await expect(drawer).toContainText("Rivers of Sound");
+  await expect(drawer.locator(".drawer-list>li")).toHaveCount(3);
+});
+
+test("a mood playlist opens real provider song IDs before playback",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  await page.goto("/");
+  const onboard=page.getByRole("button",{name:"Explore everything"});
+  if(await onboard.isVisible())await onboard.click();
+  await page.getByRole("navigation",{name:"Mobile navigation"})
+    .getByRole("button",{name:"Explore",exact:true}).click();
+  await page.getByRole("button",{name:/Dance & Electronic/}).click();
+  await page.locator(".provider-mood-results")
+    .getByRole("button",{name:/Tracks for Today/}).click();
+  await expect(page.getByRole("heading",{name:"Tracks for Today"})).toBeVisible();
+  await expect(page.getByRole("button",{
+    name:"Play Rivers of Sound by Breezze QA Artist",
+  }).first()).toBeVisible();
+});
+
+test("artist See all song and album actions use provider IDs",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  await page.goto("/");
+  const onboard=page.getByRole("button",{name:"Explore everything"});
+  if(await onboard.isVisible())await onboard.click();
+  await page.getByRole("navigation",{name:"Mobile navigation"})
+    .getByRole("button",{name:"Search",exact:true}).click();
+  await page.locator("#music-search").fill("Breezze");
+  await page.getByRole("group",{name:"Result types"})
+    .getByRole("button",{name:"Artists"}).click();
+  await page.locator(".catalog-card").first().click();
+  await expect(page.getByRole("heading",{name:"Breezze QA Artist"}).first()).toBeVisible();
+  await page.getByRole("button",{name:"See all songs"}).click();
+  await expect(page.getByRole("heading",{name:"All songs"})).toBeVisible();
+  await expect(page.locator(".artist-more-results")).toContainText("Night Signals");
+  await page.getByRole("button",{name:"See all albums"}).click();
+  await expect(page.locator(".artist-more-results")).toContainText("Discovery Sessions");
+});
+
+test("slow queue metadata must never disable manual playback controls",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  let releaseQueue=()=>{};
+  await page.route("**/api/v1/queue/**",async route=>{
+    await new Promise(resolve=>{releaseQueue=resolve;});
+    await route.fulfill({status:200,contentType:"application/json",
+      body:JSON.stringify({tracks})});
+  });
+  await page.goto("/");
+  const onboard=page.getByRole("button",{name:"Explore everything"});
+  if(await onboard.isVisible())await onboard.click();
+  await page.getByRole("navigation",{name:"Mobile navigation"})
+    .getByRole("button",{name:"Search",exact:true}).click();
+  await page.locator("#music-search").fill("Rivers");
+  const queueStarted=page.waitForRequest(request=>
+    request.url().includes("/v1/queue/") && request.method()==="GET");
+  await page.getByRole("button",{
+    name:"Play Rivers of Sound by Breezze QA Artist",
+  }).first().click();
+  await queueStarted;
+  // A delayed recommendations request must not strand a user whose browser
+  // requires a manual Play gesture. No real YouTube audio is mocked or claimed.
+  await expect(page.locator(".player .play-toggle")).toBeEnabled();
+  releaseQueue();
+});

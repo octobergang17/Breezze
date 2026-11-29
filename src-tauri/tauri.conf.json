@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' https: data:; img-src 'self' https: data:; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https: http://127.0.0.1:8765;"
+      "csp": "default-src 'self' https: data:; img-src 'self' https: data:; script-src 'self' https://www.youtube.com https://s.ytimg.com; media-src 'self' https: blob:; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https: http://127.0.0.1:8765;"
     }
   },
   "bundle": {

@@ -71,3 +71,34 @@ test("failed direct stream may switch transport and recover without misreporting
   assert.equal(advanceSession(switched,{type:"READY",requestId:1}).phase,"ready");
   assert.equal(advanceSession(switched,{type:"PLAYING",requestId:0}),switched);
 });
+
+test("repeat-one restarts the current media without inventing actual playback",()=>{
+  let state=advanceSession(idleSession,{
+    type:"SELECT",videoId:A,requestId:50,
+  });
+  state=advanceSession(state,{type:"READY",requestId:50});
+  state=advanceSession(state,{type:"PLAYING",requestId:50});
+  state=advanceSession(state,{type:"ENDED",requestId:50});
+  assert.equal(state.phase,"ended");
+  const ready=advanceSession(state,{type:"RESTART",requestId:50});
+  assert.equal(ready.phase,"ready");
+  assert.equal(ready.positionSeconds,0);
+  assert.equal(advanceSession(ready,{type:"PLAYING",requestId:49}),ready);
+  assert.equal(advanceSession(ready,{type:"PLAYING",requestId:50}).phase,"playing");
+  assert.equal(advanceSession(ready,{type:"RESTART",requestId:50}),ready);
+});
+
+test("explicit user-imported local UUID uses the same real-event player state",()=>{
+  const id="local:03b40d7b-994e-4425-8e9d-157f0d5a8c11";
+  let s=advanceSession(idleSession,{type:"SELECT",videoId:id,requestId:404,mode:"audio"});
+  assert.equal(s.phase,"resolving");
+  assert.equal(s.mode,"audio");
+  s=advanceSession(s,{type:"READY",requestId:404});
+  assert.equal(s.phase,"ready");
+  s=advanceSession(s,{type:"PLAYING",requestId:404});
+  assert.equal(s.phase,"playing");
+  assert.equal(advanceSession(s,{type:"PAUSED",requestId:404}).phase,"paused");
+  assert.equal(advanceSession(idleSession,{
+    type:"SELECT",videoId:"local:../provider",requestId:405,
+  }).phase,"idle");
+});

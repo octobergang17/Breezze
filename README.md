@@ -111,19 +111,46 @@ provider audio/video playback, Cloudflare/Railway deployment, or all Linux distr
 
 ## Optional private OAuth integration for local development
 
-The Python gateway can optionally construct an authenticated ytmusicapi client
-using a **private, user-approved OAuth token file** and matching Google OAuth
-client ID/secret from server-side environment variables. No credentials are
-required for guest playback. Configuration is documented in
+The separate **private diagnostic CLI** can construct an authenticated
+ytmusicapi client using a user-approved OAuth token and matching Google OAuth
+client ID/secret. The public HTTP gateway **never** loads one person's
+OAuth session. No credentials are needed for the guest video attempt.
+Configuration is documented in
 [private ytmusicapi OAuth setup](docs/architecture/YTMUSIC_PRIVATE_OAUTH_SETUP.md).
 This does not sign in every Breezze user automatically and must not use a
 shared personal Google account in a public gateway. No Google Cloud OAuth
 project/client or consent session has been created by this change.
 
+## Optional private browser authentication for LOGIN_REQUIRED
+
+Breezze's private `auth_probe` CLI also accepts a locally stored
+`ytmusicapi` **browser** session (`BREEZZE_YTMUSIC_BROWSER_FILE`). This is
+separate from the existing OAuth option; setting both is rejected. The helper
+`python -m services.ytmusicapi_gateway.auth_browser_setup` collects headers
+from the **developer's own desktop browser** and writes a private file; the
+safe probe `python -m services.ytmusicapi_gateway.auth_probe --video-id VIDEO_ID`
+checks upstream status without printing sessions or signed URLs. See
+[private browser authentication](docs/architecture/YTMUSIC_PRIVATE_BROWSER_SETUP.md).
+This is **not configured with any account** and **does not prove that direct
+audio playback works**. Never publish a shared personal browser session.
+
 ## Guest video playback (no Google login)
 
-The app can fall back to public YouTube video playback when unauthenticated
-`ytmusicapi.get_song()` cannot return media information. Users are **not**
-asked to set up OAuth credentials, cookies or personal Google login.
+The app now attempts official embedded YouTube playback by default using
+a validated, already-discovered video ID. The public HTTP playback endpoint
+does the same without making the account-restricted `get_song` call.
+Users are **not** asked for developer OAuth credentials, cookies or Google passwords.
 See [guest playback boundaries](docs/architecture/GUEST_PLAYBACK.md).
 The provider's embedded player still decides which videos can actually play.
+
+## LOGIN_REQUIRED fix and remaining limitation
+
+The default public playback route no longer calls unauthenticated
+`ytmusicapi.get_song`. The live smoke report distinguishes the app's guest
+video attempt (`playerStatus=GUEST_PUBLIC_UNVERIFIED`) from a separate
+optional direct-player probe (`upstreamGetSongStatus`, possibly
+`LOGIN_REQUIRED`). This prevents a metadata-only provider restriction from
+being confused with the user's own iPhone login. It does **not** grant
+full-length audio access, make all YouTube embeds playable, or let the app
+silently reuse another app's Google session. Per-user Google OAuth consent
+and authorized music playback are separate workstreams.
