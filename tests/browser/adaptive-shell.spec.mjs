@@ -136,8 +136,8 @@ for(const width of [320,375,768,1024,1600]){
     await nav.getByRole("button",{
       name:mobile?"Library":"Your Library",exact:true,
     }).click();
-    await expect(page.getByRole("heading",{name:"Your Library"})).toBeVisible();
-    await expect(page.getByRole("button",{name:"Liked songs",exact:true})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Your Library",level:1})).toBeVisible();
+    await expect(page.locator(".platform-library-tabs").getByRole("button",{name:"Liked songs",exact:true})).toBeVisible();
     await capture(page,testInfo,`library-${width}`);
     await assertNoDocumentOverflow(page);
   });
