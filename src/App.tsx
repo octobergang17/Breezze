@@ -10,6 +10,7 @@ import { DesktopLibraryPanel } from "./ui/DesktopLibraryPanel";
 import { MobileSamples } from "./ui/MobileSamples";
 import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
   type AppPage, type LibraryView } from "./domain/adaptiveNavigation";
+import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
@@ -271,6 +272,29 @@ export function App() {
     updateMediaSessionPosition(getMediaSession(),session.phase,
       session.positionSeconds,session.durationSeconds);
   }, [session.phase,session.positionSeconds,session.durationSeconds]);
+  useEffect(()=>{
+    if(mobileShell) return;
+    const onShortcut=(event:KeyboardEvent)=>{
+      const focus=document.activeElement as HTMLElement|null;
+      const editing=!!focus && (
+        ["INPUT","TEXTAREA","SELECT"].includes(focus.tagName) ||
+        focus.isContentEditable);
+      const action=desktopWorkspaceShortcut(event,editing,
+        !!document.querySelector('[aria-modal="true"]'));
+      if(!action) return;
+      event.preventDefault();
+      if(action==="search"){
+        switchPage("search");
+        window.requestAnimationFrame(()=>document.getElementById("music-search")?.focus());
+      }else if(action==="playpause"){
+        if(session.phase==="playing")mediaControlsRef.current?.pause();
+        else mediaControlsRef.current?.play();
+      }else if(action==="next")mediaControlsRef.current?.next();
+      else if(action==="previous")mediaControlsRef.current?.previous();
+    };
+    window.addEventListener("keydown",onShortcut);
+    return ()=>window.removeEventListener("keydown",onShortcut);
+  },[mobileShell,session.phase]);
   useEffect(() => {
     if (!expandedPlayer) return;
     const onEscape=(event:KeyboardEvent)=>{
