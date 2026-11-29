@@ -11,6 +11,10 @@ class PublicSource:
     def artist(self, *args): return {"public": True}
     def playlist(self, *args): return {"public": True}
     def queue(self, *args): return {"public": True}
+    def album(self, *args): return {"public": True}
+    def lyrics(self, *args): return {"public": True}
+    def related(self, *args): return {"public": True}
+    def credits(self, *args): return {"public": True}
     def guest_playback(self, *args): return {"mode": "guest"}
     def playback(self, *args): return {"mode": "public-player"}
 
