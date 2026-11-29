@@ -10,6 +10,9 @@ const NAV: { id: Tab; name: string }[] = [
   { id: "library", name: "Library" },
   { id: "search", name: "Search" },
 ];
+// YouTube Music's current compact navigation: Explore is nested in Search.
+// Desktop retains the dedicated New/Explore workspace destination.
+const MOBILE_NAV = NAV.filter(item => item.id !== "new");
 
 function loadLocal(key: string): Track[] {
   try {
@@ -78,7 +81,7 @@ export function App() {
   }, [tab, shelves.length]);
 
   useEffect(() => {
-    if (tab !== "new" || newMusic.length) return;
+    if ((tab !== "new" && tab !== "search") || newMusic.length) return;
     const cancel = new AbortController();
     setLoading(true);
     setError("");
@@ -180,14 +183,38 @@ export function App() {
         <label htmlFor="music-search">Search YouTube Music</label>
         <input id="music-search" type="search" autoComplete="off" placeholder="Artists, songs, albums…"
           value={searchText} onChange={e => setSearchText(e.target.value)} />
-        <Section title="Songs" tracks={results} onPlay={play} playingId={playingId}/>
+        {searchText.trim()
+          ? <Section title="Songs" tracks={results} onPlay={play} playingId={playingId}/>
+          : <Section title="Explore and new releases" tracks={newMusic} onPlay={play} playingId={playingId}/>}
         {!loading && !error && !!searchText.trim() && !results.length && <p className="empty">No songs found.</p>}
+        {!loading && !error && !searchText.trim() && !newMusic.length && <p className="empty">Explore is unavailable until YouTube Music returns results.</p>}
       </section>}
 
       {tab === "library" && <><Section title="Liked tracks" tracks={favorites} onPlay={play} playingId={playingId}/>
         <Section title="Recently listened" tracks={history} onPlay={play} playingId={playingId}/>
         {!favorites.length && !history.length && <p className="empty">Your favorites and listening history will appear here.</p>}</>}
     </main>
+
+    <aside className="right-pane" aria-label="Now Playing context">
+      <div className="right-pane-header"><h2>Now Playing</h2><span>Breezze queue</span></div>
+      {active ? <>
+        <div className="right-pane-art"><Cover track={active}/></div>
+        <h3>{active.title}</h3>
+        <p className="right-pane-artist">{active.artist}</p>
+        <p className="right-pane-note">Music and video playback depend on YouTube Music availability.</p>
+        <h3 className="queue-heading">Up Next</h3>
+        <ol className="queue-list">
+          {queue.map((track, index) => <li key={track.id + index}>
+            <button type="button" onClick={() => void play(track)} disabled={working}
+              aria-current={track.id === active.id ? "true" : undefined}
+              aria-label={"Play " + track.title + " by " + track.artist}>
+              <span className="queue-thumb"><Cover track={track}/></span>
+              <span className="queue-text"><strong>{track.title}</strong><small>{track.artist}</small></span>
+            </button>
+          </li>)}
+        </ol>
+      </> : <p className="right-pane-empty">Choose a song to view its artwork, details and the real Up Next queue.</p>}
+    </aside>
 
     {active && playerUrl && <section className="player" aria-label="Now playing">
       <div className="player-details"><div className="small-art"><Cover track={active}/></div>
@@ -208,7 +235,7 @@ export function App() {
     </section>}
 
     <nav className="bottom-nav" aria-label="Mobile navigation">
-      {NAV.map(item => <button type="button" key={item.id} aria-current={tab === item.id ? "page" : undefined}
+      {MOBILE_NAV.map(item => <button type="button" key={item.id} aria-current={tab === item.id ? "page" : undefined}
         onClick={() => { setTab(item.id); setError(""); }}>{item.name}</button>)}
     </nav>
   </div>;
