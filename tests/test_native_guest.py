@@ -1,5 +1,7 @@
 """Regression tests for Breezze's independent public music discovery engine."""
 import unittest
+from io import BytesIO
+from unittest.mock import patch
 
 from services.ytmusicapi_gateway.native_guest import (
     GuestDiscoveryUnavailable, NativeFirstPublicClient, NativeGuestDiscovery,
@@ -565,6 +567,31 @@ class NativeGuestTests(unittest.TestCase):
         self.assertEqual(result["albums"]["params"], "EgZhbGJ1bXM")
         self.assertEqual(result["albums"]["results"][0]["browseId"], "MPREb_album123456")
         self.assertNotIn("params", result["songs"])
+
+    def test_large_public_mood_response_has_endpoint_specific_byte_ceiling(self):
+        from services.ytmusicapi_gateway.native_guest import (
+            MAX_BYTES, MAX_MOOD_BYTES, NativeGuestDiscovery,
+        )
+        self.assertEqual(MAX_BYTES, 2_000_000)
+        self.assertEqual(MAX_MOOD_BYTES, 8_000_000)
+        # The public category may have hundreds of cards. All other queries
+        # retain the stricter 2 MB defensive response-size boundary.
+        body = b'{"publicEntries":"' + b"x" * 2_300_000 + b'"}'
+        with patch("services.ytmusicapi_gateway.native_guest.urlopen",
+                   side_effect=lambda request, timeout: BytesIO(body)):
+            mood = NativeGuestDiscovery._post_json(
+                "browse", {"browseId": "FEmusic_moods_and_genres_category",
+                           "params": "EgWKAQIIAWo"},
+                "public-key", "1.20261130.01.00")
+            self.assertEqual(len(mood["publicEntries"]), 2_300_000)
+            with self.assertRaises(GuestDiscoveryUnavailable):
+                NativeGuestDiscovery._post_json(
+                    "search", {"query": "music"},
+                    "public-key", "1.20261130.01.00")
+            with self.assertRaises(GuestDiscoveryUnavailable):
+                NativeGuestDiscovery._post_json(
+                    "browse", {"browseId": "FEmusic_home"},
+                    "public-key", "1.20261130.01.00")
 
     def test_status_error_never_leaks_session_data(self):
         class BadLegacy(Legacy):
