@@ -50,6 +50,34 @@ different website/app. The music and player surface remain inside Breezze.
   successful full-length audio on all platforms.
 - No Breezze release/merge until app behavior is verified.
 
+## Automated player verification added on draft PR #27
+
+- The browser suite tests the in-app YouTube IFrame API **state contract**
+  with a controlled synthetic IFrame API fixture. A loaded/READY player must
+  **not** be reported as playing; a real `onStateChange(PLAYING)` event is
+  required. A provider-style error 150 triggers alternate-video recovery
+  **inside Breezze**, without external navigation. The fixture does *not*
+  download, stream or prove sound from YouTube.
+- A player-readiness watchdog reports an error if the WebView never makes
+  the embedded player ready. A separate startup watchdog requests a manual
+  Play gesture if READY arrived but PLAYING never did, without claiming audio.
+  Both timers are cancelled on real player events and component unmount.
+- The responsive suite verifies a six-second, non-silent, **original**
+  WAV file through the actual HTML audio element, including metadata,
+  PLAYING, advancing time, pause, resume, seeking and the ENDED state.
+- The browser suite also generates an original WebM from a local canvas and
+  verifies the in-app HTML video decoding and completion when the browser
+  supports media recording. This does **not** verify codec compatibility on
+  a physical iPhone/Android device.
+- Local file MIME fallback supports iOS/Android document pickers that report
+  blank or generic MIME types; only known local media extensions qualify.
+  Browser and domain tests verify this without network or provider access.
+
+**Unverified:** A real YouTube iframe's audible output, native WebView client
+identity/referrer acceptance, full-length commercial streams, signed media,
+phone call interruption/resume, Bluetooth controls and actual iOS/Android/
+Windows/macOS/Linux device playback. The suite makes no claim otherwise.
+
 ## Manual QA (record evidence, not just checkboxes)
 
 - Start a publicly embeddable video from Home/Search/Playlist; confirm
