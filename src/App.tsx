@@ -90,14 +90,27 @@ function TrackCards({ tracks, onPlay, activeId, onPin, pinned }: {
     </article>)}
   </div>;
 }
-function Shelf({ title, subtitle, tracks, onPlay, activeId, onPin, pinned }: {
+function Shelf({ title, subtitle, tracks, onPlay, activeId, onPin, pinned,
+  cards, onCatalog }: {
   title: string; subtitle?: string; tracks: Track[]; onPlay: (track: Track) => void;
   activeId?: string; onPin?: (track:Track)=>void; pinned?: ReadonlySet<string>;
+  cards?: CatalogCard[]; onCatalog?: (card: CatalogCard)=>void;
 }) {
-  if (!tracks.length) return null;
+  if (!tracks.length && !cards?.length) return null;
   return <section className="shelf">
     <div className="shelf-heading"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div></div>
-    <TrackCards tracks={tracks} onPlay={onPlay} activeId={activeId} onPin={onPin} pinned={pinned}/>
+    {!!tracks.length && <TrackCards tracks={tracks} onPlay={onPlay} activeId={activeId}
+      onPin={onPin} pinned={pinned}/>}
+    {!!cards?.length && onCatalog && <div className="catalog-grid home-source-cards">
+      {cards.map(card=><button className="catalog-card" key={card.id} type="button"
+        onClick={()=>onCatalog(card)}
+        aria-label={"Open "+card.category.slice(0,-1)+" "+card.title}>
+        <span className={"catalog-art"+(card.category==="artists"?" circular":"")}>
+          {card.artwork?<img src={card.artwork} alt="" loading="lazy"/>:
+            <Glyph name={card.category==="artists"?"artists":card.category==="albums"?"albums":"playlists"}/>}
+        </span><strong>{card.title}</strong><small>{card.subtitle}</small>
+      </button>)}
+    </div>}
   </section>;
 }
 function LoadingShelves() {
@@ -756,7 +769,8 @@ export function App() {
         {loading && !shelves.length && <LoadingShelves/>}
         {shelves.map((shelf,index)=><Shelf key={shelf.title+index} title={shelf.title}
           tracks={personalize(shelf.tracks)}
-          onPlay={play} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}/>)}
+          onPlay={play} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}
+          cards={shelf.cards} onCatalog={onCatalogClick}/>)}
         <Shelf title="Global music charts"
           subtitle="Public worldwide YouTube Music charts (not your Google account)"
           tracks={charts} onPlay={play} activeId={active?.id}
@@ -958,6 +972,28 @@ export function App() {
             <Glyph name="albums"/>}</div><div><span className="eyebrow">ALBUM</span><h2>{albumDetail.title}</h2></div></div>
           <Shelf title="Tracklist" tracks={albumDetail.tracks} onPlay={play} activeId={active?.id}/>
         </>:<p role="status" className="loading">Loading album…</p>}
+      </section>}
+
+      {page==="providerPlaylist"&&<section className="detail-screen">
+        <button type="button" className="text-back" onClick={()=>switchPage("home")}>
+          <Glyph name="chevron-left"/> Home</button>
+        {providerPlaylistDetail?<><div className="detail-hero">
+          <div className="detail-art">
+            {providerPlaylistDetail.artwork?<img src={providerPlaylistDetail.artwork} alt=""/>:
+              <Glyph name="playlists"/>}
+          </div>
+          <div><span className="eyebrow">PUBLIC YOUTUBE MUSIC PLAYLIST</span>
+            <h2>{providerPlaylistDetail.title}</h2>
+            <p>{providerPlaylistDetail.creator} · {providerPlaylistDetail.tracks.length} tracks</p>
+            <button type="button" className="primary-action"
+              disabled={!providerPlaylistDetail.tracks.length}
+              onClick={()=>playCollection(providerPlaylistDetail.tracks)}>
+              <Glyph name="play"/> Play playlist
+            </button>
+          </div></div>
+          <Shelf title="Tracklist" tracks={providerPlaylistDetail.tracks}
+            onPlay={play} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}/>
+        </>:<p role="status" className="loading">Loading public playlist…</p>}
       </section>}
 
       {page==="activity"&&<section className="activity-view">
