@@ -14,6 +14,6 @@ jobs:
         with:
           python-version: '3.13'
       - name: Compile Python gateway
-        run: python -m compileall -q services
+        run: python -m compileall -q services scripts/setup_ytmusic_oauth.py
       - name: Unit and HTTP contract tests (mocked upstream)
         run: python -m unittest discover -s tests -p 'test_*.py' -v
