@@ -11,6 +11,7 @@ import { MobileSamples } from "./ui/MobileSamples";
 import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
   type AppPage, type LibraryView } from "./domain/adaptiveNavigation";
 import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
+import { selectPlatformShell } from "./domain/platformShell";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
@@ -39,9 +40,12 @@ type Page = AppPage;
 const DESKTOP_NAV = DESKTOP_PAGES;
 const MOBILE_NAV = MOBILE_PAGES;
 const MOBILE_BREAKPOINT = 920;
+function tauriDesktop(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
 function initialMobileShell(): boolean {
-  if (Capacitor.getPlatform() === "ios" || Capacitor.getPlatform() === "android") return true;
-  return typeof window !== "undefined" && window.innerWidth <= MOBILE_BREAKPOINT;
+  return selectPlatformShell(Capacitor.getPlatform(),tauriDesktop(),
+    typeof window !== "undefined" ? window.innerWidth : 1280)==="mobile";
 }
 
 function Glyph({ name, cls = "" }: { name: BreezzeIconName; cls?: string }) {
@@ -181,12 +185,14 @@ export function App() {
   const [sampleLoading,setSampleLoading] = useState(false);
   const [sampleRevision,setSampleRevision] = useState(0);
   useEffect(()=>{
-    if (Capacitor.getPlatform() === "ios" || Capacitor.getPlatform() === "android") {
-      setMobileShell(true);
+    const platform=Capacitor.getPlatform();
+    if(platform==="ios"||platform==="android"||tauriDesktop()){
+      setMobileShell(selectPlatformShell(platform,tauriDesktop(),window.innerWidth)==="mobile");
       return;
     }
     const query=window.matchMedia("(max-width: "+MOBILE_BREAKPOINT+"px)");
-    const listener=()=>setMobileShell(query.matches);
+    const listener=()=>setMobileShell(
+      selectPlatformShell(platform,false,window.innerWidth)==="mobile");
     listener();
     query.addEventListener("change",listener);
     return ()=>query.removeEventListener("change",listener);
@@ -753,6 +759,7 @@ export function App() {
     // In addition to isolating storage, remove any last-profile ephemeral UI
     // content immediately. Public discovery shelves may remain visible.
     setRelatedShelves([]); setLyrics(null); setSourceType(null);
+    setSampleCards([]);setSampleError(null);setSampleLoading(false);
     setSearchResults([]); setCatalogResults([]); setArtistResults([]);
     setSearchText(""); setMoodTracks([]);
     setArtistDetail(null); setAlbumDetail(null);
