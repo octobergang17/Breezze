@@ -8,7 +8,8 @@ visual assets that are compatible with React, Capacitor, Tauri and PWA.
 
 | New file | Original source | Role |
 |---|---|---|
-| `public/brand/breezze-logo-white.svg` | `breezze-logo-white.svg` | Transparent **pixel-B + Breezze wordmark** for sidebar/mobile header |
+| `public/brand/breezze-logo-white.svg` | `breezze-logo-white.svg` | Preserved original transparent pixel-B + Breezze wordmark |
+| `public/brand/breezze-lockup-ui.svg` | Same approved SVG with **whitespace-only viewBox crop** | Responsive sidebar, mobile header and launch placeholder |
 | `public/brand/breezze-symbol-white.svg` | `breezze-symbol-white.svg` | Transparent standalone pixel-B mark, no app-icon background |
 | `public/brand/breezze-app-icon.svg` | `breezze-app-icon.svg` | App icon/favicons/manifest, intentionally with background |
 | `public/brand/breezze-icon-app-glossy.svg` | `breezze-icon-app-glossy.svg` | Glossy app icon reference |

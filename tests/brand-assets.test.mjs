@@ -4,6 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 
 const brand = [
   "breezze-logo-white",
+  "breezze-lockup-ui",
   "breezze-symbol-white",
   "breezze-app-icon",
   "breezze-mark-monochrome-bnote",
@@ -48,7 +49,7 @@ test("all responsive navigation and player control icons are present", () => {
 test("React UI uses approved logo, branded fallback and original navigation assets", () => {
   const app = readFileSync("src/App.tsx", "utf8");
   const html = readFileSync("index.html", "utf8");
-  assert.match(app, /\/brand\/breezze-logo-white\.svg/);
+  assert.match(app, /\/brand\/breezze-lockup-ui\.svg/);
   assert.match(app, /\/brand\/breezze-mark-monochrome-bnote\.svg/);
   assert.match(app, /<NavIcon name=\{item\.icon\}/);
   assert.match(app, /previous-glyph/);

@@ -172,7 +172,7 @@ export function App() {
   return <div className="app">
     <aside className="sidebar" aria-label="Main navigation">
       <div className="wordmark">
-        <img src="/brand/breezze-logo-white.svg" alt="Breezze" className="brand-lockup" width="160" height="40"/>
+        <img src="/brand/breezze-lockup-ui.svg" alt="Breezze" className="brand-lockup" width="160" height="40"/>
       </div>
       <nav className="nav-items" aria-label="Primary">
         {NAV.map(item => <button key={item.id} type="button"
@@ -187,7 +187,7 @@ export function App() {
     <main id="main" className="main">
       <header className="top-bar">
         <div><div className="mobile-brand">
-          <img src="/brand/breezze-logo-white.svg" alt="Breezze" width="116" height="29"/>
+          <img src="/brand/breezze-lockup-ui.svg" alt="Breezze" width="116" height="29"/>
         </div><span className="eyebrow">YOUR MUSIC EXPERIENCE</span><h1>
           {tab === "home" ? "Listen now" : tab === "new" ? "Explore" : tab === "library" ? "Your library" : "Search"}
         </h1></div>
