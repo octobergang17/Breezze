@@ -18,32 +18,26 @@ test("normal playback chooses public embed without waiting for account-required 
   };
   try {
     const playback=await getPlaybackOrGuest(VIDEO);
-    assert.deepEqual(calls,["/api/v1/playback/"+VIDEO+"?guest=1"]);
+    assert.deepEqual(calls,[],"already-discovered video IDs need no redundant gateway fetch");
     assert.equal(playback.status,"GUEST_PUBLIC_UNVERIFIED");
     assert.equal(playback.streamVerified,false);
     assert.equal(playback.embedUrl,"https://www.youtube.com/embed/"+VIDEO+"?enablejsapi=1");
     assert.deepEqual(playback.audioOptions,[]);
   } finally {globalThis.fetch=old;}
 });
-test("guest API errors can fall back to public source without private credentials",async()=>{
-  const old=globalThis.fetch;
-  const calls:string[]=[];
-  globalThis.fetch=async(input)=>{
-    const uri=String(input);
-    calls.push(uri);
-    return uri.includes("guest=1")?jsonResponse({error:"gateway unavailable"},502):
-      jsonResponse({mode:"embedded_video_attempt",status:"LOGIN_REQUIRED",
-        embedUrl:"https://www.youtube.com/embed/"+VIDEO+"?enablejsapi=1",
-        streamVerified:false});
-  };
+test("guest playback survives an unavailable metadata gateway",async()=>{
+  const previous=globalThis.fetch;
+  let requests=0;
+  globalThis.fetch=async()=>{requests++;throw new Error("Music gateway is offline");};
   try{
-    const result=await getPlaybackOrGuest(VIDEO);
-    assert.equal(result.status,"LOGIN_REQUIRED");
-    assert.deepEqual(calls,[
-      "/api/v1/playback/"+VIDEO+"?guest=1",
-      "/api/v1/playback/"+VIDEO,
-    ]);
-  }finally{globalThis.fetch=old;}
+    const playback=await getPlaybackOrGuest(VIDEO);
+    assert.equal(requests,0);
+    assert.equal(playback.status,"GUEST_PUBLIC_UNVERIFIED");
+    assert.equal(playback.streamVerified,false);
+    assert.equal(playback.mode,"embedded_video_attempt");
+    assert.equal(playback.embedUrl,
+      "https://www.youtube.com/embed/"+VIDEO+"?enablejsapi=1");
+  }finally{globalThis.fetch=previous;}
 });
 test("bad track IDs are rejected without any network access",async()=>{
   const old=globalThis.fetch;
