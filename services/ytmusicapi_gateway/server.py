@@ -1,4 +1,4 @@
-"""Loopback-only JSON API for Flutter and tests; NOT a media relay.
+"""Loopback-only JSON API for Breezze React/Capacitor/Tauri; NOT a media relay.
 
 Start: python -m services.ytmusicapi_gateway.server
 Only allow an authenticated production gateway in front of this in deployment.
@@ -27,10 +27,16 @@ def dispatch(source: YTMusicSource, target: str) -> tuple[int, object]:
             return 200, source.home(int(one("limit", "5")))
         if uri.path == "/v1/explore":
             return 200, source.explore()
+        if uri.path == "/v1/charts":
+            return 200, source.charts(one("country", "ZZ"))
+        if uri.path == "/v1/moods":
+            return 200, source.moods()
         for prefix, action in (
             ("/v1/artist/", source.artist),
             ("/v1/album/", source.album),
             ("/v1/lyrics/", source.lyrics),
+            ("/v1/related/", source.related),
+            ("/v1/credits/", source.credits),
             ("/v1/queue/", source.queue),
             ("/v1/playback/", source.playback),
         ):
@@ -88,10 +94,12 @@ def main():
     host = "127.0.0.1"
     if os.getenv("BREEZZE_GATEWAY_HOST", host) not in (host, "localhost"):
         raise SystemExit("Public binding is disabled for the unauthenticated gateway")
-    direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "0") == "1"
+    # Direct descriptors are available in loopback development; no media is relayed.
+    # Disable with BREEZZE_EXPERIMENTAL_DIRECT_AUDIO=0 for pure iframe testing.
+    direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "1") == "1"
     source = YTMusicSource(YTMusic(), direct_audio=direct)
     httpd = ThreadingHTTPServer((host, port), make_handler(source))
-    print(f"Breezze metadata gateway listening at http://{host}:{port} (no media storage)")
+    print(f"Breezze ytmusicapi gateway listening at http://{host}:{port} (no media storage)")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

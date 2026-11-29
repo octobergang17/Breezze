@@ -92,10 +92,10 @@ class SourceContract(unittest.TestCase):
                     {"mimeType": "audio/webm", "url": URL, "bitrate": 140000},
                     {"mimeType": "audio/mp4", "url": URL, "bitrate": 90000}]}},
                     direct_audio=True)
-        self.assertEqual(r["mode"], "experimental_direct_audio")
+        self.assertEqual(r["mode"], "ytmusicapi_direct")
         self.assertEqual(r["audio"]["bitrate"], 140000)
         self.assertEqual(r["expiresInSeconds"], 80)
-        self.assertEqual(len(r["alternates"]), 1)
+        self.assertIsNone(r["video"])
 
     def test_no_cipher_unwrap(self):
         r = normalize_playback(ID, {"playabilityStatus": {"status": "OK"},
@@ -138,6 +138,54 @@ class SourceContract(unittest.TestCase):
 
     def test_unknown_route(self):
         self.assertEqual(dispatch(YTMusicSource(Client()), "/v1/provider/other")[0], 404)
+
+
+    def test_ytmusicapi_direct_audio_selected_when_plain_https_available(self):
+        r = normalize_playback(ID, {"playabilityStatus": {"status": "OK"},
+            "streamingData": {"expiresInSeconds": "180", "adaptiveFormats": [
+                {"mimeType": "audio/mp4; codecs=\\"mp4a.40.2\\"",
+                 "url": URL, "bitrate": 150000}]}}, direct_audio=True)
+        self.assertEqual(r["mode"], "ytmusicapi_direct")
+        self.assertEqual(r["audio"]["bitrate"], 150000)
+        self.assertIsNone(r["video"])
+        self.assertEqual(r["expiresInSeconds"], 180)
+        self.assertFalse(r["streamVerified"])
+
+    def test_muxed_video_must_have_audio_metadata(self):
+        r = normalize_playback(ID, {"playabilityStatus": {"status": "OK"},
+            "streamingData": {"adaptiveFormats": [
+                {"mimeType": "video/mp4", "url": URL, "bitrate": 3000000}],
+                "formats": [
+                    {"mimeType": "video/mp4", "url": URL, "bitrate": 240000,
+                     "audioQuality": "AUDIO_QUALITY_MEDIUM"}]}}, direct_audio=True)
+        self.assertEqual(r["mode"], "ytmusicapi_direct")
+        self.assertIsNone(r["audio"])
+        self.assertIsNotNone(r["video"])
+
+    def test_video_only_adaptive_format_is_not_fake_full_video(self):
+        r = normalize_playback(ID, {"playabilityStatus": {"status": "OK"},
+            "streamingData": {"adaptiveFormats": [
+                {"mimeType": "video/webm", "url": URL, "bitrate": 3000000}]}}, direct_audio=True)
+        self.assertEqual(r["mode"], "embedded_video")
+        self.assertFalse(r["directVideoAvailable"])
+
+    def test_charts_moods_related_and_credits_routes_are_provider_only(self):
+        class Discovery(Client):
+            def get_charts(self, country):
+                return {"country": country, "charts": {}}
+            def get_mood_categories(self):
+                return {"categories": {}}
+            def get_song_related(self, browse):
+                return [{"title": browse}]
+            def get_song_credits(self, browse):
+                return {"performed_by": {"data": []}}
+        g = YTMusicSource(Discovery())
+        for path in ("/v1/charts", "/v1/charts?country=TZ", "/v1/moods",
+                     "/v1/related/MPLYt_test", "/v1/credits/MPTC_foo"):
+            with self.subTest(path=path):
+                self.assertEqual(dispatch(g, path)[0], 200)
+        self.assertEqual(dispatch(g, "/v1/charts?country=US%3Bls")[0], 400)
+        self.assertEqual(dispatch(g, "/v1/credits/INVALID")[0], 400)
 
     def test_source_never_overstates_verification(self):
         r = YTMusicSource(Client()).playback(ID)

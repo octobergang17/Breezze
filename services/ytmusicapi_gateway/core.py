@@ -49,8 +49,8 @@ def _trusted_media_url(value: object) -> bool:
             u.scheme == "https"
             and u.username is None and u.password is None
             and u.port in (None, 443)
-            and host.endswith(".googlevideo.com")
-            and host != ".googlevideo.com"
+            and ((host.endswith(".googlevideo.com") and host != ".googlevideo.com")
+                 or (host.endswith(".c.youtube.com") and host != ".c.youtube.com"))
             and not u.fragment
         )
     except ValueError:
@@ -92,44 +92,65 @@ def normalize_playback(video: str, response: Mapping[str, Any], *,
     if not isinstance(formats, list):
         formats = []
 
+    # Supported formats are sourced ONLY from sigma67/ytmusicapi.get_song().
+    # These are signed, short-lived URLs, never downloaded/proxied/cached here.
     audio_options: list[dict[str, Any]] = []
-    for fmt in formats[:128]:
-        if not isinstance(fmt, Mapping):
-            continue
+    video_options: list[dict[str, Any]] = []
+
+    def media_descriptor(fmt: Mapping[str, Any]) -> dict[str, Any] | None:
         mime, url = fmt.get("mimeType"), fmt.get("url")
-        if not isinstance(mime, str) or not mime.startswith("audio/"):
-            continue
-        # Never inspect cipher fields or try to make protected URLs work.
-        if not _trusted_media_url(url):
-            continue
-        rate = fmt.get("bitrate")
-        rate = rate if type(rate) is int and rate > 0 else 0
-        audio_options.append({"url": url, "mimeType": mime, "bitrate": rate})
+        if not isinstance(mime, str) or not _trusted_media_url(url):
+            return None
+        if not (mime.startswith("audio/") or mime.startswith("video/")):
+            return None
+        bitrate = fmt.get("bitrate")
+        bitrate = bitrate if type(bitrate) is int and 0 < bitrate <= 100_000_000 else 0
+        return {"url": url, "mimeType": mime, "bitrate": bitrate}
+
+    # Audio is generally in adaptiveFormats, video+audio muxed files are usually
+    # in formats. Separate video-only adaptive formats cannot be played with an
+    # HTML <video> element while also decoding separate audio without MSE.
+    for fmt in formats[:128]:
+        if isinstance(fmt, Mapping):
+            desc = media_descriptor(fmt)
+            if desc is not None and desc["mimeType"].startswith("audio/"):
+                audio_options.append(desc)
+    progressive = streaming.get("formats")
+    if isinstance(progressive, list):
+        for fmt in progressive[:64]:
+            if not isinstance(fmt, Mapping):
+                continue
+            desc = media_descriptor(fmt)
+            if desc is not None and desc["mimeType"].startswith("video/") and (
+                fmt.get("audioQuality") or fmt.get("audioSampleRate") or fmt.get("audioChannels")
+            ):
+                video_options.append(desc)
     audio_options.sort(key=lambda x: x["bitrate"], reverse=True)
+    video_options.sort(key=lambda x: x["bitrate"], reverse=True)
 
     if embed_allowed:
         result = {**base, "mode": "embedded_video", "status": "OK",
                   "embedUrl": f"https://www.youtube.com/embed/{video}?enablejsapi=1",
-                  "directAudioAvailable": bool(audio_options)}
+                  "directAudioAvailable": bool(audio_options),
+                  "directVideoAvailable": bool(video_options)}
     else:
         result = {**base, "mode": "unavailable", "status": "EMBED_RESTRICTED",
-                  "directAudioAvailable": False}
-
+                  "directAudioAvailable": False,
+                  "directVideoAvailable": False}
     if not embed_allowed:
         return result
 
-    if direct_audio and audio_options:
-        result["mode"] = "experimental_direct_audio"
-        result["audio"] = audio_options[0]
-        result["alternates"] = [
-            {"mimeType": x["mimeType"], "bitrate": x["bitrate"]}
-            for x in audio_options[1:]
-        ]
+    if direct_audio and (audio_options or video_options):
+        result["mode"] = "ytmusicapi_direct"
+        result["audio"] = audio_options[0] if audio_options else None
+        result["video"] = video_options[0] if video_options else None
+        # Note: audio-only streams and muxed video are NOT guaranteed decodable.
+        # Browser codec and CORS checks plus real playing events are mandatory.
+        result["requiresPlayerConfirmation"] = True
         ttl = streaming.get("expiresInSeconds")
         if isinstance(ttl, str) and ttl.isdigit() and len(ttl) <= 8:
             result["expiresInSeconds"] = int(ttl)
     return result
-
 
 class YTMusicSource:
     """Inject an instance of ytmusicapi.YTMusic for testability."""
@@ -154,6 +175,22 @@ class YTMusicSource:
 
     def explore(self):
         return self.client.get_explore()
+
+    def charts(self, country: str = "ZZ"):
+        if not isinstance(country, str) or not re.fullmatch(r"[A-Z]{2}", country):
+            raise ProviderInputError("Country must be two capital letters")
+        return self.client.get_charts(country=country)
+
+    def moods(self):
+        return self.client.get_mood_categories()
+
+    def related(self, browse: str):
+        return self.client.get_song_related(browse_id(browse))
+
+    def credits(self, browse: str):
+        if not isinstance(browse, str) or not browse.startswith("MPTC"):
+            raise ProviderInputError("Invalid credits browse ID")
+        return self.client.get_song_credits(browse_id(browse))
 
     def artist(self, artist: str):
         return self.client.get_artist(browse_id(artist))
