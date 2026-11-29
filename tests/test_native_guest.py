@@ -277,6 +277,8 @@ class NativeGuestTests(unittest.TestCase):
                     "longBylineText": {"runs": [{"text": "Other Artist"}]},
                 }},
             ]}}}}
+        self.assertEqual([item["videoId"] for item in parse_search(queue) if "videoId" in item],
+                         [VID, NEXT_ID])
         seen = []
         def exchange(endpoint, payload, key, version):
             seen.append((endpoint, payload))
