@@ -1,0 +1,35 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { nextCandidate, restoreQueue, transportCandidates } from "./playbackRecovery.ts";
+
+const mp4={url:"https://media.example/audio.mp4",mimeType:"audio/mp4",bitrate:128000};
+const opus={url:"https://media.example/audio.webm",mimeType:"audio/webm; codecs=opus",bitrate:160000};
+const video={url:"https://media.example/video.mp4",mimeType:"video/mp4",bitrate:500000};
+const supports=(kind:"audio"|"video", mime:string)=>kind==="video"||mime.includes("mp4");
+
+test("codec-aware selection skips unsupported formats then includes verified alternatives",()=>{
+  const c=transportCandidates({audioOptions:[opus,mp4],videoOptions:[video],embedUrl:"https://www.youtube.com/embed/id"},supports);
+  assert.deepEqual(c.map(x=>x.mode),["audio","video","embed"]);
+  assert.equal(c[0].stream?.url,mp4.url);
+});
+test("duplicates are removed and fallback single descriptors remain supported",()=>{
+  const c=transportCandidates({audioOptions:[mp4],audio:mp4,video:video},supports);
+  assert.deepEqual(c.map(x=>x.mode),["audio","video"]);
+});
+test("native failure tries next codec or embed only once, exhaustion is explicit",()=>{
+  const c=transportCandidates({audio:mp4,embedUrl:"https://www.youtube.com/embed/x"},supports);
+  const failed=new Set([0]);
+  assert.equal(nextCandidate(c,failed),1);
+  failed.add(1);
+  assert.equal(nextCandidate(c,failed),null);
+});
+test("no verified playable formats means no fake audio or video candidate",()=>{
+  assert.deepEqual(transportCandidates({audio:opus},supports),[]);
+});
+test("fallback queue uses real discovered songs if provider queue is missing",()=>{
+  const a={id:"a"},b={id:"b"},c={id:"c"};
+  assert.deepEqual(restoreQueue(b,[],[a,b,c]),[a,b,c]);
+  assert.deepEqual(restoreQueue(a,[a,b,c],[c,a]),[a,b,c]);
+  assert.deepEqual(restoreQueue(a,[b],[b,c]),[a,b,c]);
+  assert.deepEqual(restoreQueue(b,[],[a,b,b,c]),[a,b,c]);
+});
