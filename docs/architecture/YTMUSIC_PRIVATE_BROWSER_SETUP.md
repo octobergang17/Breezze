@@ -21,6 +21,10 @@ https://ytmusicapi.readthedocs.io/en/stable/setup/browser.html
    ```
 
    Paste the headers into that terminal when `ytmusicapi` requests them.
+   **On Linux/macOS press Enter once after the pasted headers, then Ctrl+D
+   to finish input. Pressing Enter twice does NOT finish the input.**
+   The Chromium headers must include the `cookie` and `x-goog-authuser`
+   entries from a signed-in POST `/browse` request. Do not paste `Response Headers`.
    **Never send browser headers, cookies, credentials or screenshots containing
    them to ChatGPT, an issue, a pull request, a public gateway or app logs.**
    This command writes a private session (default
