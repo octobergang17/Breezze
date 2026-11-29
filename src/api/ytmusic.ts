@@ -212,13 +212,24 @@ function safeMediaDescriptor(value: unknown, kind: "audio" | "video"): MediaDesc
  * without a Google session. No OAuth, cookies or developer API credentials.
  * A returned iframe URL does not mean the video will actually play.
  */
-/** A single playback entry point for guests. Native formats are preferred;
- * public iframe is attempted only when get_song raises an upstream error.
- * Explicit provider restrictions from a valid response are preserved.
+/** Prefer the credential-free public video attempt in normal Breezze use.
+ * Calling the unofficial get_song player API first often reports LOGIN_REQUIRED
+ * or stalls without yielding a playable direct stream. This is a latency and
+ * user-session fix, NOT a claim that every YouTube video permits embedding.
+ *
+ * Only a deliberately enabled local experiment asks for native descriptors
+ * first. The HTTP gateway itself never reads the developer's private cookies.
  */
 export async function getPlaybackOrGuest(id: string): Promise<Playback> {
-  try { return await getPlayback(id); }
-  catch { return getGuestPlayback(id); }
+  if (!idPattern.test(id)) throw new Error("Invalid track");
+  const preferExperimentalDirect =
+    import.meta.env?.VITE_BREEZZE_PREFER_DIRECT_MEDIA === "1";
+  if (preferExperimentalDirect) {
+    try { return await getPlayback(id); }
+    catch { return getGuestPlayback(id); }
+  }
+  try { return await getGuestPlayback(id); }
+  catch { return getPlayback(id); }
 }
 
 export async function getGuestPlayback(id: string): Promise<Playback> {
