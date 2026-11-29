@@ -974,7 +974,8 @@ export function App() {
             <Glyph name="account-switch"/>{p.name}{p.id===profile.id?" · Current":""}</button>)}</div>
           <form onSubmit={event=>{event.preventDefault();if(newProfileName.trim()) {
             apply(l=>addLocalProfile(l,newProfileName));setNewProfileName("");switchPage("home");
-            setPlayerId(null);setActive(null);setQueue([]);setAlternate(null);++requestSeq.current;
+            setPlayerId(null);setActive(null);setQueue([]);setAlternate(null);
+            curatedQueueRef.current=null;++requestSeq.current;
           }}} className="create-inline">
             <label htmlFor="profile-create">New local profile (up to 5)</label>
             <div><input id="profile-create" maxLength={40} value={newProfileName}
@@ -983,7 +984,9 @@ export function App() {
                 <Glyph name="plus"/> Add</button></div>
           </form>
           {library.profiles.length>1&&<button className="danger-action" type="button"
-            onClick={()=>{apply(l=>removeLocalProfile(l,profile.id));switchPage("home");setPlayerId(null);setActive(null);setQueue([]);setAlternate(null);++requestSeq.current;}}>
+            onClick={()=>{apply(l=>removeLocalProfile(l,profile.id));switchPage("home");
+              setPlayerId(null);setActive(null);setQueue([]);setAlternate(null);
+              curatedQueueRef.current=null;++requestSeq.current;}}>
             Remove current local profile</button>}
         </section>
         <section className="setting-group"><h3>Settings & privacy</h3>
@@ -1021,7 +1024,9 @@ export function App() {
         <p className="right-pane-note">Provider-supported playback · {session.phase}</p>
         <h3 className="queue-heading">Up Next</h3>
         <ol className="queue-list">{queue.map((t,i)=><li key={t.id+i}>
-          <button type="button" onClick={()=>void play(t)} aria-current={active.id===t.id?"true":undefined}>
+          <button type="button"
+            onClick={()=>void play(t,0,false,curatedQueueRef.current??undefined)}
+            aria-current={active.id===t.id?"true":undefined}>
             <span className="queue-thumb"><Cover track={t}/></span>
             <span className="queue-text"><strong>{t.title}</strong><small>{t.artist}</small></span>
           </button></li>)}</ol>
@@ -1040,7 +1045,7 @@ export function App() {
       <div className="player-center">
         <div className="transport">
           <button type="button" aria-label="Previous track" disabled={!previous||working}
-            onClick={()=>{if(previous)void play(previous);}}><img className="transport-glyph previous-glyph"
+            onClick={()=>{if(previous)void play(previous,0,false,curatedQueueRef.current??undefined);}}><img className="transport-glyph previous-glyph"
               src="/icons/skip-previous.svg" alt=""/></button>
           <button type="button" className="play-toggle"
             aria-label={session.phase==="playing"?"Pause":"Play"}
@@ -1049,7 +1054,7 @@ export function App() {
             <img className="transport-glyph"
               src={iconUrl(session.phase==="playing"?"pause":"play")} alt=""/></button>
           <button type="button" aria-label="Next track" disabled={!next||working}
-            onClick={()=>{if(next)void play(next);}}><img className="transport-glyph next-glyph"
+            onClick={()=>{if(next)void play(next,0,false,curatedQueueRef.current??undefined);}}><img className="transport-glyph next-glyph"
               src="/icons/skip-next.svg" alt=""/></button>
           <button type="button" className="icon-plain loop-button" aria-label="Repeat this track"
             aria-pressed={repeatOne} onClick={()=>setRepeatOne(v=>!v)}><Glyph name="repeat-one"/></button>
