@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
-import { sanitizeLibrary, type LocalLibrary } from "../domain/localLibrary";
+import { sanitizeLibrary, type LocalLibrary } from "../domain/localLibrary.ts";
 
 export interface CloudConfig { url: string; publishableKey: string }
 export const CLOUD_MAX_BYTES = 1_400_000;
