@@ -194,6 +194,16 @@ class YTMusicSource:
     def moods(self):
         return self.client.get_mood_categories()
 
+    def mood_shelves(self, params: str):
+        """Real YouTube Music mood/genre sections, using provider category IDs.
+
+        The category token must come from get_mood_categories, never from a
+        free-form search prompt or user-supplied URL.
+        """
+        if not isinstance(params, str) or not re.fullmatch(r"[A-Za-z0-9_-]{6,300}", params):
+            raise ProviderInputError("Invalid YouTube Music mood category")
+        return self.client.get_moods_genres(params)
+
     def related(self, browse: str):
         return self.client.get_song_related(browse_id(browse))
 
@@ -219,6 +229,17 @@ class YTMusicSource:
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ProviderInputError("Queue limit must be 1–100")
         return self.client.get_watch_playlist(videoId=video, limit=limit)
+
+    def song_radio(self, video: str, limit: int = 50):
+        """Provider-generated music radio; only song/queue metadata returned.
+
+        The player still resolves individual songs through the existing,
+        unverified media transport, with no server-side audio retrieval.
+        """
+        video_id(video)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ProviderInputError("Radio limit must be 1–100")
+        return self.client.get_watch_playlist(videoId=video, radio=True, limit=limit)
 
     def lyrics(self, browse: str):
         return self.client.get_lyrics(browse_id(browse), timestamps=True)
