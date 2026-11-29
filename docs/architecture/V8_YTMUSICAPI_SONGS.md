@@ -14,7 +14,7 @@ Python backend and the typed React adapter. There is no Audius integration.
 | Home discovery | GET /v1/home | get_home | Provider shelf tracks and catalog cards |
 | Explore releases/charts | GET /v1/explore, /v1/charts | get_explore, get_charts | Chart playlist IDs are resolved to actual tracks |
 | Moods & genres categories | GET /v1/moods | get_mood_categories | Real category labels and opaque params |
-| Browse a mood/genre | GET /v1/moods/<params> | get_moods_genres(params) | Real track lists, playlists and album links |
+| Browse a mood/genre | GET /v1/moods/<params> | get_mood_playlists(params) | Real playlist cards, resolved to songs by opening each playlist |
 | Artist sections | GET /v1/artist/<id> | get_artist | Popular songs, music videos, albums, singles, related artists |
 | Artist 'See all' | GET /v1/artist-releases/<id>?kind=... | get_artist + get_playlist / get_artist_albums | Full provider-linked lists, capped at 100 records per category |
 | Album | GET /v1/album/<id> | get_album | Actual album track list and metadata |
@@ -71,7 +71,7 @@ User-owned offline files use a separate on-device local file player.
 
 1. Python unit/contract suite: ensure route values invoke exact upstream
    `search`, `get_watch_playlist(radio=True)`, `get_artist`,
-   `get_artist_albums`, `get_playlist`, `get_moods_genres` arguments.
+   `get_artist_albums`, `get_playlist`, `get_mood_playlists` arguments.
 2. TypeScript/domain tests: valid song IDs and actual provider response
    parsing, no fabricated playability/counterpart and invalid parameters
    rejected before network calls.
@@ -88,3 +88,13 @@ Source references:
 - https://github.com/sigma67/ytmusicapi
 - https://ytmusicapi.readthedocs.io/en/stable/reference/
 - https://pypi.org/project/ytmusicapi/1.12.4/
+
+## Provider API correction (29 November 2026)
+
+The pinned `ytmusicapi==1.12.4` exposes `get_mood_playlists(params)`,
+**not** `get_moods_genres(params)`. Mood browsing returns provider playlist
+entries with `playlistId`; these must be shown as playlist cards, not
+pretended to be individual playable songs. Selecting one calls the existing
+`/v1/playlist/<id>` route and resolves actual `videoId` tracks.
+Fixture tests check the real method name and shape. A successful mock test
+is not evidence of public provider reachability or audible full-track playback.
