@@ -11,6 +11,7 @@ export interface MediaDescriptor { url: string; mimeType: string; bitrate: numbe
 export type Playback = {
   mode: string; status: string; videoId: string; embedUrl?: string;
   audio: MediaDescriptor | null; video: MediaDescriptor | null;
+  audioOptions: MediaDescriptor[]; videoOptions: MediaDescriptor[];
   expiresInSeconds: number | null; streamVerified: boolean;
 };
 type RecordLike = Record<string, unknown>;
@@ -130,6 +131,10 @@ export async function getPlayback(id: string): Promise<Playback> {
       raw.embedUrl === "https://www.youtube.com/embed/" + id + "?enablejsapi=1" ? raw.embedUrl : undefined,
     audio: safeMediaDescriptor(raw.audio, "audio"),
     video: safeMediaDescriptor(raw.video, "video"),
+    audioOptions: Array.isArray(raw.audioOptions) ? raw.audioOptions.slice(0, 8)
+      .flatMap(item => { const parsed=safeMediaDescriptor(item, "audio"); return parsed ? [parsed] : []; }) : [],
+    videoOptions: Array.isArray(raw.videoOptions) ? raw.videoOptions.slice(0, 6)
+      .flatMap(item => { const parsed=safeMediaDescriptor(item, "video"); return parsed ? [parsed] : []; }) : [],
     expiresInSeconds: typeof raw.expiresInSeconds === "number" &&
       raw.expiresInSeconds > 0 ? raw.expiresInSeconds : null,
     streamVerified: raw.streamVerified === true,
