@@ -77,12 +77,32 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   const stop = () => controller.abort();
+  if (signal?.aborted) controller.abort();
   signal?.addEventListener("abort", stop, { once: true });
   try {
-    const res = await fetch(apiBase + path, { signal: controller.signal, credentials: "omit", headers: { Accept: "application/json" } });
-    if (!res.ok) throw new Error(res.status === 502 ? "YouTube Music is temporarily unavailable" : "Music request failed (" + res.status + ")");
-    return res.json();
-  } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); }
+    let res: Response;
+    try {
+      res = await fetch(apiBase + path, {
+        signal: controller.signal, credentials: "omit",
+        headers: { Accept: "application/json" },
+      });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (controller.signal.aborted)
+        throw new Error("Breezze music gateway timed out. Please try again.");
+      throw new Error("Cannot reach the Breezze music gateway. A secure stateless API endpoint must be configured for mobile and desktop.");
+    }
+    if (!res.ok)
+      throw new Error(res.status === 502 ? "YouTube Music could not complete that request." :
+        "Breezze music request failed (" + res.status + ").");
+    const contentType = res.headers.get("content-type") || "";
+    if (!/\b(?:application\/json|[a-z-]+\/[^;]+\+json)\b/i.test(contentType))
+      throw new Error("The music API returned a web page rather than JSON. Check the gateway URL and reverse proxy.");
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
 }
 export async function getHome(signal?: AbortSignal): Promise<Shelf[]> {
   const data = await getJson("/v1/home?limit=6", signal);
