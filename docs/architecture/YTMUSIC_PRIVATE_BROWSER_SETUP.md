@@ -47,8 +47,16 @@ https://ytmusicapi.readthedocs.io/en/stable/setup/browser.html
    python -m services.ytmusicapi_gateway.auth_probe --video-id YOUR_11_CHARACTER_VIDEO_ID
    ```
 
-   The check prints the configured auth mode, upstream playability status, and
-   the number of *direct URL descriptors* (not media). It does **not** verify
+   For a stronger test, use a genuine song selected automatically from
+   YouTube Music search instead of an unrelated YouTube video:
+
+   ```sh
+   python -m services.ytmusicapi_gateway.auth_probe --search "Adele Hello"
+   ```
+
+   The check prints the configured auth mode, upstream playability status,
+   whether streamingData is present, the number of format entries and the
+   number of direct URL descriptors (not media). It does **not** verify
    audio playback; a device-level audible-playback test is still required.
 
 If you previously configured OAuth, remove
