@@ -42,3 +42,28 @@ The full product requirements are tracked in [Breezze V8 product contract](docs/
 ## Distributed media and recommendations
 
 Breezze does **not** operate a commercial media CDN/DRM service; provider-controlled players deliver playable content. The app resolves **ytmusicapi** metadata and playability, then reacts to actual player state while persisting history/playlist metadata only. The next-track pipeline warms metadata, **never media chunks**. See [distributed streaming](docs/architecture/DISTRIBUTED_STREAMING_V8.md) and [local recommendations](docs/architecture/RECOMMENDATION_ENGINE_V8.md). Run the TypeScript state/recommendation unit tests with `npm run test:domain`.
+
+## Repository layout and entry points
+
+The active app is **real source code**, not a packaged ZIP or Flutter app:
+
+```text
+src/main.tsx                 React entry point
+src/App.tsx                  Responsive music client and player
+src/styles.css               OLED layout and responsive design
+src/api/ytmusic.ts           Typed client for ytmusicapi gateway
+src/player/YouTubePlayer.tsx Official YouTube IFrame API integration
+src/domain/                  Playback/session logic and recommendation rules
+services/ytmusicapi_gateway/ Python metadata-only gateway
+tests/                       Backend unit/contract tests
+src-tauri/                   Tauri 2 desktop shell (packaging unverified)
+capacitor.config.ts          Capacitor mobile configuration (native projects pending)
+docs/                        Architecture, 74-feature registry and research
+sql/                         Review-only database migration
+.github/workflows/           CI for frontend, domain and gateway
+```
+
+The **default branch** is intended to show these files directly, and `run.sh`
+starts both local discovery and web UI after dependencies are installed.
+There is no `main.dart` because the agreed active framework is React.
+Native Android/iOS projects and signed desktop packages remain unfinished.

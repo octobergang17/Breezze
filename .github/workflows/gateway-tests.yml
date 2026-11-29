@@ -1,7 +1,7 @@
 name: ytmusicapi gateway contract tests
 on:
   push:
-    branches: ['work/**']
+    branches: ['main', 'work/**']
   pull_request:
 jobs:
   gateway:

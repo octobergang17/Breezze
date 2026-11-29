@@ -1,7 +1,7 @@
 name: Web foundation
 on:
   push:
-    branches: ['work/**']
+    branches: ['main', 'work/**']
   pull_request:
 jobs:
   web:
@@ -16,3 +16,4 @@ jobs:
       - run: npm run test:domain
       - run: npm run build
       - run: node scripts/verify-feature-registry.mjs
+      - run: npm run check:source

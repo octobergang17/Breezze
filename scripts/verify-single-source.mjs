@@ -1,0 +1,25 @@
+/** Refuse accidental reintroduction of old content-provider architectures.
+ * Design/reference names in documentation do not count as a new provider.
+ */
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+const roots = ["src", "services"];
+const pattern = /(?:radio-browser|jamendo|audius|deezer|spotify(?:api|web)|musicfree|navidrome|subsonic)[\/.:_-]/i;
+const illegalImports = /(?:from\s*["']|import\s*\(|require\s*\()["'][^"']*(?:radio-browser|jamendo|audius|deezer|spotify)[^"']*["']/i;
+let checked = 0;
+function visit(path) {
+  for (const entry of readdirSync(path)) {
+    if (entry === "node_modules" || entry === "__pycache__" || entry.startsWith(".")) continue;
+    const file = join(path, entry);
+    if (statSync(file).isDirectory()) { visit(file); continue; }
+    if (!/\.(?:ts|tsx|py|js)$/.test(entry)) continue;
+    const contents = readFileSync(file, "utf8");
+    assert.ok(!illegalImports.test(contents), "Unsupported provider adapter imported: " + file);
+    assert.ok(!pattern.test(contents), "Unsupported provider implementation in: " + file);
+    checked++;
+  }
+}
+for (const root of roots) visit(root);
+assert.ok(checked >= 6, "Missing core app code");
+console.log("Breezze single-source architecture verified:", checked, "source files");

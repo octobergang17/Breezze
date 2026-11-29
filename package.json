@@ -10,7 +10,8 @@
     "preview": "vite preview --host 127.0.0.1",
     "desktop": "tauri dev",
     "test:gateway": "python -m unittest discover -s tests -p 'test_*.py'",
-    "test:domain": "node --experimental-strip-types --test src/domain/*.test.ts"
+    "test:domain": "node --experimental-strip-types --test src/domain/*.test.ts",
+    "check:source": "node scripts/verify-single-source.mjs"
   },
   "dependencies": {
     "@capacitor/core": "8.6.3",
