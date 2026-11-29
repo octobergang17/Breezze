@@ -59,6 +59,21 @@ class ProviderSongsTests(unittest.TestCase):
         self.client = MusicDiscoveryProvider()
         self.source = YTMusicSource(self.client)
 
+    def test_pinned_ytmusicapi_class_has_every_public_method_breezze_calls(self):
+        # Check the actual installed package, not a fake class that can
+        # accidentally invent APIs missing from sigma67/ytmusicapi.
+        from ytmusicapi import YTMusic
+        public_methods = (
+            "search", "get_search_suggestions", "get_home", "get_explore",
+            "get_charts", "get_mood_categories", "get_mood_playlists",
+            "get_song_related", "get_song_credits", "get_artist",
+            "get_artist_albums", "get_album", "get_playlist",
+            "get_watch_playlist", "get_lyrics", "get_song",
+        )
+        missing = [name for name in public_methods
+                   if not callable(getattr(YTMusic, name, None))]
+        self.assertEqual(missing, [], "Breezze called an API absent from pinned ytmusicapi")
+
     def test_song_radio_proxies_upstream_radio_true_not_fabricated_tracks(self):
         status, response = dispatch(self.source, "/v1/radio/" + SONG)
         self.assertEqual(status, 200)
