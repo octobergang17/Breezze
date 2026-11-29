@@ -587,7 +587,7 @@ export function App() {
           }}} className="create-inline">
             <label htmlFor="profile-create">New local profile (up to 5)</label>
             <div><input id="profile-create" maxLength={40} value={newProfileName}
-              onChange={e=>setNewProfileName(e.target.value} placeholder="Profile name"/>
+              onChange={e=>setNewProfileName(e.target.value)} placeholder="Profile name"/>
               <button type="submit" className="action" disabled={library.profiles.length>=5||!newProfileName.trim()}>
                 <Glyph name="plus"/> Add</button></div>
           </form>
