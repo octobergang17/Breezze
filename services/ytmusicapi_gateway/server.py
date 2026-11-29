@@ -126,7 +126,8 @@ def main():
         "BREEZZE_YTMUSIC_OAUTH_CLIENT_ID", "BREEZZE_YTMUSIC_OAUTH_CLIENT_SECRET",
     ))
     playback_source = (YTMusicSource(make_ytmusic_client(), direct_audio=direct)
-                       if has_private_session else public_source)
+                       if has_private_session else
+                       YTMusicSource(public_client, direct_audio=direct))
     httpd = ThreadingHTTPServer(
         (host, port), make_handler(public_source, playback_source=playback_source))
     print(f"Breezze ytmusicapi gateway listening at http://{host}:{port} (no media storage)")
