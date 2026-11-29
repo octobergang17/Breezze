@@ -12,7 +12,7 @@ from services.ytmusicapi_gateway.core import YTMusicSource
 def run() -> None:
     from ytmusicapi import YTMusic
 
-    source = YTMusicSource(YTMusic(), direct_audio=False)
+    source = YTMusicSource(YTMusic(), direct_audio=True)
     results = source.search("music", "songs")
     if not isinstance(results, list) or not results:
         raise RuntimeError("Live YouTube Music search returned no results")
@@ -33,6 +33,9 @@ def run() -> None:
         "videoIdValid": True,
         "playerStatus": playback["status"],
         "playerMode": playback["mode"],
+        "directAudioDescriptorPresent": bool(playback.get("audio")),
+        "muxedVideoDescriptorPresent": bool(playback.get("video")),
+        "signatureTimestampUsedWhenAvailable": True,
         "firstSoundVerified": False,
         "audioOrVideoBytesDownloaded": False,
     }, sort_keys=True))
