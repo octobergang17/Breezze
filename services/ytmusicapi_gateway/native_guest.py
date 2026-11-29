@@ -306,7 +306,21 @@ def parse_watch_queue(response: Any, video_id: str, *, limit: int = 25) -> dict[
         # A solitary item is only the current song, NOT a functioning
         # radio or Up Next queue. Let the existing public provider try.
         raise GuestDiscoveryUnavailable("Public watch queue is incomplete")
-    return {"tracks": tracks[:limit], "videoId": video_id}
+    linked = {}
+    for obj in _walk(response):
+        endpoint = obj.get("browseEndpoint")
+        if not isinstance(endpoint, dict):
+            continue
+        browse_id = endpoint.get("browseId")
+        page_type = _path(endpoint, "browseEndpointContextSupportedConfigs",
+                          "browseEndpointContextMusicConfig", "pageType")
+        if not isinstance(browse_id, str) or not BROWSE.fullmatch(browse_id):
+            continue
+        if page_type == "MUSIC_PAGE_TYPE_TRACK_LYRICS":
+            linked["lyrics"] = browse_id
+        elif page_type == "MUSIC_PAGE_TYPE_TRACK_RELATED":
+            linked["related"] = browse_id
+    return {"tracks": tracks[:limit], "videoId": video_id, **linked}
 
 
 def parse_explore(response: Any) -> dict[str, Any]:
@@ -604,7 +618,7 @@ class NativeGuestDiscovery:
         if not isinstance(params, str) or not re.fullmatch(r"[A-Za-z0-9_-]{6,300}", params):
             raise ValueError("Invalid public mood category params")
         return parse_mood_playlists(self._request("browse", {
-            "browseId": "FEmusic_moods_and_genres", "params": params,
+            "browseId": "FEmusic_moods_and_genres_category", "params": params,
         }))
 
     def get_home(self, limit: int = 5):
@@ -622,9 +636,22 @@ class NativeGuestDiscovery:
             raise ValueError("Invalid watch video ID")
         if type(limit) is not int or not 1 <= limit <= 100 or type(radio) is not bool:
             raise ValueError("Invalid watch queue options")
-        fields: dict[str, Any] = {"videoId": videoId}
+        fields: dict[str, Any] = {
+            "videoId": videoId,
+            "playlistId": "RDAMVM" + videoId,
+            "enablePersistentPlaylistPanel": True,
+            "isAudioOnly": True,
+            "tunerSettingValue": "AUTOMIX_SETTING_NORMAL",
+        }
         if radio:
-            fields["playlistId"] = "RDAMVM" + videoId
+            fields["params"] = "wAEB"
+        else:
+            fields["watchEndpointMusicSupportedConfigs"] = {
+                "watchEndpointMusicConfig": {
+                    "hasPersistentPlaylistPanel": True,
+                    "musicVideoType": "MUSIC_VIDEO_TYPE_ATV",
+                }
+            }
         return parse_watch_queue(self._request("next", fields), videoId, limit=limit)
 
 
