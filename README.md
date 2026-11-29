@@ -75,3 +75,16 @@ Native Android/iOS projects and signed desktop packages remain unfinished.
 The **73 original Breezze UI control SVGs** in `public/icons/` follow a rounded iPhone/Apple Music-inspired visual language, but do not copy Apple's symbol assets. They load through normal image elements in all targeted webviews, so they do not require Apple-specific UI libraries.
 
 See [brand provenance](docs/design/BRAND_ASSET_PROVENANCE.md), [icon system](docs/design/CROSS_PLATFORM_ICON_SYSTEM.md), and [platform acceptance matrix](docs/architecture/PLATFORM_MATRIX.md). Actual Android/iOS builds, Windows/macOS packaging and distribution-specific Linux codec/WebKitGTK support still require testing.
+
+## Current V8 experience foundation
+
+The code includes onboarding, guest/local profile switching, privacy settings,
+activity, real discovery/search, artist/album pages, playlist CRUD and montage
+covers, optional tiny custom image covers, native SVG UI controls and an
+embedded provider player. These features are **in development**. They do not
+constitute signed mobile binaries, real cross-platform playback tests or
+Supabase cloud accounts. Full details: [implementation and cloud roles](docs/architecture/V8_EXPERIENCE_IMPLEMENTATION.md).
+
+The current backend binds to loopback for development and must not be exposed
+on Railway/Cloudflare without HTTPS, authentication and rate limiting. No
+music/video storage or proxy is required.
