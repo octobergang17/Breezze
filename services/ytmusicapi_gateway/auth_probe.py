@@ -52,10 +52,36 @@ def safe_format_counts(response: Mapping[str, Any]) -> dict[str, int | bool]:
         if isinstance(f, Mapping) and str(f.get("mimeType", "")).startswith("video/")
         and isinstance(f.get("url"), str)
     )
+    all_formats = [f for f in (*adaptive, *progressive) if isinstance(f, Mapping)]
+    # Check only field PRESENCE. Never print cipher values, URLs, or tokens.
+    ciphered = sum(
+        1 for f in all_formats
+        if not isinstance(f.get("url"), str) and any(
+            isinstance(f.get(key), str) and bool(f.get(key))
+            for key in ("signatureCipher", "cipher")
+        )
+    )
+    missing = sum(
+        1 for f in all_formats
+        if not isinstance(f.get("url"), str) and not any(
+            isinstance(f.get(key), str) and bool(f.get(key))
+            for key in ("signatureCipher", "cipher")
+        )
+    )
+    audio_entries = sum(
+        1 for f in all_formats if str(f.get("mimeType", "")).startswith("audio/")
+    )
+    video_entries = sum(
+        1 for f in all_formats if str(f.get("mimeType", "")).startswith("video/")
+    )
     return {
         "streaming_data_present": present,
         "adaptive_format_entries": len(adaptive),
         "progressive_format_entries": len(progressive),
+        "audio_format_entries": audio_entries,
+        "video_format_entries": video_entries,
+        "ciphered_entries": ciphered,
+        "missing_url_and_cipher_entries": missing,
         "direct_audio": audio_count,
         "direct_video": video_count,
     }
@@ -107,6 +133,10 @@ def probe(video: str | None = None, *, query: str | None = None) -> int:
     print("Streaming data present:", "YES" if counts["streaming_data_present"] else "NO")
     print("Adaptive format entries:", counts["adaptive_format_entries"])
     print("Progressive format entries:", counts["progressive_format_entries"])
+    print("Audio format entries:", counts["audio_format_entries"])
+    print("Video format entries:", counts["video_format_entries"])
+    print("Signature-cipher format entries:", counts["ciphered_entries"])
+    print("Formats without URL or cipher:", counts["missing_url_and_cipher_entries"])
     print("Direct audio URL descriptors:", counts["direct_audio"])
     print("Direct video URL descriptors:", counts["direct_video"])
     print("No actual audio playback was verified by this metadata check.")
