@@ -101,7 +101,8 @@ def _parse_result(item: dict[str, Any]) -> dict[str, Any] | None:
     main = _path(columns, 0, "musicResponsiveListItemFlexColumnRenderer", "text", "runs")
     subtitle = _path(columns, 1, "musicResponsiveListItemFlexColumnRenderer", "text", "runs")
     main = main if isinstance(main, list) else _path(item, "title", "runs")
-    subtitle = subtitle if isinstance(subtitle, list) else _path(item, "subtitle", "runs")
+    subtitle = subtitle if isinstance(subtitle, list) else (_path(item, "subtitle", "runs") or
+                                                              _path(item, "longBylineText", "runs"))
     title = _text(main)
     if not title:
         return None
@@ -110,6 +111,11 @@ def _parse_result(item: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(nav, dict):
         nav = item.get("navigationEndpoint") or {}
     watch = _path(nav, "watchEndpoint") or _endpoint(item, "watchEndpoint")
+    if not isinstance(watch, dict) and isinstance(item.get("videoId"), str):
+        watch = {"videoId": item["videoId"]}
+    if not isinstance(watch, dict) and isinstance(item.get("playlistItemData"), dict):
+        watch = {"videoId": item["playlistItemData"].get("videoId")}
+
     browse = _path(nav, "browseEndpoint")
     if not isinstance(browse, dict):
         browse = _endpoint(item, "browseEndpoint")
@@ -165,7 +171,8 @@ def parse_search(response: Any, category: str | None = None) -> list[dict[str, A
     results, seen = [], set()
     for node in _walk(response):
         renderer = (node.get("musicResponsiveListItemRenderer")
-                    or node.get("musicTwoRowItemRenderer"))
+                    or node.get("musicTwoRowItemRenderer")
+                    or node.get("playlistPanelVideoRenderer"))
         if not isinstance(renderer, dict):
             continue
         parsed = _parse_result(renderer)
@@ -213,6 +220,92 @@ def _page_metadata(response: Any, generic: str) -> tuple[str, list[dict[str, str
     return generic, []
 
 
+def parse_home(response: Any, *, limit: int = 10) -> list[dict[str, Any]]:
+    """Keep provider shelf titles and real browse/watch IDs; never invent tracks."""
+    if not isinstance(response, dict) or isinstance(response.get("error"), dict):
+        raise GuestDiscoveryUnavailable("Public Home unavailable")
+    shelves: list[dict[str, Any]] = []
+    for node in _walk(response):
+        for key in ("musicCarouselShelfRenderer", "musicShelfRenderer"):
+            renderer = node.get(key)
+            if not isinstance(renderer, dict):
+                continue
+            contents = renderer.get("contents")
+            if not isinstance(contents, list):
+                continue
+            tracks = parse_search({"contents": contents})
+            if not tracks:
+                continue
+            title = (_text(_path(renderer, "header", "musicCarouselShelfBasicHeaderRenderer",
+                                 "title", "runs")) or _text(_path(renderer, "title", "runs")))
+            if not title:
+                continue
+            shelves.append({"title": title[:120], "contents": tracks})
+            if len(shelves) >= limit:
+                return shelves
+    if not shelves:
+        raise GuestDiscoveryUnavailable("Home renderer structure unavailable")
+    return shelves
+
+
+def parse_artist(response: Any, browse: str) -> dict[str, Any]:
+    """Minimum authenticated-free artist detail contract from public browse."""
+    if not isinstance(response, dict) or isinstance(response.get("error"), dict):
+        raise GuestDiscoveryUnavailable("Public artist unavailable")
+    title, artwork = _page_metadata(response, "")
+    if not title:
+        raise GuestDiscoveryUnavailable("Public artist header unavailable")
+    results: dict[str, list[dict[str, Any]]] = {
+        "songs": [], "videos": [], "albums": [], "singles": [], "related": [],
+    }
+    for node in _walk(response):
+        for kind in ("musicCarouselShelfRenderer", "musicShelfRenderer"):
+            shelf = node.get(kind)
+            if not isinstance(shelf, dict):
+                continue
+            heading = (_text(_path(shelf, "header",
+                                   "musicCarouselShelfBasicHeaderRenderer", "title", "runs"))
+                       or _text(_path(shelf, "title", "runs"))).casefold()
+            if not heading:
+                continue
+            entries = parse_search({"contents": shelf.get("contents", [])})
+            if not entries:
+                continue
+            if "singles" in heading:
+                key = "singles"
+            elif "albums" in heading or "releases" in heading:
+                key = "albums"
+            elif "video" in heading:
+                key = "videos"
+            elif "artists" in heading or "similar" in heading:
+                key = "related"
+            elif "song" in heading or "popular" in heading:
+                key = "songs"
+            else:
+                continue
+            results[key].extend(entries)
+    if not any(results.values()):
+        raise GuestDiscoveryUnavailable("Public artist sections unavailable")
+    return {
+        "name": title, "thumbnails": artwork, "browseId": browse,
+        "songs": {"results": results["songs"][:60]},
+        "videos": {"results": results["videos"][:60]},
+        "albums": {"results": results["albums"][:60]},
+        "singles": {"results": results["singles"][:60]},
+        "related": {"results": results["related"][:60]},
+    }
+
+
+def parse_watch_queue(response: Any, video_id: str, *, limit: int = 25) -> dict[str, Any]:
+    if not isinstance(response, dict) or isinstance(response.get("error"), dict):
+        raise GuestDiscoveryUnavailable("Public watch queue unavailable")
+    tracks = parse_search(response)
+    tracks = [track for track in tracks if isinstance(track.get("videoId"), str)]
+    if not tracks:
+        raise GuestDiscoveryUnavailable("Public watch queue structure unavailable")
+    return {"tracks": tracks[:limit], "videoId": video_id}
+
+
 class NativeGuestDiscovery:
     """Small independent InnerTube client with no per-user Google login.
 
@@ -246,7 +339,7 @@ class NativeGuestDiscovery:
     @staticmethod
     def _post_json(endpoint: str, payload: dict[str, Any], key: str, version: str) -> Any:
         # The URL is never influenced by a user query, token, or track metadata.
-        assert endpoint in ("search", "music/get_search_suggestions", "browse")
+        assert endpoint in ("search", "music/get_search_suggestions", "browse", "next")
         url = BASE_URL + "/youtubei/v1/" + endpoint + "?" + urlencode({
             "key": key, "prettyPrint": "false",
         })
@@ -334,6 +427,27 @@ class NativeGuestDiscovery:
         return {"title": title, "thumbnails": thumbnails, "tracks": tracks}
 
 
+    def get_home(self, limit: int = 5):
+        if type(limit) is not int or not 1 <= limit <= 10:
+            raise ValueError("Invalid Home limit")
+        return parse_home(self._request("browse", {"browseId": "FEmusic_home"}), limit=limit)
+
+    def get_artist(self, browseId: str):
+        if not isinstance(browseId, str) or not BROWSE.fullmatch(browseId):
+            raise ValueError("Invalid public artist ID")
+        return parse_artist(self._request("browse", {"browseId": browseId}), browseId)
+
+    def get_watch_playlist(self, videoId: str, limit: int = 25, radio: bool = False):
+        if not isinstance(videoId, str) or not VIDEO.fullmatch(videoId):
+            raise ValueError("Invalid watch video ID")
+        if type(limit) is not int or not 1 <= limit <= 100 or type(radio) is not bool:
+            raise ValueError("Invalid watch queue options")
+        fields: dict[str, Any] = {"videoId": videoId}
+        if radio:
+            fields["playlistId"] = "RDAMVM" + videoId
+        return parse_watch_queue(self._request("next", fields), videoId, limit=limit)
+
+
 class NativeFirstPublicClient:
     """Native anonymous search first; existing public client covers unported routes.
 
@@ -346,9 +460,14 @@ class NativeFirstPublicClient:
 
     def search(self, query: str, **options):
         try:
-            return self.native.search(query, filter=options.get("filter"))
+            results = self.native.search(query, filter=options.get("filter"))
+            if results:
+                return results
         except GuestDiscoveryUnavailable:
-            return self.legacy.search(query, **options)
+            pass
+        # A legitimate empty search must stay empty; public legacy can confirm
+        # it and supports filtered categories not present on the first page.
+        return self.legacy.search(query, **options)
 
     def get_search_suggestions(self, query: str):
         try:
@@ -367,6 +486,26 @@ class NativeFirstPublicClient:
             return self.native.get_album(browseId)
         except GuestDiscoveryUnavailable:
             return self.legacy.get_album(browseId)
+
+    def get_home(self, limit: int = 5):
+        try:
+            return self.native.get_home(limit=limit)
+        except GuestDiscoveryUnavailable:
+            return self.legacy.get_home(limit=limit)
+
+    def get_artist(self, browseId: str):
+        try:
+            return self.native.get_artist(browseId)
+        except GuestDiscoveryUnavailable:
+            return self.legacy.get_artist(browseId)
+
+    def get_watch_playlist(self, videoId: str, limit: int = 25, radio: bool = False):
+        try:
+            return self.native.get_watch_playlist(videoId, limit=limit, radio=radio)
+        except GuestDiscoveryUnavailable:
+            if radio:
+                return self.legacy.get_watch_playlist(videoId=videoId, limit=limit, radio=True)
+            return self.legacy.get_watch_playlist(videoId=videoId, limit=limit)
 
     def __getattr__(self, method: str) -> Any:
         return getattr(self.legacy, method)
