@@ -82,6 +82,9 @@ class BackendReadinessTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIn('"ready": true', body)
             self.assertIn('"providerVerified": false', body)
+            status, _, body = request(server.server_port, "/ready?debug=1")
+            self.assertEqual(status, 400)
+            self.assertIn("Invalid readiness request", body)
             self.assertEqual(source.calls, 0, "readiness must not hit upstream provider")
         finally:
             server.shutdown()
