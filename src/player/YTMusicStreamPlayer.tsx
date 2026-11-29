@@ -12,8 +12,11 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   kind: "audio" | "video";
   startSeconds?: number;
   volume?: number;
+  sourceName?: "YTMusic" | "Local offline";
   onSignal: (signal: YouTubePlayerSignal) => void;
-}>(function YTMusicStreamPlayer({ stream, kind, startSeconds = 0, volume = 100, onSignal }, ref) {
+}>(function YTMusicStreamPlayer({
+  stream, kind, startSeconds = 0, volume = 100, sourceName = "YTMusic", onSignal,
+}, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const notifyRef = useRef(onSignal);
   notifyRef.current = onSignal;
@@ -26,7 +29,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       ? "AUTOPLAY_BLOCKED" : "ERROR";
     return { type, message: type === "AUTOPLAY_BLOCKED"
       ? "Your browser blocked autoplay. Press Play to continue."
-      : "The selected ytmusicapi media stream could not start on this device." };
+      : "The selected media file could not start on this device." };
   }
   useImperativeHandle(ref, () => ({
     play: () => { void mediaRef.current?.play().catch(error =>
@@ -73,7 +76,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     const ended = () => signal({ type: "ENDED" });
     const error = () => signal({
       type: "ERROR",
-      message: "This ytmusicapi stream could not play on this device. Try the video player if available.",
+      message: "This media file could not play on this device. Check the format or try another file.",
     });
     const handlers: [string, EventListener][] = [
       ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["playing", playing],
@@ -93,7 +96,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   }, [stream.url, kind, startSeconds]);
 
   return <div className={"breezze-native-surface " + (kind === "audio" ? "audio-only" : "video-mode")}
-    aria-label={kind === "audio" ? "YouTube Music audio stream" : "YouTube Music video stream"}>
+    aria-label={sourceName+(kind === "audio" ? " audio playback" : " video playback")}>
     {kind === "video"
       ? <video key={stream.url} ref={el => { mediaRef.current = el; }}
           src={stream.url} controls playsInline preload="metadata"/>
@@ -101,7 +104,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
           src={stream.url} preload="metadata"/>}
     {kind === "audio" && <div className="audio-visualization" aria-hidden="true">
       <img src="/brand/breezze-symbol-white.svg" alt=""/>
-      <span>YTMusic Audio</span>
+      <span>{sourceName} Audio</span>
     </div>}
   </div>;
 });
