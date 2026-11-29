@@ -1286,7 +1286,7 @@ export function App() {
               {selectedProviderMood?selectedProviderMood.title:"Moods & genres"}
             </h2>
             <p>{selectedProviderMood
-              ?"Songs, playlists and releases from the selected real category"
+              ?"Real YouTube Music playlists — open one to browse and play its songs"
               :"Browse genuine music categories from ytmusicapi"}</p>
           </div></div>
           {selectedProviderMood&&<button type="button"
@@ -1315,7 +1315,7 @@ export function App() {
                 {!!shelf.tracks.length&&<Shelf title={shelf.title} tracks={shelf.tracks}
                   onPlay={play} activeId={active?.id}/>}
                 {!!shelf.cards?.length&&<section className="shelf">
-                  <h3>{shelf.title} — releases</h3>
+                  <h3>{shelf.title}</h3>
                   <div className="catalog-grid">{shelf.cards.map(card=>
                     <button type="button" key={card.id} className="catalog-card"
                       onClick={()=>onCatalogClick(card)}>
@@ -1326,7 +1326,7 @@ export function App() {
                 </section>}
               </div>)}
               {!providerMoodLoading&&!providerMoodError&&!providerMoodShelves.length&&
-                <p className="empty">No playable song listings in this category.</p>}
+                <p className="empty">No provider playlists are available in this category.</p>}
             </div>}
         </section>
         <div className="platform-explore-actions">
