@@ -10,6 +10,7 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
+from .auth import load_ytmusic_client
 
 
 def dispatch(source: YTMusicSource, target: str) -> tuple[int, object]:
@@ -92,8 +93,6 @@ def make_handler(source: YTMusicSource):
 
 
 def main():
-    from ytmusicapi import YTMusic
-
     port = int(os.getenv("BREEZZE_GATEWAY_PORT", "8765"))
     if not 1 <= port <= 65535:
         raise SystemExit("Invalid port")
@@ -103,7 +102,7 @@ def main():
     # Direct descriptors are available in loopback development; no media is relayed.
     # Disable with BREEZZE_EXPERIMENTAL_DIRECT_AUDIO=0 for pure iframe testing.
     direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "1") == "1"
-    source = YTMusicSource(YTMusic(), direct_audio=direct)
+    source = YTMusicSource(load_ytmusic_client(), direct_audio=direct)
     httpd = ThreadingHTTPServer((host, port), make_handler(source))
     print(f"Breezze ytmusicapi gateway listening at http://{host}:{port} (no media storage)")
     try:
