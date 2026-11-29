@@ -96,13 +96,17 @@ def dispatch(source: YTMusicSource, target: str, *,
             return 200, source.artist_releases(
                 uri.path[len("/v1/artist-releases/"):], one("kind")
             )
-        # This public-video option never accesses any private session.
-        if uri.path.startswith("/v1/playback/") and one("guest") == "1":
-            return 200, source.guest_playback(uri.path[len("/v1/playback/"):])
         if uri.path.startswith("/v1/playback/"):
-            # Never forward a session cookie or authenticated player's stream
-            # descriptor to arbitrary callers of this HTTP endpoint.
-            return 200, source.playback(uri.path[len("/v1/playback/"):])
+            video = uri.path[len("/v1/playback/"):]
+            # Public playback defaults to a credential-free official iframe.
+            # Calling unauthenticated get_song on every tap caused an
+            # avoidable LOGIN_REQUIRED result and delayed playback.
+            # Only a deliberately opted-in, local direct-media experiment
+            # may query get_song; never use a developer's personal session
+            # on these unauthenticated HTTP routes.
+            if one("guest") == "1" or not source.direct_audio:
+                return 200, source.guest_playback(video)
+            return 200, source.playback(video)
         for prefix, action in (
             ("/v1/artist/", source.artist),
             ("/v1/album/", source.album),
