@@ -237,6 +237,15 @@ export async function getQueue(id: string): Promise<Track[]> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
   return tracksFrom(await getJson("/v1/queue/" + id));
 }
+
+/** YouTube Music's REAL radio queue for this recording via get_watch_playlist
+ * (radio=True). These are metadata candidates, not stream/permission grants.
+ */
+export async function getSongRadio(id: string, signal?: AbortSignal): Promise<Track[]> {
+  if (!idPattern.test(id)) throw new Error("Invalid radio source");
+  const raw = object(await getJson("/v1/radio/" + id, signal));
+  return tracksFrom(raw?.tracks, 100);
+}
 function safeMediaDescriptor(value: unknown, kind: "audio" | "video"): MediaDescriptor | null {
   const item = object(value);
   if (!item || typeof item.url !== "string" || typeof item.mimeType !== "string" ||
@@ -482,10 +491,54 @@ export async function getCharts(country = "ZZ", signal?: AbortSignal): Promise<T
   }
   return [];
 }
+export interface MusicMoodCategory {
+  title: string;
+  params: string;
+  group: string;
+}
+const moodParamPattern = /^[A-Za-z0-9_-]{6,300}$/;
+/** Exact get_mood_categories() groups and their provider-generated params. */
+export function parseMoodCategories(value: unknown): MusicMoodCategory[] {
+  const groups = object(value);
+  if (!groups) return [];
+  const unique = new Set<string>();
+  const found: MusicMoodCategory[] = [];
+  for (const [group, raw] of Object.entries(groups).slice(0, 30)) {
+    if (!Array.isArray(raw) || group.length > 90) continue;
+    for (const category of raw.slice(0, 60)) {
+      const item = object(category);
+      const title = typeof item?.title === "string" ? item.title.trim() : "";
+      const params = typeof item?.params === "string" ? item.params : "";
+      if (!title || title.length > 100 || !moodParamPattern.test(params) ||
+          unique.has(params)) continue;
+      unique.add(params);
+      found.push({title, params, group});
+      if (found.length >= 90) return found;
+    }
+  }
+  return found;
+}
+export async function getMoodCategories(signal?: AbortSignal): Promise<MusicMoodCategory[]> {
+  return parseMoodCategories(await getJson("/v1/moods", signal));
+}
+/** Provider get_moods_genres returns Home-style shelves with real track IDs. */
+export async function getMoodShelves(params: string, signal?: AbortSignal): Promise<Shelf[]> {
+  if (!moodParamPattern.test(params)) throw new Error("Invalid mood category");
+  const data = await getJson("/v1/moods/" + encodeURIComponent(params), signal);
+  if (!Array.isArray(data)) return [];
+  return data.slice(0, 25).flatMap((value, index) => {
+    const item = object(value);
+    const title = typeof item?.title === "string" && item.title.trim()
+      ? item.title.trim().slice(0, 110) : "Discovery " + (index + 1);
+    const tracks = tracksFrom(item?.contents, 80);
+    const cards = extractHomeCatalogCards(item?.contents);
+    return tracks.length || cards.length ? [{title, tracks, cards}] : [];
+  });
+}
+/** Backwards-compatible titles used by older home sections. */
 export async function getMoods(signal?: AbortSignal): Promise<string[]> {
   const raw = object(await getJson("/v1/moods", signal));
-  if (!raw) return [];
-  return Object.keys(raw).filter(x => x && x.length < 100).slice(0, 30);
+  return raw ? Object.keys(raw).filter(x => x && x.length < 100).slice(0,30) : [];
 }
 export async function getRelated(browseId: string, signal?: AbortSignal): Promise<Shelf[]> {
   if (!/^[A-Za-z0-9_-]{4,160}$/.test(browseId)) throw new Error("Invalid related browse ID");
