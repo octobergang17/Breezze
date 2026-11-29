@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { getExplore, getHome, getPlayback, getQueue, searchSongs, type Shelf, type Track } from "./api/ytmusic";
 
 type Tab = "home" | "new" | "library" | "search";
-type LocalPreferences = { favorites: Track[]; history: Track[] };
 const FAVORITES_KEY = "breezze.v8.favorites";
 const HISTORY_KEY = "breezze.v8.history";
 const NAV: { id: Tab; name: string }[] = [
