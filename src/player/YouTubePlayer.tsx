@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { explainYoutubeEmbedError } from "../domain/youtubePlaybackAccess";
+import { clampPlayerVolume } from "../domain/playerVolume";
 
 /** This component uses the documented YouTube IFrame API.
  * No direct media fetching, proxy, download, crypto or media storage.
@@ -11,6 +12,7 @@ interface YouTubePlayerInstance {
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   getCurrentTime(): number;
   getDuration(): number;
+  setVolume(value: number): void;
 }
 interface YouTubePlayerEvent {
   target: YouTubePlayerInstance;
@@ -46,6 +48,7 @@ export interface YouTubePlayerHandle {
   play(): void;
   pause(): void;
   seek(seconds: number): void;
+  setVolume(volume: number): void;
 }
 let pendingAPI: Promise<YouTubeNamespace> | null = null;
 function obtainPlayerAPI(): Promise<YouTubeNamespace> {
@@ -94,18 +97,29 @@ function validId(value: string): boolean { return /^[A-Za-z0-9_-]{11}$/.test(val
 export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
   videoId: string;
   startSeconds?: number;
+  volume?: number;
   onSignal: (signal: YouTubePlayerSignal) => void;
-}>(function YouTubePlayer({ videoId, startSeconds = 0, onSignal }, ref) {
+}>(function YouTubePlayer({ videoId, startSeconds = 0, volume = 100, onSignal }, ref) {
   const container = useRef<HTMLDivElement>(null);
   const player = useRef<YouTubePlayerInstance | null>(null);
   const latestSignal = useRef(onSignal);
   latestSignal.current = onSignal;
+  const latestVolume = useRef(volume);
+  latestVolume.current = volume;
+  useEffect(() => {
+    try { player.current?.setVolume(clampPlayerVolume(volume)); }
+    catch { /* Provider may not support volume before it is ready. */ }
+  },[volume]);
 
   useImperativeHandle(ref, () => ({
     play: () => player.current?.playVideo(),
     pause: () => player.current?.pauseVideo(),
     seek: seconds => {
       if (Number.isFinite(seconds) && seconds >= 0) player.current?.seekTo(seconds, true);
+    },
+    setVolume: value => {
+      try { player.current?.setVolume(clampPlayerVolume(value)); }
+      catch { /* Provider not ready */ }
     },
   }), []);
 
@@ -128,8 +142,10 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
             ? { origin: window.location.origin } : {}),
         },
         events: {
-          onReady: () => {
+          onReady: event => {
             if (abandoned) return;
+            try { event.target.setVolume(clampPlayerVolume(latestVolume.current)); }
+            catch { /* SDK may not support it on this device. */ }
             latestSignal.current({ type: "READY" });
             timer = setInterval(() => {
               if (!player.current) return;
