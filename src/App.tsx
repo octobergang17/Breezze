@@ -242,6 +242,7 @@ export function App() {
   const [providerMoodLoading,setProviderMoodLoading] = useState(false);
   const [providerMoodError,setProviderMoodError] = useState<string|null>(null);
   const [providerMoodRevision,setProviderMoodRevision] = useState(0);
+  const radioQueueOverrideRef=useRef(false);
   const [radioLoading,setRadioLoading] = useState(false);
   const [radioError,setRadioError] = useState<string|null>(null);
   const [searchText, setSearchText] = useState("");
@@ -706,12 +707,13 @@ export function App() {
       // Replace only Up Next: keep real current playback, volume and seek.
       setQueue([active,...upcoming].slice(0,100));
       setQueueCursorId(currentId);
+      radioQueueOverrideRef.current=true;
       curatedQueueRef.current=null;
       setShowQueue(true);
     }catch(error){
       if(requestId===requestSeq.current)setRadioError(safeError(error));
     }finally{
-      if(requestId===requestSeq.current)setRadioLoading(false);
+      setRadioLoading(false);
     }
   }
   function playCollection(tracks: Track[]) {
@@ -733,7 +735,10 @@ export function App() {
     setWorking(true); setError(""); setFailedPlaybackVideoId(null);
     if (expandOnSelect) setExpandedPlayer(true);
     // Media-key and automatic next actions must not reopen fullscreen.
-    if (!preserveQueue) curatedQueueRef.current = curatedQueue ?? null;
+    if (!preserveQueue) {
+      curatedQueueRef.current = curatedQueue ?? null;
+      radioQueueOverrideRef.current=false;
+    }
     playRecordedRef.current = -1;
     setPlayerId(null);
     if(offlineBlobUrlRef.current){
@@ -807,7 +812,7 @@ export function App() {
       try {
         const context: QueueContext = await getQueueContext(track.id);
         if (requestId !== requestSeq.current) return;
-        if (!preserveQueue && !curatedQueue?.length) {
+        if (!preserveQueue && !curatedQueue?.length && !radioQueueOverrideRef.current) {
           setQueue(restoreQueue(track, context.tracks, allTracks));
         }
         setAlternate(context.counterpart);
