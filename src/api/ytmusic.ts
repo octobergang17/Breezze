@@ -373,9 +373,9 @@ function artistBrowseCards(value: unknown, category: "albums" | "artists"): Cata
 /** A single public artist browse response can power multiple actual detail
  * subsections; unsupported sections are omitted rather than fabricated.
  */
-export async function getArtistDetail(id: string): Promise<ArtistDetail> {
+export async function getArtistDetail(id: string, signal?: AbortSignal): Promise<ArtistDetail> {
   if (!/^[A-Za-z0-9_-]{4,160}$/.test(id)) throw new Error("Invalid artist");
-  const data = object(await getJson("/v1/artist/" + id));
+  const data = object(await getJson("/v1/artist/" + id, signal));
   const songs = object(data?.songs);
   const videos = object(data?.videos);
   return {
@@ -393,10 +393,10 @@ export interface ProviderPlaylistDetail {
   title:string; artwork:string|null; tracks:Track[]; creator:string;
 }
 /** Read public YouTube Music playlist tracks, never import private user data. */
-export async function getProviderPlaylistDetail(id:string):Promise<ProviderPlaylistDetail> {
+export async function getProviderPlaylistDetail(id:string, signal?: AbortSignal):Promise<ProviderPlaylistDetail> {
   if (!/^(?:VL)?(?:PL|OLAK5uy_|RD)[A-Za-z0-9_-]{8,180}$/.test(id))
     throw new Error("Invalid provider playlist");
-  const data = object(await getJson("/v1/playlist/"+encodeURIComponent(id)));
+  const data = object(await getJson("/v1/playlist/"+encodeURIComponent(id), signal));
   return {
     title:typeof data?.title==="string" ? data.title : "Playlist",
     artwork:data ? firstArtwork(data) : null,
@@ -406,9 +406,9 @@ export async function getProviderPlaylistDetail(id:string):Promise<ProviderPlayl
 }
 
 export interface AlbumDetail { title: string; artwork: string | null; tracks: Track[] }
-export async function getAlbumDetail(id: string): Promise<AlbumDetail> {
+export async function getAlbumDetail(id: string, signal?: AbortSignal): Promise<AlbumDetail> {
   if (!/^[A-Za-z0-9_-]{4,160}$/.test(id)) throw new Error("Invalid album");
-  const data = object(await getJson("/v1/album/" + id));
+  const data = object(await getJson("/v1/album/" + id, signal));
   return { title: typeof data?.title === "string" ? data.title : "Album",
     artwork: data ? firstArtwork(data) : null, tracks: tracksFrom(data?.tracks) };
 }
