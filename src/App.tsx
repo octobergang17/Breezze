@@ -9,9 +9,10 @@ import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail,
+import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail,
   searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
-  type QueueContext, type ArtistDetail, type AlbumDetail, type Playback, type LyricSheet } from "./api/ytmusic";
+  type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
+  type Playback, type LyricSheet } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
@@ -19,7 +20,7 @@ import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, complet
   toggleSpeedDialPin,
   toggleInterest, GENRES, MOODS, type LocalLibrary, type LibraryPlaylist, type Mood } from "./domain/localLibrary";
 
-type Page = "home" | "new" | "library" | "search" | "activity" | "profile" | "artist" | "album";
+type Page = "home" | "new" | "library" | "search" | "activity" | "profile" | "artist" | "album" | "providerPlaylist";
 type Navigation = { id: Page; label: string; icon: BreezzeIconName };
 const DESKTOP_NAV: Navigation[] = [
   { id: "home", label: "Home", icon: "home" },
@@ -171,6 +172,8 @@ export function App() {
   const [artistResults, setArtistResults] = useState<CatalogCard[]>([]);
   const [artistDetail, setArtistDetail] = useState<ArtistDetail | null>(null);
   const [albumDetail, setAlbumDetail] = useState<AlbumDetail | null>(null);
+  const [providerPlaylistDetail,setProviderPlaylistDetail] =
+    useState<ProviderPlaylistDetail | null>(null);
   const [selectedPlaylist, setSelectedPlaylist] = useState<string | null>(null);
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [newProfileName, setNewProfileName] = useState("");
@@ -577,9 +580,16 @@ export function App() {
     setError(""); setPage("album"); setAlbumDetail(null);
     void getAlbumDetail(card.id).then(setAlbumDetail).catch(e => setError(safeError(e)));
   }
+  function openProviderPlaylist(card: CatalogCard) {
+    if(card.category!=="playlists") return;
+    setError("");setPage("providerPlaylist");setProviderPlaylistDetail(null);
+    void getProviderPlaylistDetail(card.id).then(setProviderPlaylistDetail)
+      .catch(e=>setError(safeError(e)));
+  }
   function onCatalogClick(card: CatalogCard) {
     if (card.category === "artists") return openArtist(card);
     if (card.category === "albums") return openAlbum(card);
+    if (card.category === "playlists") return openProviderPlaylist(card);
     if (card.playable) void play({
       id: card.id, title:card.title,artist:card.subtitle,artwork:card.artwork,
     });
@@ -861,7 +871,7 @@ export function App() {
             {!searching&&!searchResults.length&&<p className="empty">No songs found for this search.</p>}
           </div>:<section className="shelf"><h2>{category[0].toUpperCase()+category.slice(1)}</h2>
             <div className="catalog-grid">{catalogResults.map(c=><button className="catalog-card" type="button"
-              key={c.id} onClick={()=>onCatalogClick(c)} disabled={!c.playable&&c.category==="playlists"}>
+              key={c.id} onClick={()=>onCatalogClick(c)}>
               <span className={"catalog-art"+(c.category==="artists"?" circular":"")}>
                 {c.artwork?<img src={c.artwork} alt=""/>:<Glyph name={c.category==="artists"?"artists":"albums"}/>}
               </span><strong>{c.title}</strong><small>{c.subtitle}</small></button>)}</div>
