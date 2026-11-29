@@ -27,8 +27,10 @@ unacceptable for a multiuser product.
 
 ## How personalization works for each profile
 
-1. New users begin with a fresh local profile and a first-run optional mood
-   selection. There is no inherited developer's music history.
+1. New users begin with a fresh local profile and a first-run optional
+   genre selection (up to four) plus mood. Genre names are search seeds,
+   **not hardcoded songs or playlists**. The genres can be edited later
+   from profile settings. There is no inherited developer's music history.
 2. Shared discovery candidates are fetched from public ytmusicapi
    Home/Explore/Charts and profile-specific searches of artists the user
    followed, liked or listened to.
@@ -48,7 +50,9 @@ unacceptable for a multiuser product.
 7. Profiles can be switched on the same device without cross-leaking local
    recommendation signals or ephemeral search/queue UI results.
 8. Public metadata can be re-fetched on demand using **Refresh music**, and
-   after the browser is focused again after 15 minutes.
+   after the browser is focused again after 15 minutes. With multiple interests,
+   the search seeds rotate on refresh to broaden candidates. Repeating a
+   provider result is possible and never misreported as new content.
 
 ## Limitations and production prerequisites
 
