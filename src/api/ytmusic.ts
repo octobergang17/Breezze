@@ -105,7 +105,8 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   }
 }
 export async function getHome(signal?: AbortSignal): Promise<Shelf[]> {
-  const data = await getJson("/v1/home?limit=6", signal);
+  // Retain all available upstream Home shelf types, up to gateway-supported 10.
+  const data = await getJson("/v1/home?limit=10", signal);
   if (!Array.isArray(data)) return [];
   return data.map((value, i) => {
     const row = object(value);
