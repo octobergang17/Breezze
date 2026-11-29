@@ -212,14 +212,19 @@ export function App() {
   const rankOptions = {
     history: historyForRanking, following: profile.following, maxPerArtist: 3,
   };
-  const tasteSeeds = [
+  const allTasteSeeds = [
     ...profile.following,
     ...profile.favorites.map(t => t.artist),
     ...historyForRanking.map(t => t.artist),
     ...profile.interests,
   ].map(x => x.trim()).filter(x => x && x.toLowerCase() !== "unknown artist")
-    .filter((x,i,a) => a.findIndex(y=>y.toLowerCase()===x.toLowerCase())===i)
-    .slice(0,2);
+    .filter((x,i,a) => a.findIndex(y=>y.toLowerCase()===x.toLowerCase())===i);
+  // Keep the strongest taste seed, rotate the other two on Refresh so the
+  // discovery candidate pool isn't frozen to the exact same artist searches.
+  const tasteSeeds = allTasteSeeds.length <= 3 ? allTasteSeeds :
+    [allTasteSeeds[0],
+     allTasteSeeds[1 + (feedRevision * 2) % (allTasteSeeds.length - 1)],
+     allTasteSeeds[1 + (feedRevision * 2 + 1) % (allTasteSeeds.length - 1)]];
   const tasteKey = tasteSeeds.join("|");
   const tasteTracks = tasteState.profileId === profile.id ? tasteState.tracks : [];
   const personalize = (tracks: readonly Track[], limit = 30): Track[] =>
