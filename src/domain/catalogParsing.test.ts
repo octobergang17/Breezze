@@ -108,3 +108,27 @@ test("guest video fallback uses same gateway and reports unverified status", asy
     assert.ok(paths[0].endsWith("?guest=1"));
   } finally {globalThis.fetch=previous;}
 });
+
+test("guest mode automatically activates when ytmusicapi playback returns LOGIN_REQUIRED upstream failure",async()=>{
+  const { getPlaybackOrGuest } = await import("../api/ytmusic.ts");
+  const previous=globalThis.fetch;
+  const calls:string[]=[];
+  globalThis.fetch=async input=>{
+    const url=String(input);
+    calls.push(url);
+    if(!url.endsWith("?guest=1"))
+      return new Response(JSON.stringify({error:"YouTube Music request failed"}),{
+        status:502,headers:{"content-type":"application/json"}});
+    return new Response(JSON.stringify({videoId:a,mode:"embedded_video_attempt",
+      status:"GUEST_PUBLIC_UNVERIFIED",
+      embedUrl:"https://www.youtube.com/embed/" + a + "?enablejsapi=1",
+      streamVerified:false}),{headers:{"content-type":"application/json"}});
+  };
+  try {
+    const result=await getPlaybackOrGuest(a);
+    assert.equal(result.status,"GUEST_PUBLIC_UNVERIFIED");
+    assert.equal(result.streamVerified,false);
+    assert.equal(calls.length,2,"must try native first and public guest second");
+    assert.ok(calls[1].endsWith("?guest=1"));
+  }finally{globalThis.fetch=previous;}
+});

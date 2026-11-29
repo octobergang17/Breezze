@@ -6,7 +6,7 @@ import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlayback, getGuestPlayback, getQueueContext, getArtistDetail, getAlbumDetail,
+import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail,
   searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type Playback, type LyricSheet } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
@@ -283,16 +283,9 @@ export function App() {
     setRelatedShelves([]);
     setSession(previous => advanceSession(previous, { type:"SELECT", videoId: track.id, requestId }));
     try {
-      // Prefer native ytmusicapi media if available. If its unauthenticated
-      // player call fails (often LOGIN_REQUIRED), try the public embedded
-      // video without asking this user for Google credentials.
-      let info: Playback;
-      try {
-        info = await getPlayback(track.id);
-      } catch {
-        if (requestId !== requestSeq.current) return;
-        info = await getGuestPlayback(track.id);
-      }
+      // No Google credentials needed: native media when supported, otherwise
+      // a public-video guest attempt if the unauthenticated player call fails.
+      const info = await getPlaybackOrGuest(track.id);
       if (requestId !== requestSeq.current) return;
       const options = transportCandidates(info, (kind, mime) =>
         document.createElement(kind).canPlayType(mime) !== "");
