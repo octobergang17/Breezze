@@ -5,7 +5,7 @@ import { SOURCES, SOURCE_LABELS } from "./domain/sourceCapabilities";
 import { makeHomeMixes, quickPickTracks, speedDialTracks } from "./domain/homeCuration";
 import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
-import { youtubeMusicWatchUrl } from "./domain/youtubePlaybackAccess";
+import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
@@ -198,6 +198,9 @@ export function App() {
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
   const [failedPlaybackVideoId, setFailedPlaybackVideoId] = useState<string | null>(null);
+  const [recoverySearch,setRecoverySearch] = useState<{
+    forId:string;loading:boolean;results:CatalogCard[];
+  }>({forId:"",loading:false,results:[]});
   const [active, setActive] = useState<Track | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
   const [alternate, setAlternate] = useState<Track | null>(null);
@@ -222,6 +225,14 @@ export function App() {
   const player = useRef<YouTubePlayerHandle | null>(null);
   const requestSeq = useRef(0);
   useEffect(() => {
+    if (!expandedPlayer) return;
+    const onEscape=(event:KeyboardEvent)=>{
+      if(event.key==="Escape") setExpandedPlayer(false);
+    };
+    window.addEventListener("keydown",onEscape);
+    return ()=>window.removeEventListener("keydown",onEscape);
+  },[expandedPlayer]);
+  useEffect(() => {
     if (!showQueue) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setShowQueue(false);
@@ -230,7 +241,32 @@ export function App() {
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [showQueue]);
 
-  const apply = useCallback((fn: (previous: LocalLibrary) => LocalLibrary) => setLibrary(fn), []);
+  // Browse alternate provider video versions only after a real playback
+  // failure. Search stays inside Breezze and never declares a result playable.
+  useEffect(()=>{
+    const failed=active&&["blocked","error"].includes(session.phase);
+    if(!failed || !active) {
+      setRecoverySearch({forId:"",loading:false,results:[]});
+      return;
+    }
+    const controller=new AbortController();
+    const id=active.id;
+    setRecoverySearch({forId:id,loading:true,results:[]});
+    void searchCatalog((active.title+" "+active.artist+" music video").slice(0,150),
+      "videos",controller.signal).then(cards=>{
+      if(controller.signal.aborted)return;
+      const seen=new Set<string>();
+      const results=cards.filter(c=>c.playable&&c.id!==id&&
+        /^[A-Za-z0-9_-]{11}$/.test(c.id)&&!seen.has(c.id)&&!!seen.add(c.id)).slice(0,8);
+      setRecoverySearch({forId:id,loading:false,results});
+    }).catch(()=>{
+      if(!controller.signal.aborted)
+        setRecoverySearch({forId:id,loading:false,results:[]});
+    });
+    return ()=>controller.abort();
+  },[active?.id,session.phase]);
+
+  const apply = useCallback((fn: (previous: LocalLibrary) => LocalLibrary) => setLibrary(fn);
   useEffect(() => { setStorageWarning(!saveLibrary(library)); }, [library]);
   const likedIds = useMemo(() => new Set(profile.favorites.map(t => t.id)), [profile.favorites]);
   const pinnedIds = useMemo(() => new Set(profile.pinnedTrackIds),
@@ -437,6 +473,7 @@ export function App() {
       apply(l => recordListeningSignal(l, active.id, "skip"));
     }
     setWorking(true); setError(""); setFailedPlaybackVideoId(null);
+    setExpandedPlayer(true); // Keep the actual media surface visible inside Breezze.
     if (!preserveQueue) curatedQueueRef.current = curatedQueue ?? null;
     playRecordedRef.current = -1;
     setPlayerId(null);
@@ -676,19 +713,10 @@ export function App() {
       </header>
       {storageWarning && <div className="error" role="alert">Local storage is full or unavailable. Your latest changes may not be saved.</div>}
       {error && <div className="error" role="alert">{error}
-        {youtubeMusicWatchUrl(failedPlaybackVideoId) && <a
-          href={youtubeMusicWatchUrl(failedPlaybackVideoId) ?? undefined}
-          target="_blank" rel="noopener noreferrer"
-          aria-label="Open this track on YouTube Music in a new tab">
-          Open on YouTube Music
-        </a>}
         {failedPlaybackVideoId && active?.id===failedPlaybackVideoId && <button
-          type="button" onClick={() => {
-            setCategory("videos");
-            setSearchText((active.title + " " + active.artist).trim());
-            setPage("search");
-            setError(""); setFailedPlaybackVideoId(null);
-          }}>Find another video version</button>}
+          type="button" onClick={() => setExpandedPlayer(true)}>
+          Find another version inside Breezze
+        </button>}
         <button type="button" onClick={() => {
           setError(""); setFailedPlaybackVideoId(null);
           if(page==="search") setSearchText(s=>s+" ");
@@ -1123,7 +1151,7 @@ export function App() {
       </>:<p className="right-pane-empty">Play any track to see verified source details, artwork and the live queue.</p>}
     </aside>
 
-    {active&&playerId&&streamInfo&&<section className={"player"+(expandedPlayer?" expanded":"")} aria-label="Now Playing">
+    {active&&<section className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
       <div className="player-details">
         <div className="small-art"><Cover track={active}/></div>
         <div className="player-title"><strong>{active.title}</strong><span>{active.artist}</span></div>
@@ -1138,9 +1166,14 @@ export function App() {
             onClick={()=>{if(previous)void play(previous,0,false,curatedQueueRef.current??undefined);}}><img className="transport-glyph previous-glyph"
               src="/icons/skip-previous.svg" alt=""/></button>
           <button type="button" className="play-toggle"
-            aria-label={session.phase==="playing"?"Pause":"Play"}
-            disabled={working||session.phase==="error"}
-            onClick={()=>session.phase==="playing"?player.current?.pause():player.current?.play()}>
+            aria-label={["error","blocked"].includes(session.phase)?"Retry playback":
+              session.phase==="playing"?"Pause":"Play"}
+            disabled={working}
+            onClick={()=>{
+              if(["error","blocked"].includes(session.phase)) void play(active,0,true);
+              else if(session.phase==="playing") player.current?.pause();
+              else player.current?.play();
+            }}>
             <img className="transport-glyph"
               src={iconUrl(session.phase==="playing"?"pause":"play")} alt=""/></button>
           <button type="button" aria-label="Next track" disabled={!next||working}
@@ -1190,22 +1223,33 @@ export function App() {
                 alternateType?.toLowerCase().includes("song")?"song":"song/video"}</button>}
           </div>
         </div>
-        {activeCandidate?.mode === "embed"
+        {["blocked","error"].includes(session.phase) ?
+          <InAppPlaybackRecovery track={active}
+            loading={recoverySearch.forId===active.id&&recoverySearch.loading}
+            alternatives={recoverySearch.forId===active.id?recoverySearch.results:[]}
+            onRetry={()=>void play(active,0,true)}
+            onChoose={card=>void play({
+              id:card.id,title:card.title,artist:card.subtitle,artwork:card.artwork,
+            },0,false)}/> :
+          playerId && activeCandidate?.mode === "embed"
           ? <YouTubePlayer ref={player} key={playerId+"-"+session.requestId+"-embed"}
               videoId={playerId} startSeconds={resumeAt} onSignal={signal=>{
                 handleMediaSignal(signal,candidateIndex);
               }}/>
-          : activeCandidate?.stream
+          : playerId && activeCandidate?.stream
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
                 stream={activeCandidate.stream}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex);
                 }}/>
-            : <p role="status">No supported media format is available.</p>}
+            : <div className="in-app-player-loading" role="status">
+              <img src="/brand/breezze-symbol-white.svg" alt=""/>
+              <p>Preparing playback inside Breezze…</p>
+            </div>}
         {/* Actual playback status is derived from HTMLMediaElement/iframe events only. */}
         <div className="player-status" role="status">Playback: {session.phase}
           {sourceType&&<span> · {sourceType.replace(/_/g," ")}</span>}
-          {streamInfo.mode==="embedded_video_attempt"&&<span> · Public video attempt; playback unverified</span>}
+          {streamInfo?.mode==="embedded_video_attempt"&&<span> · Public video attempt; playback unverified</span>}
           {candidates.length>1&&<span> · Source {candidateIndex+1}/{candidates.length}</span>}
           {(session.phase==="error"||session.phase==="blocked")&&active&&
             <button type="button" className="retry-playback" onClick={()=>void play(active,session.positionSeconds,true)}>
