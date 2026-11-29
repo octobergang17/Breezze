@@ -1,21 +1,25 @@
-# Security Policy
+# Breezze security and vulnerability disclosure
 
-## Supported Versions
+**Status:** Pre-release V8 foundation. No publicly supported stable versions
+or production service are advertised. The app remains under a release freeze.
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+## Report a security issue
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+Use the repository's **Security → Report a vulnerability** option, if enabled,
+to submit a private GitHub security advisory. Avoid posting credentials,
+authentication tokens, signed streaming URLs or exploitable details publicly.
 
-## Reporting a Vulnerability
+## Trust boundaries
 
-Use this section to tell people how to report a vulnerability.
-
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+- The Python music gateway is **loopback-only in development** and does not
+  authenticate clients. Never bind it to a public interface without HTTPS,
+  authentication, rate limits and a separate provider-policy review.
+- The gateway handles metadata and permitted playback descriptors only.
+  Do not deploy it as an open proxy, downloader, media cache or DRM service.
+- Signed media URLs and authentication material must not enter logging,
+  analytics, browser/local/cloud history storage or GitHub commits.
+- Optional user metadata synchronization must use per-user authorization and
+  row-level security; SQL scripts are code proposals, **not applied schemas**.
+- No ad/subscription billing integration is planned.
+- Keep `.env`, certificates, private keys and signing identities out of source.
+- Security and native OS-media reviews are mandatory before releasing.

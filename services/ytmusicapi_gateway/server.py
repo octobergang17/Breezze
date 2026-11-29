@@ -1,0 +1,102 @@
+"""Loopback-only JSON API for Flutter and tests; NOT a media relay.
+
+Start: python -m services.ytmusicapi_gateway.server
+Only allow an authenticated production gateway in front of this in deployment.
+"""
+from __future__ import annotations
+import dataclasses
+import json
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+from .core import ProviderInputError, YTMusicSource
+
+
+def dispatch(source: YTMusicSource, target: str) -> tuple[int, object]:
+    uri = urlsplit(target)
+    q = parse_qs(uri.query, keep_blank_values=True)
+    one = lambda key, default="": q.get(key, [default])[0]
+    try:
+        if uri.path == "/health":
+            return 200, {"ok": True, "source": "ytmusicapi", "mediaStored": False}
+        if uri.path == "/v1/search":
+            return 200, source.search(one("q"), one("filter", None))
+        if uri.path == "/v1/suggestions":
+            return 200, source.suggestions(one("q"))
+        if uri.path == "/v1/home":
+            return 200, source.home(int(one("limit", "5")))
+        if uri.path == "/v1/explore":
+            return 200, source.explore()
+        for prefix, action in (
+            ("/v1/artist/", source.artist),
+            ("/v1/album/", source.album),
+            ("/v1/lyrics/", source.lyrics),
+            ("/v1/queue/", source.queue),
+            ("/v1/playback/", source.playback),
+        ):
+            if uri.path.startswith(prefix):
+                return 200, action(uri.path[len(prefix):])
+        return 404, {"error": "Not found"}
+    except (ProviderInputError, ValueError, TypeError):
+        return 400, {"error": "Invalid or unsupported request"}
+    except Exception:
+        # Upstream exceptions can contain sensitive URLs/tokens: never expose them.
+        return 502, {"error": "YouTube Music request failed"}
+
+
+def _json_default(item):
+    if dataclasses.is_dataclass(item):
+        return dataclasses.asdict(item)
+    if hasattr(item, "model_dump"):
+        return item.model_dump()
+    raise TypeError("Not JSON serializable")
+
+
+def make_handler(source: YTMusicSource):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            if len(self.path) > 1200:
+                status, result = 414, {"error": "Request URL too long"}
+            else:
+                status, result = dispatch(source, self.path)
+            try:
+                raw = json.dumps(result, default=_json_default, ensure_ascii=False).encode()
+            except (ValueError, TypeError):
+                status, raw = 502, b'{"error":"Invalid provider response"}'
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            # Explicitly omit wildcard CORS and never expose the loopback
+            # unauthenticated API to other web origins.
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, fmt, *args):
+            # Avoid leaking search queries or signed streaming URLs.
+            pass
+    return Handler
+
+
+def main():
+    from ytmusicapi import YTMusic
+
+    port = int(os.getenv("BREEZZE_GATEWAY_PORT", "8765"))
+    if not 1 <= port <= 65535:
+        raise SystemExit("Invalid port")
+    host = "127.0.0.1"
+    if os.getenv("BREEZZE_GATEWAY_HOST", host) not in (host, "localhost"):
+        raise SystemExit("Public binding is disabled for the unauthenticated gateway")
+    direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "0") == "1"
+    source = YTMusicSource(YTMusic(), direct_audio=direct)
+    httpd = ThreadingHTTPServer((host, port), make_handler(source))
+    print(f"Breezze metadata gateway listening at http://{host}:{port} (no media storage)")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    main()

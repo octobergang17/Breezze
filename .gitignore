@@ -1,4 +1,4 @@
-# Secrets and local environment files
+# Secrets – always excluded
 .env
 .env.*
 !.env.example
@@ -9,74 +9,45 @@
 *.key
 *.p12
 *.pfx
-*.mobileprovision
 *.keystore
+*.jks
+*service-account*.json
+*service_account*.json
+*.credentials.json
 
-# Node / NestJS
+# Web/TypeScript
 node_modules/
-**/node_modules/
-backend/api/dist/
-backend/api/coverage/
+dist/
+coverage/
+.vite/
+*.tsbuildinfo
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
-# Flutter / Dart
-.dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
-.packages
-.pub-cache/
-.pub/
-build/
-**/build/
-coverage/
-.flutter/
-.metadata
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
 
-# Local databases, media, caches and generated runtime data
-*.sqlite
-*.sqlite3
-*.db
-*.log
+# Rust/Tauri and native build output
+target/
+src-tauri/target/
+src-tauri/gen/
+android/.gradle/
+android/build/
+ios/Pods/
+**/DerivedData/
+
+# Never commit media/caches or private user data
 media/
 downloads/
 tmp/
 .temp/
+*.sqlite
+*.sqlite3
+*.db
+*.log
 .DS_Store
-
-# Downloaded/locally generated AI model binaries (licensed, checksummed at fetch)
-*.onnx
-*.ort
-*.safetensors
-*.gguf
-
-# V8: additional platform/cloud credential formats (never commit originals)
-*.jks
-*.asc
-*.gpg
-*.kdbx
-*.credentials.json
-*service-account*.json
-*service_account*.json
-*firebase-adminsdk*.json
-**/google-services.json
-**/GoogleService-Info.plist
-**/android/key.properties
-**/ios/Flutter/Secrets.xcconfig
-**/macos/Flutter/Secrets.xcconfig
-**/fastlane/report.xml
-**/.secrets/**
-**/secrets/**
-credentials/
-secrets/
-*.provisionprofile
-*.cer
-*.p8
-*.p12
-*.pfx
-*.mobileprovision
-
-# Keep example templates committed; only sanitized placeholder values.
-!**/.env.example
-!**/.env.production.example

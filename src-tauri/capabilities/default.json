@@ -1,0 +1,10 @@
+{
+  "identifier": "default",
+  "description": "Minimum shell privileges",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

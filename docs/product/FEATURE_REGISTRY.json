@@ -1,0 +1,687 @@
+{
+  "schemaVersion": "1.0.0",
+  "lastUpdated": "2026-11-29",
+  "project": "Breezze",
+  "sourcePolicy": "sigma67/ytmusicapi only; no paid Breezze subscription; no media storage",
+  "trackingPolicy": "planned is not implemented; gates require automated and real-device evidence",
+  "states": [
+    "planned",
+    "in_progress",
+    "verified",
+    "blocked"
+  ],
+  "feasibilityTypes": [
+    "feasible",
+    "conditional",
+    "blocked",
+    "out-of-scope"
+  ],
+  "features": [
+    {
+      "id": "aud-01",
+      "title": "Audio/video playback and seamless song-video toggle",
+      "domain": "playback",
+      "phase": "P1",
+      "feasibility": "conditional",
+      "implementation_status": "in_progress",
+      "notes": "Requires matched counterparts and position-aware switching; each source must support permitted playback."
+    },
+    {
+      "id": "aud-02",
+      "title": "Automatic stream quality negotiation (AAC/Opus)",
+      "domain": "playback",
+      "phase": "P2",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Report actual mimeType, bitrate and device compatibility; never upsample or mislabel."
+    },
+    {
+      "id": "aud-03",
+      "title": "Lossless and Hi-Res ALAC up to 24-bit/192 kHz",
+      "domain": "playback",
+      "phase": "P4",
+      "feasibility": "blocked",
+      "implementation_status": "planned",
+      "notes": "Not supplied by the selected YouTube Music source; no false ALAC badge."
+    },
+    {
+      "id": "aud-04",
+      "title": "Dolby Atmos, spatial audio, dynamic head tracking",
+      "domain": "playback",
+      "phase": "P4",
+      "feasibility": "blocked",
+      "implementation_status": "planned",
+      "notes": "Requires supported master content, OS pipeline and device licensing; not available from ytmusicapi."
+    },
+    {
+      "id": "aud-05",
+      "title": "AutoMix with beat matching and time stretching",
+      "domain": "playback",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Requires permitted PCM decoding of adjacent tracks, rights and DSP tests; no promise for embedded playback."
+    },
+    {
+      "id": "aud-06",
+      "title": "Crossfade, gapless transitions and Sound Check normalization",
+      "domain": "playback",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Available only for controllable, gapless/native sources; cannot process protected embeds."
+    },
+    {
+      "id": "aud-07",
+      "title": "Rhythm-synchronized music haptics",
+      "domain": "playback",
+      "phase": "P4",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Opt-in accessibility feature using permitted analysis and OS haptics."
+    },
+    {
+      "id": "aud-08",
+      "title": "Play/pause, previous/next, seek, shuffle and repeat",
+      "domain": "playback",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "in_progress",
+      "notes": "Full transport controls with keyboard, accessibility and queue state; seek permission depends on player."
+    },
+    {
+      "id": "aud-09",
+      "title": "Background and screen-off playback",
+      "domain": "playback",
+      "phase": "P2",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Mobile media session and platform/provider restrictions may prevent it."
+    },
+    {
+      "id": "aud-10",
+      "title": "Smart downloads and up to 100,000 offline audio/video items",
+      "domain": "playback",
+      "phase": "P4",
+      "feasibility": "out-of-scope",
+      "implementation_status": "planned",
+      "notes": "Conflicts with storage-less project and provider restrictions. No unauthorized downloads."
+    },
+    {
+      "id": "aud-11",
+      "title": "Offline lyrics for user-managed permitted content",
+      "domain": "lyrics",
+      "phase": "P4",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Store only text when rights/terms allow; no commercial audio caching."
+    },
+    {
+      "id": "aud-12",
+      "title": "Stable volume, loudness normalization and sleep timer",
+      "domain": "playback",
+      "phase": "P2",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Sleep timer feasible; volume control and normalization depend on media route."
+    },
+    {
+      "id": "aud-13",
+      "title": "Casting, external output and cross-device queue continuation",
+      "domain": "playback",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Provider/OS transport and opt-in metadata syncing; do not bypass casting restrictions."
+    },
+    {
+      "id": "aud-14",
+      "title": "PiP, fullscreen video, animated album art",
+      "domain": "playback",
+      "phase": "P2",
+      "feasibility": "conditional",
+      "implementation_status": "in_progress",
+      "notes": "Full-screen/PiP require provider and platform support."
+    },
+    {
+      "id": "aud-15",
+      "title": "Media keys, headset/Bluetooth, lock screen and interruptions",
+      "domain": "playback",
+      "phase": "P2",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Verified native adapters on Capacitor and Tauri across each OS."
+    },
+    {
+      "id": "lyr-01",
+      "title": "Plain, timed, line-synced and word-highlighted lyrics",
+      "domain": "lyrics",
+      "phase": "P2",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "ytmusicapi lyrics may provide plain/timed lines; word timings require verified source."
+    },
+    {
+      "id": "lyr-02",
+      "title": "Lyrics translation and phonetic pronunciation guides",
+      "domain": "lyrics",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Only where lyrics and translation rights permit; proper attribution."
+    },
+    {
+      "id": "lyr-03",
+      "title": "Karaoke/vocal attenuation and vocal stem isolation",
+      "domain": "lyrics",
+      "phase": "P4",
+      "feasibility": "blocked",
+      "implementation_status": "planned",
+      "notes": "Not provided by ytmusicapi or embedded YouTube player; requires authorized stems/processing."
+    },
+    {
+      "id": "lyr-04",
+      "title": "Duet view, background vocal separation",
+      "domain": "lyrics",
+      "phase": "P4",
+      "feasibility": "blocked",
+      "implementation_status": "planned",
+      "notes": "Requires multi-vocal data not present in provider metadata."
+    },
+    {
+      "id": "lyr-05",
+      "title": "iPhone as microphone for TV sing-along",
+      "domain": "lyrics",
+      "phase": "P4",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Optional native companion feature, not Apple's proprietary Continuity microphone."
+    },
+    {
+      "id": "lyr-06",
+      "title": "Live lyrics navigation, scrolling and credits",
+      "domain": "lyrics",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Handle missing lyrics without fabricated timing."
+    },
+    {
+      "id": "disc-01",
+      "title": "Text-prompt playlist playground and AI radio mixer",
+      "domain": "discovery",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Generate valid video IDs from ytmusicapi metadata with explainable non-fake suggestions."
+    },
+    {
+      "id": "disc-02",
+      "title": "Personalized daily/weekly mixes, discovery and new-release stations",
+      "domain": "discovery",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "in_progress",
+      "notes": "Metadata + opted-in listening signals; not platform private recommendation algorithms."
+    },
+    {
+      "id": "disc-03",
+      "title": "Artist radio, track radio, custom 30-artist station builder",
+      "domain": "discovery",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Use YouTube Music watch playlists and preferences as seeds."
+    },
+    {
+      "id": "disc-04",
+      "title": "Supermix, Replay, Archive Mix and seven My Mix variants",
+      "domain": "discovery",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Breezze-generated analogs, not access to another service's private personalized mixes."
+    },
+    {
+      "id": "disc-05",
+      "title": "Activity and mood shelves with contextual themes",
+      "domain": "discovery",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Energize, Workout, Relax, Focus, Commute, Feel Good, Sad, Romance, Sleep, Party."
+    },
+    {
+      "id": "disc-06",
+      "title": "Samples-style vertical short-video music discovery",
+      "domain": "discovery",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Navigation placement follows current platform patterns; only permitted previews."
+    },
+    {
+      "id": "disc-07",
+      "title": "Dynamic Up Next queue tuner and discovery chips",
+      "domain": "discovery",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Familiar, Discover, Deep Cuts, Workout, Chill, Party."
+    },
+    {
+      "id": "disc-08",
+      "title": "Search suggestions, instant search and advanced filter groups",
+      "domain": "discovery",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Songs, videos, artists, albums, playlists, queries with debouncing."
+    },
+    {
+      "id": "disc-09",
+      "title": "Hum-to-search, whistling and singing recognition",
+      "domain": "discovery",
+      "phase": "P4",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Requires consented microphone permission and separate song-matching engine."
+    },
+    {
+      "id": "disc-10",
+      "title": "Music recognition/Shazam-like matching and offline identification queue",
+      "domain": "discovery",
+      "phase": "P4",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Requires authorized fingerprint index/service; offline matching queued locally only with consent."
+    },
+    {
+      "id": "disc-11",
+      "title": "Global live radio and on-demand shows",
+      "domain": "discovery",
+      "phase": "P4",
+      "feasibility": "blocked",
+      "implementation_status": "planned",
+      "notes": "Apple Music 1 and other exclusive streams cannot be claimed from ytmusicapi."
+    },
+    {
+      "id": "disc-12",
+      "title": "Concert alerts, tour dates and official set lists",
+      "domain": "discovery",
+      "phase": "P4",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Needs separately authorized concert data; unavailable from single-source constraint."
+    },
+    {
+      "id": "disc-13",
+      "title": "Ambient music widgets and mood soundscapes",
+      "domain": "discovery",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Native Home Screen/Control Center widgets as supported; use provider-available tracks."
+    },
+    {
+      "id": "disc-14",
+      "title": "Recommendations from history, likes, skips and replays",
+      "domain": "discovery",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "in_progress",
+      "notes": "On-device first, privacy controls, measurable quality, opt-in where appropriate."
+    },
+    {
+      "id": "disc-15",
+      "title": "Speed Dial 3×3 pinned artist/playlist/album grid",
+      "domain": "discovery",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "User-chosen pinned content and real covers."
+    },
+    {
+      "id": "disc-16",
+      "title": "Podcasts, video episodes and personalized briefing lineup",
+      "domain": "discovery",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Available through ytmusicapi podcasts; AI narration requires a separate opt-in model."
+    },
+    {
+      "id": "disc-17",
+      "title": "YouTube catalog: official songs, live sets, remixes, covers and uploads",
+      "domain": "discovery",
+      "phase": "P1",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Show only available, playable, provider-permitted results with correct provenance."
+    },
+    {
+      "id": "lib-01",
+      "title": "Liked tracks auto playlist, history, favorites and pins",
+      "domain": "library",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Persist song IDs and user metadata, not media."
+    },
+    {
+      "id": "lib-02",
+      "title": "Playlist create/edit/delete, folders, sorting and smart rules",
+      "domain": "library",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Store references, ordering and filters only."
+    },
+    {
+      "id": "lib-03",
+      "title": "Four-cover playlist mosaic with custom uploaded image override",
+      "domain": "library",
+      "phase": "P2",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "4 song artworks generated client-side; custom cover requires user-controlled image storage and consent."
+    },
+    {
+      "id": "lib-04",
+      "title": "Playlist collaboration, contributions and track emoji reactions",
+      "domain": "library",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Requires user accounts and secure realtime metadata sync."
+    },
+    {
+      "id": "lib-05",
+      "title": "Cross-device metadata library sync and account switching",
+      "domain": "library",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Opt-in secure metadata sync; no third-party catalog backup."
+    },
+    {
+      "id": "lib-06",
+      "title": "Cloud music locker and upload matching for 100,000 songs",
+      "domain": "library",
+      "phase": "P4",
+      "feasibility": "out-of-scope",
+      "implementation_status": "planned",
+      "notes": "Conflicts with explicit no audio/video file storage or upload policy."
+    },
+    {
+      "id": "lib-07",
+      "title": "Local imported MP3/ALAC/WAV audio and desktop ID3 editing",
+      "domain": "library",
+      "phase": "P4",
+      "feasibility": "out-of-scope",
+      "implementation_status": "planned",
+      "notes": "User excluded local music sources; reconsider only via explicit product decision."
+    },
+    {
+      "id": "lib-08",
+      "title": "Classical metadata search by composer/work/conductor",
+      "domain": "library",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Only if source fields sufficiently rich; cannot claim Apple Music Classical catalog."
+    },
+    {
+      "id": "lib-09",
+      "title": "User ownership, private RLS, history and data deletion",
+      "domain": "library",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Private user metadata tables only; no streaming URLs stored."
+    },
+    {
+      "id": "soc-01",
+      "title": "Listening parties, shared queue and QR invites",
+      "domain": "social",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Build own sync, invite, permissions and latency control; no Apple SharePlay claim."
+    },
+    {
+      "id": "soc-02",
+      "title": "Friend profiles, privacy modes, Friends Mix and activity",
+      "domain": "social",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Explicit social opt-in and moderation controls."
+    },
+    {
+      "id": "soc-03",
+      "title": "Monthly, seasonal and year-end Breezze Recap",
+      "domain": "social",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Based on local/opted-in history, never Google or Apple private data."
+    },
+    {
+      "id": "soc-04",
+      "title": "Track/video comments and community moderation",
+      "domain": "social",
+      "phase": "P4",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Provider comments integration limited by available APIs; Breezze-hosted comments need moderation."
+    },
+    {
+      "id": "soc-05",
+      "title": "Apple Music exclusives: Live concert films and Sessions",
+      "domain": "social",
+      "phase": "P4",
+      "feasibility": "blocked",
+      "implementation_status": "planned",
+      "notes": "Exclusive Apple catalog cannot be unlocked with ytmusicapi."
+    },
+    {
+      "id": "soc-06",
+      "title": "Public playlist sharing and cover artwork",
+      "domain": "social",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Store references and user-made artwork with appropriate privacy and moderation."
+    },
+    {
+      "id": "ui-01",
+      "title": "Current YouTube Music–inspired mobile navigation and flows",
+      "domain": "mobile-design",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "2026 Home/Search/Library bottom navigation; discovery within Search, Samples contextually."
+    },
+    {
+      "id": "ui-02",
+      "title": "Complete mobile Home shelves, mini-player, fullscreen player and queue",
+      "domain": "mobile-design",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Adaptive artwork, lyrics, media modes, swipe and accessible controls."
+    },
+    {
+      "id": "ui-03",
+      "title": "Spotify-inspired web/desktop three-column shell",
+      "domain": "desktop-design",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Left library, center content, right Now Playing, docked bottom player."
+    },
+    {
+      "id": "ui-04",
+      "title": "Desktop library tree, filters, sorting, drag-drop and multi-select",
+      "domain": "desktop-design",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Keyboard and pointer support, precise screen-reader semantics."
+    },
+    {
+      "id": "ui-05",
+      "title": "All artist, album, playlist, video, podcast, queue, history and profile views",
+      "domain": "ui-common",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "No dead-end controls or blank placeholders."
+    },
+    {
+      "id": "ui-06",
+      "title": "Official transparent Breezze mark, wordmark and icon family",
+      "domain": "ui-common",
+      "phase": "P1",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Recover official assets from historical ZIP; do not redraw without verification."
+    },
+    {
+      "id": "ui-07",
+      "title": "True OLED black and silent-white interactive states",
+      "domain": "ui-common",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "#000 base; maintain WCAG contrast, artwork overlays optional."
+    },
+    {
+      "id": "ui-08",
+      "title": "Ambient blurred artwork, mesh tint, shimmer, adaptive motion",
+      "domain": "ui-common",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Use cached metadata artwork only; reduced-motion and battery-aware fallback."
+    },
+    {
+      "id": "ui-09",
+      "title": "Animated covers, full-bleed video, immersive Now Playing",
+      "domain": "ui-common",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Only where source provides animation assets or provider-permitted video."
+    },
+    {
+      "id": "ui-10",
+      "title": "Liquid Glass-style refraction, specular, tinting and morphing",
+      "domain": "ui-common",
+      "phase": "P3",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Original WebGL/CSS/canvas or native effects, not copied Apple shaders/assets."
+    },
+    {
+      "id": "ui-11",
+      "title": "Metal/Core Animation accelerated Apple-only effects",
+      "domain": "ui-common",
+      "phase": "P4",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Optional native iOS/macOS implementation only; never required for web or Linux."
+    },
+    {
+      "id": "ui-12",
+      "title": "visionOS gaze-hover glass materials",
+      "domain": "ui-common",
+      "phase": "P4",
+      "feasibility": "out-of-scope",
+      "implementation_status": "planned",
+      "notes": "Vision Pro is not a committed platform; no visionOS promise."
+    },
+    {
+      "id": "ui-13",
+      "title": "Large text, VoiceOver, TalkBack, keyboard and reduced-motion",
+      "domain": "ui-common",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "WCAG 2.2 AA target and OS accessibility acceptance."
+    },
+    {
+      "id": "ui-14",
+      "title": "First launch, onboarding, mood prompts, activity inbox",
+      "domain": "ui-common",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Real preference persistence, read/unread, clear separation and suggestions."
+    },
+    {
+      "id": "ui-15",
+      "title": "Full screen responsiveness on compact, tablet, desktop and ultrawide",
+      "domain": "ui-common",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Shared React app with platform-specific layouts."
+    },
+    {
+      "id": "plat-01",
+      "title": "Browser and installable PWA",
+      "domain": "platform",
+      "phase": "P2",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "Real browser QA, manifest, service worker with metadata-only cache."
+    },
+    {
+      "id": "plat-02",
+      "title": "Android/iOS native lifecycle and audio controls",
+      "domain": "platform",
+      "phase": "P2",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Capacitor native projects and hardware verification."
+    },
+    {
+      "id": "plat-03",
+      "title": "Windows/macOS/Linux builds and packaging",
+      "domain": "platform",
+      "phase": "P2",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "Tauri 2, WebView2, WKWebView, WebKitGTK and codecs."
+    },
+    {
+      "id": "plat-04",
+      "title": "No ads or Breezze subscriptions",
+      "domain": "platform",
+      "phase": "P1",
+      "feasibility": "conditional",
+      "implementation_status": "planned",
+      "notes": "No first-party ads/paywall; third-party embed ads and premium restrictions are not under Breezze control."
+    },
+    {
+      "id": "plat-05",
+      "title": "Stateless gateway and minimal metadata storage",
+      "domain": "platform",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "in_progress",
+      "notes": "No audio/video upload, transcoding, download, catalog mirror or media relay."
+    },
+    {
+      "id": "plat-06",
+      "title": "CI, accessibility, performance and release freeze",
+      "domain": "platform",
+      "phase": "P1",
+      "feasibility": "feasible",
+      "implementation_status": "planned",
+      "notes": "No release until verified acceptance; test each supported runtime."
+    }
+  ]
+}

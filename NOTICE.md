@@ -1,11 +1,29 @@
-# Breezze — third-party and design-reference notice
+# Breezze – notices, dependencies and engineering references
 
-Breezze is an independent listener-focused music client. The source code in this repository is licensed under the MIT License in `LICENSE`.
+Breezze is an independent music client. Breezze's original source is licensed
+under the MIT License in [LICENSE](LICENSE).
 
-## BitChord design reference
+## Active architecture
 
-The BitChord project (https://github.com/kushagrasinghx/BitChord) is licensed under GPL-3.0. Breezze uses it only as a high-level reference for general music-player interaction patterns, such as translucent surfaces, floating playback controls, artwork-led presentation, queue interaction, and synchronized lyrics.
+Shared React/TypeScript UI (web/PWA), Capacitor (Android/iOS), Tauri 2
+(Windows/macOS/Linux), and a small Python **sigma67/ytmusicapi-only** discovery
+gateway. Flutter is not the active application stack.
 
-**No BitChord source code, assets, shaders, layouts, or other GPL-licensed implementation files are copied, ported, or included in Breezze.** Breezze's implementation is independently written in Flutter/Dart and uses Breezze-owned components, tokens, layouts, and SVG artwork. The product structure and visual identity remain defined by `docs/design/BREEZZE_INTERFACE_CONTRACT.md`.
+[sigma67/ytmusicapi](https://github.com/sigma67/ytmusicapi) is MIT licensed.
+Its software license **does not confer** rights to access or redistribute
+music, to bypass playback rules, or to remove advertisements shown by YouTube.
 
-BitChord is not a dependency of Breezze. Breezze is not affiliated with or endorsed by BitChord or its contributors. This notice does not modify the MIT License governing Breezze source code.
+[BitChord](https://github.com/kushagrasinghx/BitChord) is GPL-3.0.
+[tryliner/desktop](https://github.com/tryliner/desktop) is a restricted
+source-available project. Both are *engineering references only*; no source,
+artwork or protected assets have been copied into Breezze.
+
+YouTube Music and Spotify user-interface patterns may inform the information
+architecture, but Breezze uses its own components, branding and code. No
+Spotify, Apple Music, Deezer or other music-source adapter is included.
+
+The archived `breezze-ytmusicapi-integration.zip` was inspected on
+2026-11-29: it contains an older TypeScript prototype, a Python metadata
+bridge, tests and a LICENSE, **not Flutter source or official Breezze images**.
+It also contains obsolete Radio Browser and YouTube Data API adapters. The ZIP
+is retained for source provenance, not used by the active build.
