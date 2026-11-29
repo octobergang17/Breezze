@@ -171,7 +171,11 @@ export async function searchCatalog(
     }];
   });
 }
-export interface QueueContext { tracks: Track[]; counterpart: Track | null; counterpartType: string | null; currentType: string | null }
+export interface QueueContext {
+  tracks: Track[]; counterpart: Track | null;
+  counterpartType: string | null; currentType: string | null;
+  lyricsBrowseId: string | null; relatedBrowseId: string | null;
+}
 /** ytmusicapi get_watch_playlist may provide track.counterpart for audio/video IDs. */
 export async function getQueueContext(id: string): Promise<QueueContext> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
@@ -195,7 +199,11 @@ export async function getQueueContext(id: string): Promise<QueueContext> {
   const counterpartType = typeof candidate?.videoType === "string" ? candidate.videoType :
     typeof candidate?.resultType === "string" ? candidate.resultType :
     typeof candidate?.type === "string" ? candidate.type : null;
-  return { tracks, counterpart: counterpart?.id !== id ? counterpart : null, currentType, counterpartType };
+  const safeBrowse = (input: unknown): string | null =>
+    typeof input === "string" && /^[A-Za-z0-9_-]{4,160}$/.test(input) ? input : null;
+  return { tracks, counterpart: counterpart?.id !== id ? counterpart : null,
+    currentType, counterpartType, lyricsBrowseId: safeBrowse(raw?.lyrics),
+    relatedBrowseId: safeBrowse(raw?.related) };
 }
 export interface ArtistDetail {
   id: string; title: string; artwork: string | null; tracks: Track[];
@@ -238,4 +246,35 @@ export async function getRelated(browseId: string, signal?: AbortSignal): Promis
     return { title: typeof item?.title === "string" ? item.title : "Related " + (index + 1),
       tracks: tracksFrom(item?.contents) };
   }).filter(shelf => shelf.tracks.length > 0);
+}
+
+export interface LyricLine { text: string; startMs?: number; endMs?: number }
+export interface LyricSheet {
+  lines: LyricLine[]; source: string | null; synchronized: boolean;
+}
+/** Source-provided lyrics; no lyrics database, scraping or invented timings. */
+export async function getLyrics(browseId: string, signal?: AbortSignal): Promise<LyricSheet | null> {
+  if (!/^MPLYt[A-Za-z0-9_-]{3,150}$/.test(browseId)) return null;
+  const raw = object(await getJson("/v1/lyrics/" + browseId, signal));
+  if (!raw) return null;
+  const source = typeof raw.source === "string" ? raw.source.slice(0,160) : null;
+  if (typeof raw.lyrics === "string") {
+    const lines = raw.lyrics.split(/\r?\n/).slice(0,400)
+      .map(text => ({ text: text.slice(0,400) }));
+    return { lines, source, synchronized: false };
+  }
+  if (!Array.isArray(raw.lyrics)) return null;
+  const lines = raw.lyrics.slice(0,400).flatMap(value => {
+    const item = object(value);
+    if (!item || typeof item.text !== "string") return [];
+    const start = item.start_time ?? item.startTime;
+    const end = item.end_time ?? item.endTime;
+    return [{ text: item.text.slice(0,400),
+      ...(typeof start === "number" && Number.isFinite(start) && start >= 0 ?
+        { startMs: start } : {}),
+      ...(typeof end === "number" && Number.isFinite(end) && end >= 0 ?
+        { endMs: end } : {}) }];
+  });
+  return { lines, source, synchronized: raw.hasTimestamps === true &&
+    lines.some(line => line.startMs !== undefined) };
 }
