@@ -59,11 +59,18 @@ def run() -> None:
     # Shape-only diagnostics: renderer counts, never provider payloads,
     # user queries, video IDs, browsing tokens or private session data.
     mood_structure = {}
+    mood_read_status = "ok" if mood_playlists else "not_decoded"
     if mood_tokens and not mood_playlists:
-        page = _check(lambda: provider._request("browse", {
-            "browseId": "FEmusic_moods_and_genres_category",
-            "params": mood_tokens[0],
-        }))
+        try:
+            page = provider._request("browse", {
+                "browseId": "FEmusic_moods_and_genres_category",
+                "params": mood_tokens[0],
+            })
+        except RuntimeError as exc:
+            # The exception strings are locally-authored fixed generic error
+            # categories; never emit raw provider HTTP bodies or parameters.
+            mood_read_status = str(exc)[:90]
+            page = None
         if isinstance(page, dict):
             kinds = ("musicTwoRowItemRenderer", "musicResponsiveListItemRenderer",
                      "musicCarouselShelfRenderer", "musicGridRenderer", "gridRenderer",
@@ -93,6 +100,7 @@ def run() -> None:
         "nativeMoodCategoryTokens": len(mood_tokens),
         "nativeMoodPlaylists": len(mood_playlists) if isinstance(mood_playlists, list) else 0,
         "nativeMoodRendererCounts": mood_structure,
+        "nativeMoodReadStatus": mood_read_status,
         "nativeQueueTracks": len(queue_data.get("tracks", [])) if isinstance(queue_data, dict) else 0,
         "mediaDownloaded": False,
         "playbackVerified": False,
