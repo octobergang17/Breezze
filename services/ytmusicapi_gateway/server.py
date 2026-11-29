@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import BoundedSemaphore
 from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
+from .public_cache import PublicMetadataCache
 
 
 def dispatch(source: YTMusicSource, target: str, *,
@@ -93,6 +94,7 @@ def make_handler(source: YTMusicSource, *,
     if type(max_upstream) is not int or not 1 <= max_upstream <= 32:
         raise ValueError("max_upstream must be between 1 and 32")
     slots = BoundedSemaphore(max_upstream)
+    cache = PublicMetadataCache()
     # The old playback_source keyword is accepted but NEVER consumed.
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
@@ -109,12 +111,16 @@ def make_handler(source: YTMusicSource, *,
             elif urlsplit(self.path).path == "/health":
                 # Local liveness check does not call the external music source.
                 status, result = dispatch(source, self.path)
+            elif (cached := cache.get(self.path)) is not None:
+                status, result = 200, cached
             elif not slots.acquire(blocking=False):
                 busy = True
                 status, result = 503, {"error": "Music gateway is busy. Retry shortly."}
             else:
                 try:
                     status, result = dispatch(source, self.path)
+                    if status == 200:
+                        cache.put(self.path, result)
                 finally:
                     slots.release()
             try:
