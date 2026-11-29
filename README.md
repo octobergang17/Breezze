@@ -11,7 +11,7 @@ Flutter is no longer the active application framework. Breezze shares one **Reac
 
 **Only music source:** [sigma67/ytmusicapi](https://github.com/sigma67/ytmusicapi). The Python gateway under `services/ytmusicapi_gateway` provides search, artist, album, home, queue, lyrics and player responses. It is stateless and stores no media. No Spotify, Deezer, Audius, Jamendo, Radio Browser or music catalog database is part of the new web client.
 
-**Playback:** Provider-permitted YouTube embedded playback is the initial integration. `ytmusicapi.get_song()` can expose adaptive audio information, but no playback URL is assumed universally playable or authorized. Breezze cannot promise removal of ads from a third-party embed or universal offline downloads.
+**Playback:** The single music source is `sigma67/ytmusicapi`. Its `get_song()` may return expiring, directly usable audio formats and muxed video formats. The React player can attempt those streams through HTML audio/video elements; for tracks without supported direct formats, an embedded YouTube player is available **only as an alternative rendering surface**, not a second music-discovery API. Neither option requires an official YouTube Data API key. All playback status is confirmed by real media events. A URL descriptor is not proof of audible playback. No media is downloaded, proxied, decrypted or stored. No platform-wide ad-free guarantee can be made for third-party playback.
 
 ## Development
 
@@ -52,9 +52,10 @@ src/main.tsx                 React entry point
 src/App.tsx                  Responsive music client and player
 src/styles.css               OLED layout and responsive design
 src/api/ytmusic.ts           Typed client for ytmusicapi gateway
-src/player/YouTubePlayer.tsx Official YouTube IFrame API integration
+src/player/YouTubePlayer.tsx Embeddable fallback renderer (no YouTube API key)
+src/player/YTMusicStreamPlayer.tsx Native ytmusicapi audio/video stream renderer
 src/domain/                  Playback/session logic and recommendation rules
-services/ytmusicapi_gateway/ Python metadata-only gateway
+services/ytmusicapi_gateway/ Python ytmusicapi gateway; metadata and expiring format descriptors only
 tests/                       Backend unit/contract tests
 src-tauri/                   Tauri 2 desktop shell (packaging unverified)
 capacitor.config.ts          Capacitor mobile configuration (native projects pending)
@@ -75,3 +76,27 @@ Native Android/iOS projects and signed desktop packages remain unfinished.
 The **73 original Breezze UI control SVGs** in `public/icons/` follow a rounded iPhone/Apple Music-inspired visual language, but do not copy Apple's symbol assets. They load through normal image elements in all targeted webviews, so they do not require Apple-specific UI libraries.
 
 See [brand provenance](docs/design/BRAND_ASSET_PROVENANCE.md), [icon system](docs/design/CROSS_PLATFORM_ICON_SYSTEM.md), and [platform acceptance matrix](docs/architecture/PLATFORM_MATRIX.md). Actual Android/iOS builds, Windows/macOS packaging and distribution-specific Linux codec/WebKitGTK support still require testing.
+
+## Current V8 experience foundation
+
+The code includes onboarding, guest/local profile switching, privacy settings,
+activity, real discovery/search, artist/album pages, playlist CRUD and montage
+covers, optional tiny custom image covers, native SVG UI controls and a
+native ytmusicapi audio/video player with optional iframe rendering fallback. These features are **in development**. They do not
+constitute signed mobile binaries, real cross-platform playback tests or
+Supabase cloud accounts. Full details: [implementation and cloud roles](docs/architecture/V8_EXPERIENCE_IMPLEMENTATION.md).
+
+The current backend binds to loopback for development and must not be exposed
+on Railway/Cloudflare without HTTPS, authentication and rate limiting. No
+music/video storage or proxy is required.
+
+## Verified ytmusicapi method coverage
+
+The source audit maps `get_song`, `get_watch_playlist`, `get_artist`,
+`get_charts`, `get_mood_categories`, `get_lyrics`, `get_song_credits` and
+`get_song_related` to the current gateway and frontend where supported.
+See [ytmusicapi direct-source audit](docs/research/YTMUSICAPI_FULL_SOURCE_AUDIT.md).
+Personal account-library methods may need **ytmusicapi browser authentication**,
+which is different from a YouTube Data API developer key. No credentials are
+configured or committed in this repository. Live no-auth testing found real
+search results but `get_song` returned `LOGIN_REQUIRED` on the sampled track.

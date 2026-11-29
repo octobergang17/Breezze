@@ -19,7 +19,7 @@ interface YouTubePlayerParameters {
   videoId: string;
   width: string;
   height: string;
-  playerVars: { autoplay: number; controls: number; playsinline: number; origin?: string };
+  playerVars: { autoplay: number; controls: number; playsinline: number; origin?: string; start?: number };
   events: {
     onReady: (event: YouTubePlayerEvent) => void;
     onStateChange: (event: YouTubePlayerEvent) => void;
@@ -90,8 +90,9 @@ function validId(value: string): boolean { return /^[A-Za-z0-9_-]{11}$/.test(val
 
 export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
   videoId: string;
+  startSeconds?: number;
   onSignal: (signal: YouTubePlayerSignal) => void;
-}>(function YouTubePlayer({ videoId, onSignal }, ref) {
+}>(function YouTubePlayer({ videoId, startSeconds = 0, onSignal }, ref) {
   const container = useRef<HTMLDivElement>(null);
   const player = useRef<YouTubePlayerInstance | null>(null);
   const latestSignal = useRef(onSignal);
@@ -119,6 +120,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
         videoId, width: "100%", height: "100%",
         playerVars: {
           autoplay: 1, controls: 1, playsinline: 1,
+          ...(Number.isFinite(startSeconds) && startSeconds > 0 ? { start: Math.floor(startSeconds) } : {}),
           ...(window.location.protocol === "https:" || window.location.protocol === "http:"
             ? { origin: window.location.origin } : {}),
         },
@@ -169,7 +171,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
       try { player.current?.destroy(); } catch { /* Native WebView may have stopped */ }
       player.current = null;
     };
-  }, [videoId]);
+  }, [videoId, startSeconds]);
 
   return <div className="breezze-youtube-surface" aria-label="YouTube video playback surface">
     <div ref={container} />

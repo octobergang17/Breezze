@@ -248,7 +248,7 @@
       "domain": "discovery",
       "phase": "P2",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Energize, Workout, Relax, Focus, Commute, Feel Good, Sad, Romance, Sleep, Party."
     },
     {
@@ -275,7 +275,7 @@
       "domain": "discovery",
       "phase": "P1",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Songs, videos, artists, albums, playlists, queries with debouncing."
     },
     {
@@ -365,7 +365,7 @@
       "domain": "library",
       "phase": "P1",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Persist song IDs and user metadata, not media."
     },
     {
@@ -374,7 +374,7 @@
       "domain": "library",
       "phase": "P2",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Store references, ordering and filters only."
     },
     {
@@ -383,7 +383,7 @@
       "domain": "library",
       "phase": "P2",
       "feasibility": "conditional",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "4 song artworks generated client-side; custom cover requires user-controlled image storage and consent."
     },
     {
@@ -401,7 +401,7 @@
       "domain": "library",
       "phase": "P3",
       "feasibility": "conditional",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Opt-in secure metadata sync; no third-party catalog backup."
     },
     {
@@ -491,7 +491,7 @@
       "domain": "social",
       "phase": "P2",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Store references and user-made artwork with appropriate privacy and moderation."
     },
     {
@@ -500,7 +500,7 @@
       "domain": "mobile-design",
       "phase": "P1",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "2026 Home/Search/Library bottom navigation; discovery within Search, Samples contextually."
     },
     {
@@ -509,7 +509,7 @@
       "domain": "mobile-design",
       "phase": "P1",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Adaptive artwork, lyrics, media modes, swipe and accessible controls."
     },
     {
@@ -518,7 +518,7 @@
       "domain": "desktop-design",
       "phase": "P1",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Left library, center content, right Now Playing, docked bottom player."
     },
     {
@@ -536,7 +536,7 @@
       "domain": "ui-common",
       "phase": "P2",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "No dead-end controls or blank placeholders."
     },
     {
@@ -554,7 +554,7 @@
       "domain": "ui-common",
       "phase": "P1",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "#000 base; maintain WCAG contrast, artwork overlays optional."
     },
     {
@@ -563,7 +563,7 @@
       "domain": "ui-common",
       "phase": "P2",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Use cached metadata artwork only; reduced-motion and battery-aware fallback."
     },
     {
@@ -608,7 +608,7 @@
       "domain": "ui-common",
       "phase": "P1",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "WCAG 2.2 AA target and OS accessibility acceptance."
     },
     {
@@ -617,7 +617,7 @@
       "domain": "ui-common",
       "phase": "P2",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Real preference persistence, read/unread, clear separation and suggestions."
     },
     {
@@ -626,7 +626,7 @@
       "domain": "ui-common",
       "phase": "P1",
       "feasibility": "feasible",
-      "implementation_status": "planned",
+      "implementation_status": "in_progress",
       "notes": "Shared React app with platform-specific layouts."
     },
     {

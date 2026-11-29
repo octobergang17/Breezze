@@ -7,7 +7,12 @@ export interface Track {
   duration?: string;
 }
 export interface Shelf { title: string; tracks: Track[] }
-export type Playback = { mode: string; status: string; videoId: string; embedUrl?: string; streamVerified: boolean };
+export interface MediaDescriptor { url: string; mimeType: string; bitrate: number }
+export type Playback = {
+  mode: string; status: string; videoId: string; embedUrl?: string;
+  audio: MediaDescriptor | null; video: MediaDescriptor | null;
+  expiresInSeconds: number | null; streamVerified: boolean;
+};
 type RecordLike = Record<string, unknown>;
 
 const apiBase = (import.meta.env.VITE_BREEZZE_API_URL || "/api").replace(/\/$/, "");
@@ -97,6 +102,22 @@ export async function getQueue(id: string): Promise<Track[]> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
   return tracksFrom(await getJson("/v1/queue/" + id));
 }
+function safeMediaDescriptor(value: unknown, kind: "audio" | "video"): MediaDescriptor | null {
+  const item = object(value);
+  if (!item || typeof item.url !== "string" || typeof item.mimeType !== "string" ||
+    !item.mimeType.startsWith(kind + "/")) return null;
+  try {
+    const url = new URL(item.url);
+    const host = url.hostname.toLowerCase();
+    const trusted = (host.endsWith(".googlevideo.com") && host !== ".googlevideo.com") ||
+      (host.endsWith(".c.youtube.com") && host !== ".c.youtube.com");
+    if (url.protocol !== "https:" || !trusted || url.username || url.password ||
+        !["", "443"].includes(url.port) || url.hash || url.href.length > 8192) return null;
+    return { url: item.url, mimeType: item.mimeType,
+      bitrate: typeof item.bitrate === "number" ? item.bitrate : 0 };
+  } catch { return null; }
+}
+
 export async function getPlayback(id: string): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
   const raw = object(await getJson("/v1/playback/" + id));
@@ -105,7 +126,155 @@ export async function getPlayback(id: string): Promise<Playback> {
     mode: raw.mode,
     status: typeof raw.status === "string" ? raw.status : "UNKNOWN",
     videoId: id,
-    embedUrl: typeof raw.embedUrl === "string" ? raw.embedUrl : undefined,
+    embedUrl: typeof raw.embedUrl === "string" &&
+      raw.embedUrl === "https://www.youtube.com/embed/" + id + "?enablejsapi=1" ? raw.embedUrl : undefined,
+    audio: safeMediaDescriptor(raw.audio, "audio"),
+    video: safeMediaDescriptor(raw.video, "video"),
+    expiresInSeconds: typeof raw.expiresInSeconds === "number" &&
+      raw.expiresInSeconds > 0 ? raw.expiresInSeconds : null,
     streamVerified: raw.streamVerified === true,
   };
+}
+
+
+/** Metadata grouping for artist-first searches. No other provider is used. */
+export type CatalogCategory = "songs" | "videos" | "artists" | "albums" | "playlists";
+export interface CatalogCard {
+  id: string;
+  title: string;
+  subtitle: string;
+  artwork: string | null;
+  category: CatalogCategory;
+  playable: boolean;
+}
+export async function searchCatalog(
+  query: string, category: CatalogCategory, signal?: AbortSignal,
+): Promise<CatalogCard[]> {
+  if (!query.trim()) return [];
+  const data = await getJson("/v1/search?filter=" + category + "&q=" +
+    encodeURIComponent(query.trim()), signal);
+  if (!Array.isArray(data)) return [];
+  return data.slice(0, 60).flatMap(raw => {
+    const item = object(raw);
+    if (!item) return [];
+    const videoId = typeof item.videoId === "string" && idPattern.test(item.videoId) ? item.videoId : "";
+    const browseId = typeof item.browseId === "string" ? item.browseId : "";
+    const id = videoId || browseId;
+    const title = typeof item.title === "string" ? item.title :
+      typeof item.artist === "string" ? item.artist : "";
+    if (!id || !title) return [];
+    const artists = Array.isArray(item.artists) ? item.artists.map(a => object(a)?.name)
+      .filter((x): x is string => typeof x === "string") : [];
+    const subtitle = artists.join(", ") || (typeof item.type === "string" ? item.type : category);
+    return [{
+      id, title, subtitle, category, artwork: firstArtwork(item), playable: !!videoId,
+    }];
+  });
+}
+export interface QueueContext {
+  tracks: Track[]; counterpart: Track | null;
+  counterpartType: string | null; currentType: string | null;
+  lyricsBrowseId: string | null; relatedBrowseId: string | null;
+}
+/** ytmusicapi get_watch_playlist may provide track.counterpart for audio/video IDs. */
+export async function getQueueContext(id: string): Promise<QueueContext> {
+  if (!idPattern.test(id)) throw new Error("Invalid track");
+  const raw = object(await getJson("/v1/queue/" + id));
+  const tracks = tracksFrom(raw);
+  const items = Array.isArray(raw?.tracks) ? raw.tracks : [];
+  const current = items.map(object).find(item => item?.videoId === id);
+  const candidate = object(current?.counterpart) ?? object(raw?.counterpart);
+  const fromProvider = candidate ? toTrack(candidate) : null;
+  const currentTrack = current ? toTrack(current) : null;
+  // ytmusicapi may return a paired video ID without repeating the title.
+  // Reuse title/artist/artwork from the matching current track only.
+  const counterpart = fromProvider ?? (
+    candidate && currentTrack && typeof candidate.videoId === "string" &&
+    idPattern.test(candidate.videoId) ? {
+      ...currentTrack, id: candidate.videoId,
+    } : null
+  );
+  const currentType = typeof current?.videoType === "string" ? current.videoType :
+    typeof current?.resultType === "string" ? current.resultType : null;
+  const counterpartType = typeof candidate?.videoType === "string" ? candidate.videoType :
+    typeof candidate?.resultType === "string" ? candidate.resultType :
+    typeof candidate?.type === "string" ? candidate.type : null;
+  const safeBrowse = (input: unknown): string | null =>
+    typeof input === "string" && /^[A-Za-z0-9_-]{4,160}$/.test(input) ? input : null;
+  return { tracks, counterpart: counterpart?.id !== id ? counterpart : null,
+    currentType, counterpartType, lyricsBrowseId: safeBrowse(raw?.lyrics),
+    relatedBrowseId: safeBrowse(raw?.related) };
+}
+export interface ArtistDetail {
+  id: string; title: string; artwork: string | null; tracks: Track[];
+}
+export async function getArtistDetail(id: string): Promise<ArtistDetail> {
+  if (!/^[A-Za-z0-9_-]{4,160}$/.test(id)) throw new Error("Invalid artist");
+  const data = object(await getJson("/v1/artist/" + id));
+  const songs = object(data?.songs);
+  return {
+    id, title: typeof data?.name === "string" ? data.name : "Artist",
+    artwork: data ? firstArtwork(data) : null,
+    tracks: tracksFrom(songs?.results ?? data?.songs ?? data?.topResults),
+  };
+}
+
+export interface AlbumDetail { title: string; artwork: string | null; tracks: Track[] }
+export async function getAlbumDetail(id: string): Promise<AlbumDetail> {
+  if (!/^[A-Za-z0-9_-]{4,160}$/.test(id)) throw new Error("Invalid album");
+  const data = object(await getJson("/v1/album/" + id));
+  return { title: typeof data?.title === "string" ? data.title : "Album",
+    artwork: data ? firstArtwork(data) : null, tracks: tracksFrom(data?.tracks) };
+}
+
+/** Chart and related-song discovery uses sigma67/ytmusicapi exclusively. */
+export async function getCharts(country = "ZZ", signal?: AbortSignal): Promise<Track[]> {
+  if (!/^[A-Z]{2}$/.test(country)) throw new Error("Invalid charts region");
+  return tracksFrom(await getJson("/v1/charts?country=" + country, signal));
+}
+export async function getMoods(signal?: AbortSignal): Promise<string[]> {
+  const raw = object(await getJson("/v1/moods", signal));
+  if (!raw) return [];
+  return Object.keys(raw).filter(x => x && x.length < 100).slice(0, 30);
+}
+export async function getRelated(browseId: string, signal?: AbortSignal): Promise<Shelf[]> {
+  if (!/^[A-Za-z0-9_-]{4,160}$/.test(browseId)) throw new Error("Invalid related browse ID");
+  const data = await getJson("/v1/related/" + encodeURIComponent(browseId), signal);
+  if (!Array.isArray(data)) return [];
+  return data.map((value, index) => {
+    const item = object(value);
+    return { title: typeof item?.title === "string" ? item.title : "Related " + (index + 1),
+      tracks: tracksFrom(item?.contents) };
+  }).filter(shelf => shelf.tracks.length > 0);
+}
+
+export interface LyricLine { text: string; startMs?: number; endMs?: number }
+export interface LyricSheet {
+  lines: LyricLine[]; source: string | null; synchronized: boolean;
+}
+/** Source-provided lyrics; no lyrics database, scraping or invented timings. */
+export async function getLyrics(browseId: string, signal?: AbortSignal): Promise<LyricSheet | null> {
+  if (!/^MPLYt[A-Za-z0-9_-]{3,150}$/.test(browseId)) return null;
+  const raw = object(await getJson("/v1/lyrics/" + browseId, signal));
+  if (!raw) return null;
+  const source = typeof raw.source === "string" ? raw.source.slice(0,160) : null;
+  if (typeof raw.lyrics === "string") {
+    const lines = raw.lyrics.split(/\r?\n/).slice(0,400)
+      .map(text => ({ text: text.slice(0,400) }));
+    return { lines, source, synchronized: false };
+  }
+  if (!Array.isArray(raw.lyrics)) return null;
+  const lines = raw.lyrics.slice(0,400).flatMap(value => {
+    const item = object(value);
+    if (!item || typeof item.text !== "string") return [];
+    const start = item.start_time ?? item.startTime;
+    const end = item.end_time ?? item.endTime;
+    return [{ text: item.text.slice(0,400),
+      ...(typeof start === "number" && Number.isFinite(start) && start >= 0 ?
+        { startMs: start } : {}),
+      ...(typeof end === "number" && Number.isFinite(end) && end >= 0 ?
+        { endMs: end } : {}) }];
+  });
+  return { lines, source, synchronized: raw.hasTimestamps === true &&
+    lines.some(line => line.startMs !== undefined) };
 }

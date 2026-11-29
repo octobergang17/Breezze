@@ -1,0 +1,243 @@
+/** Breezze local-first user metadata. No audio/video/catalog media is stored. */
+export interface LibraryTrack {
+  id: string;
+  title: string;
+  artist: string;
+  artwork: string | null;
+  duration?: string;
+}
+export interface LibraryPlaylist {
+  id: string;
+  name: string;
+  trackIds: string[];
+  /** Optional USER-UPLOADED image, compressed to <=256 KiB (not music media). */
+  customCover?: string;
+  createdAt: number;
+}
+export interface ActivityNotice {
+  id: string;
+  text: string;
+  at: number;
+  read: boolean;
+}
+export type Mood = "All" | "Energize" | "Workout" | "Relax" | "Focus" |
+  "Commute" | "Feel Good" | "Sad" | "Romance" | "Sleep" | "Party";
+export const MOODS: readonly Mood[] = ["All","Energize","Workout","Relax","Focus",
+  "Commute","Feel Good","Sad","Romance","Sleep","Party"];
+export interface UserPreferences {
+  historyEnabled: boolean;
+  ambientEffects: boolean;
+  notificationsEnabled: boolean;
+  reduceMotion: boolean;
+}
+export interface LocalProfile {
+  id: string;
+  name: string;
+  mood: Mood;
+  onboarded: boolean;
+  favorites: LibraryTrack[];
+  history: LibraryTrack[];
+  /** Minimal metadata for user-curated playlists; not a music catalog. */
+  savedTracks: LibraryTrack[];
+  playlists: LibraryPlaylist[];
+  following: string[];
+  notices: ActivityNotice[];
+  preferences: UserPreferences;
+}
+export interface LocalLibrary {
+  version: 2;
+  activeId: string;
+  profiles: LocalProfile[];
+}
+export const STORAGE_KEY = "breezze.v8.local-accounts";
+const TRACK_ID = /^[A-Za-z0-9_-]{11}$/;
+const DEFAULT_SETTINGS: UserPreferences = Object.freeze({
+  historyEnabled: true, ambientEffects: true, notificationsEnabled: true,
+  reduceMotion: false,
+});
+const max = (value: string, count: number): string => value.trim().slice(0, count);
+const generateId = () =>
+  globalThis.crypto?.randomUUID?.() || "breezze-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+export const validVideoId = (id: string) => TRACK_ID.test(id);
+
+export function createProfile(name: string = "Guest", id: string = generateId()): LocalProfile {
+  return { id, name: max(name, 40) || "Guest", mood: "All", onboarded: false,
+    favorites: [], history: [], savedTracks: [], playlists: [], following: [], notices: [],
+    preferences: { ...DEFAULT_SETTINGS } };
+}
+export function emptyLibrary(): LocalLibrary {
+  const profile = createProfile("Guest");
+  return { version: 2, activeId: profile.id, profiles: [profile] };
+}
+export function currentProfile(library: LocalLibrary): LocalProfile {
+  return library.profiles.find(x => x.id === library.activeId) || library.profiles[0];
+}
+function updateActive(library: LocalLibrary, fn: (p: LocalProfile) => LocalProfile): LocalLibrary {
+  return { ...library, profiles: library.profiles.map(p => p.id === library.activeId ? fn(p) : p) };
+}
+export function addLocalProfile(library: LocalLibrary, name: string): LocalLibrary {
+  const trimmed = max(name, 40);
+  if (!trimmed || library.profiles.length >= 5) return library;
+  const profile = createProfile(trimmed);
+  return { ...library, activeId: profile.id, profiles: [...library.profiles, profile] };
+}
+export function switchLocalProfile(library: LocalLibrary, id: string): LocalLibrary {
+  return library.profiles.some(p => p.id === id) ? { ...library, activeId: id } : library;
+}
+export function removeLocalProfile(library: LocalLibrary, id: string): LocalLibrary {
+  if (library.profiles.length === 1) return library;
+  const profiles = library.profiles.filter(p => p.id !== id);
+  return { ...library, profiles, activeId: library.activeId === id ? profiles[0].id : library.activeId };
+}
+export function completeOnboarding(library: LocalLibrary, mood: Mood): LocalLibrary {
+  if (!MOODS.includes(mood)) return library;
+  return updateActive(library, p => ({ ...p, mood, onboarded: true }));
+}
+export function setMood(library: LocalLibrary, mood: Mood): LocalLibrary {
+  if (!MOODS.includes(mood)) return library;
+  return updateActive(library, p => ({ ...p, mood }));
+}
+export function setPreference(library: LocalLibrary, key: keyof UserPreferences, enabled: boolean): LocalLibrary {
+  return updateActive(library, p => ({ ...p,
+    preferences: { ...p.preferences, [key]: Boolean(enabled) } }));
+}
+const allowedTrack = (track: LibraryTrack): boolean =>
+  !!track && validVideoId(track.id) && typeof track.title === "string" &&
+  !!track.title.trim() && typeof track.artist === "string";
+function notice(text: string): ActivityNotice {
+  return { id: generateId(), text: max(text, 160), at: Date.now(), read: false };
+}
+export function toggleFavorite(library: LocalLibrary, track: LibraryTrack): LocalLibrary {
+  if (!allowedTrack(track)) return library;
+  return updateActive(library, p => {
+    const isFavorite = p.favorites.some(t => t.id === track.id);
+    return { ...p,
+      favorites: isFavorite ? p.favorites.filter(t => t.id !== track.id)
+        : [track, ...p.favorites].slice(0, 400),
+      notices: isFavorite || !p.preferences.notificationsEnabled ? p.notices :
+        [notice("Added " + track.title + " to Liked Songs"), ...p.notices].slice(0, 100) };
+  });
+}
+export function recordPlay(library: LocalLibrary, track: LibraryTrack): LocalLibrary {
+  if (!allowedTrack(track)) return library;
+  return updateActive(library, p => !p.preferences.historyEnabled ? p : {
+    ...p, history: [track, ...p.history.filter(t => t.id !== track.id)].slice(0, 200),
+  });
+}
+export function clearHistory(library: LocalLibrary): LocalLibrary {
+  return updateActive(library, p => ({ ...p, history: [] }));
+}
+export function createPlaylist(library: LocalLibrary, name: string): LocalLibrary {
+  const trimmed = max(name, 80);
+  if (!trimmed) return library;
+  return updateActive(library, p => ({
+    ...p, playlists: [...p.playlists, {
+      id: generateId(), name: trimmed, trackIds: [], createdAt: Date.now(),
+    }].slice(0, 150),
+    notices: p.preferences.notificationsEnabled ? [notice("Created playlist " + trimmed), ...p.notices].slice(0, 100) : p.notices,
+  }));
+}
+export function renamePlaylist(library: LocalLibrary, id: string, name: string): LocalLibrary {
+  const trimmed = max(name, 80);
+  if (!trimmed) return library;
+  return updateActive(library, p => ({ ...p,
+    playlists: p.playlists.map(x => x.id === id ? { ...x, name: trimmed } : x),
+  }));
+}
+export function deletePlaylist(library: LocalLibrary, id: string): LocalLibrary {
+  return updateActive(library, p => ({ ...p, playlists: p.playlists.filter(x => x.id !== id) }));
+}
+export function addPlaylistTrack(library: LocalLibrary, playlistId: string, track: LibraryTrack): LocalLibrary {
+  if (!allowedTrack(track)) return library;
+  return updateActive(library, p => ({ ...p,
+    playlists: p.playlists.map(list => list.id === playlistId &&
+      !list.trackIds.includes(track.id) ? { ...list, trackIds: [...list.trackIds, track.id].slice(0, 1000) } : list),
+    savedTracks: [track, ...p.savedTracks.filter(t => t.id !== track.id)].slice(0, 1000),
+  }));
+}
+export function removePlaylistTrack(library: LocalLibrary, playlistId: string, trackId: string): LocalLibrary {
+  return updateActive(library, p => ({ ...p, playlists: p.playlists.map(x => x.id === playlistId ?
+    { ...x, trackIds: x.trackIds.filter(id => id !== trackId) } : x) }));
+}
+export function setPlaylistCover(library: LocalLibrary, playlistId: string, dataUrl: string | null): LocalLibrary {
+  if (dataUrl && (!/^data:image\/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(dataUrl) ||
+    dataUrl.length > 360_000)) return library;
+  return updateActive(library, p => ({ ...p,
+    playlists: p.playlists.map(x => x.id === playlistId ?
+      { ...x, customCover: dataUrl || undefined } : x),
+  }));
+}
+export function followArtist(library: LocalLibrary, artist: string): LocalLibrary {
+  const name = max(artist, 100);
+  if (!name) return library;
+  return updateActive(library, p => {
+    const following = p.following.includes(name)
+      ? p.following.filter(x => x !== name) : [...p.following, name].slice(0, 200);
+    return { ...p, following,
+      notices: p.following.includes(name) || !p.preferences.notificationsEnabled ? p.notices :
+        [notice("Following " + name), ...p.notices].slice(0, 100) };
+  });
+}
+export function markActivityRead(library: LocalLibrary, id?: string): LocalLibrary {
+  return updateActive(library, p => ({ ...p,
+    notices: p.notices.map(n => !id || n.id === id ? { ...n, read: true } : n),
+  }));
+}
+export function clearActivity(library: LocalLibrary): LocalLibrary {
+  return updateActive(library, p => ({ ...p, notices: [] }));
+}
+export function sanitizeLibrary(value: unknown): LocalLibrary {
+  if (!value || typeof value !== "object") return emptyLibrary();
+  const obj = value as Partial<LocalLibrary>;
+  if (obj.version !== 2 || !Array.isArray(obj.profiles) || !obj.profiles.length) return emptyLibrary();
+  const profiles: LocalProfile[] = obj.profiles.slice(0, 5).filter((p): p is LocalProfile =>
+    !!p && typeof p.id === "string" && typeof p.name === "string").map(p => ({
+    ...createProfile(p.name, p.id),
+    mood: MOODS.includes(p.mood) ? p.mood : "All",
+    onboarded: p.onboarded === true,
+    favorites: Array.isArray(p.favorites) ? p.favorites.filter(allowedTrack).slice(0, 400) : [],
+    history: Array.isArray(p.history) ? p.history.filter(allowedTrack).slice(0, 200) : [],
+    savedTracks: Array.isArray(p.savedTracks) ? p.savedTracks.filter(allowedTrack).slice(0, 1000) : [],
+    playlists: Array.isArray(p.playlists) ? p.playlists.filter(x => x && typeof x.id === "string" &&
+      typeof x.name === "string" && Array.isArray(x.trackIds)).slice(0, 150).map(x => ({
+      id: x.id, name: max(x.name, 80),
+      trackIds: x.trackIds.filter((id: string) => typeof id === "string" && validVideoId(id)).slice(0, 1000),
+      customCover: typeof x.customCover === "string" && x.customCover.length < 360000 &&
+        /^data:image\/(?:jpeg|png|webp);base64,/.test(x.customCover) ? x.customCover : undefined,
+      createdAt: Number.isFinite(x.createdAt) ? x.createdAt : Date.now(),
+    })) : [],
+    following: Array.isArray(p.following) ? p.following.filter(x => typeof x === "string").slice(0, 200) : [],
+    notices: Array.isArray(p.notices) ? p.notices.filter(x => x && typeof x.id === "string" &&
+      typeof x.text === "string").slice(0, 100).map(x => ({
+      id: x.id, text: max(x.text, 160), read: x.read === true,
+      at: Number.isFinite(x.at) ? x.at : Date.now(),
+    })) : [],
+    preferences: {
+      historyEnabled: p.preferences?.historyEnabled !== false,
+      ambientEffects: p.preferences?.ambientEffects !== false,
+      notificationsEnabled: p.preferences?.notificationsEnabled !== false,
+      reduceMotion: p.preferences?.reduceMotion === true,
+    },
+  }));
+  if (!profiles.length) return emptyLibrary();
+  return { version: 2, activeId: profiles.some(p => p.id === obj.activeId) ? obj.activeId! : profiles[0].id,
+    profiles };
+}
+export function loadLibrary(): LocalLibrary {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return sanitizeLibrary(JSON.parse(raw));
+    // Non-destructively migrate metadata from the previous Breezze V8 prototype.
+    const oldFavorites = JSON.parse(localStorage.getItem("breezze.v8.favorites") || "[]");
+    const oldHistory = JSON.parse(localStorage.getItem("breezze.v8.history") || "[]");
+    const current = emptyLibrary();
+    current.profiles[0].favorites = Array.isArray(oldFavorites) ? oldFavorites.filter(allowedTrack).slice(0, 400) : [];
+    current.profiles[0].history = Array.isArray(oldHistory) ? oldHistory.filter(allowedTrack).slice(0, 200) : [];
+    return current;
+  } catch { return emptyLibrary(); }
+}
+export function saveLibrary(library: LocalLibrary): boolean {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(library)); return true;
+  } catch { return false; }
+}
