@@ -60,7 +60,7 @@ const generateId = () =>
   globalThis.crypto?.randomUUID?.() || "breezze-" + Date.now() + "-" + Math.random().toString(36).slice(2);
 export const validVideoId = (id: string) => TRACK_ID.test(id);
 
-export function createProfile(name = "Guest", id = generateId()): LocalProfile {
+export function createProfile(name: string = "Guest", id: string = generateId()): LocalProfile {
   return { id, name: max(name, 40) || "Guest", mood: "All", onboarded: false,
     favorites: [], history: [], savedTracks: [], playlists: [], following: [], notices: [],
     preferences: { ...DEFAULT_SETTINGS } };
