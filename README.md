@@ -116,3 +116,15 @@ The app can fall back to public YouTube video playback when unauthenticated
 asked to set up OAuth credentials, cookies or personal Google login.
 See [guest playback boundaries](docs/architecture/GUEST_PLAYBACK.md).
 The provider's embedded player still decides which videos can actually play.
+
+## Optional ytmusicapi Google device authorization (private testing)
+
+Guest playback requires no Google account. To test whether an authenticated
+session resolves an upstream `LOGIN_REQUIRED` response, the loopback Python
+gateway now accepts **optional, owner-only OAuth tokens** through private
+environment configuration. The one-time authorization helper is
+`python -m scripts.setup_ytmusic_oauth` (requires a separate TVs and Limited
+Input devices OAuth client). For exact Google Cloud steps, secure file
+handling and important limitations, see
+[Private ytmusicapi OAuth setup](docs/architecture/YTMUSIC_OAUTH_SETUP.md).
+This does not implement production Google sign-in for every Breezze user.
