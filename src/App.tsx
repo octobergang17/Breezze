@@ -14,6 +14,9 @@ import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
 import { LatestRequest } from "./domain/latestRequest";
 import { moveInQueue, removeFromUpNext } from "./domain/upNextQueue";
 import { CloudAccountPanel } from "./cloud/CloudAccountPanel";
+import { OfflineLibraryPanel } from "./offline/OfflineLibraryPanel";
+import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
+  removeLocalMedia, type OfflineMediaEntry } from "./offline/offlineMedia";
 import { selectPlatformShell } from "./domain/platformShell";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
@@ -183,6 +186,21 @@ export function App() {
   const [page, setPage] = useState<Page>("home");
   const [mobileShell,setMobileShell] = useState(initialMobileShell);
   const [libraryView,setLibraryView] = useState<LibraryView>("all");
+  const [offlineEntries,setOfflineEntries] = useState<OfflineMediaEntry[]>([]);
+  const [offlineRevision,setOfflineRevision] = useState(0);
+  const [offlineLoading,setOfflineLoading] = useState(false);
+  const [offlineBusy,setOfflineBusy] = useState(false);
+  const [offlineError,setOfflineError] = useState<string|null>(null);
+  useEffect(()=>{
+    let alive=true;
+    setOfflineEntries([]);setOfflineError(null);setOfflineLoading(true);
+    void listLocalMedia(profile.id).then(entries=>{
+      if(alive)setOfflineEntries(entries);
+    }).catch(error=>{
+      if(alive)setOfflineError(error instanceof Error?error.message:"Offline storage unavailable.");
+    }).finally(()=>{if(alive)setOfflineLoading(false)});
+    return ()=>{alive=false};
+  },[profile.id,offlineRevision]);
   const [sampleCards,setSampleCards] = useState<CatalogCard[]>([]);
   const [sampleError,setSampleError] = useState<string|null>(null);
   const [sampleLoading,setSampleLoading] = useState(false);
@@ -269,6 +287,9 @@ export function App() {
   const [repeatOne, setRepeatOne] = useState(false);
   const [volume,setVolume] = useState(100);
   const player = useRef<YouTubePlayerHandle | null>(null);
+  const offlineBlobUrlRef=useRef<string|null>(null);
+  useEffect(()=>()=>{if(offlineBlobUrlRef.current)
+    URL.revokeObjectURL(offlineBlobUrlRef.current);},[]);
   const requestSeq = useRef(0);
   const mediaControlsRef = useRef<MediaTransportControls | null>(null);
   useEffect(() => bindMediaSessionActions(getMediaSession(), {
@@ -331,7 +352,7 @@ export function App() {
   // failure. Search stays inside Breezze and never declares a result playable.
   useEffect(()=>{
     const failed=active&&["blocked","error"].includes(session.phase);
-    if(!failed || !active) {
+    if(!failed || !active || isOfflineMediaId(active.id)) {
       setRecoverySearch({forId:"",loading:false,results:[]});
       return;
     }
@@ -590,6 +611,43 @@ export function App() {
     switchPage("library");setLibraryView("playlists");
     // The existing create form is kept visible, not a decorative dialog.
   }
+  function offlineTrack(entry:OfflineMediaEntry):Track {
+    return {id:entry.id,source:"local",title:entry.title,
+      artist:entry.artist,artwork:null};
+  }
+  async function importOfflineFile(file:File) {
+    if(offlineBusy)return;
+    setOfflineBusy(true);setOfflineError(null);
+    try{
+      await importLocalMedia(file,profile.id);
+      setOfflineRevision(value=>value+1);
+    }catch(problem){
+      setOfflineError(problem instanceof Error?problem.message:"Offline import failed.");
+    }finally{setOfflineBusy(false)}
+  }
+  async function deleteOfflineFile(entry:OfflineMediaEntry) {
+    if(!window.confirm("Permanently remove this local file from this device?"))return;
+    setOfflineBusy(true);setOfflineError(null);
+    try{
+      await removeLocalMedia(entry.id,profile.id);
+      if(active?.id===entry.id){
+        ++requestSeq.current;
+        setPlayerId(null);setActive(null);setQueue([]);setQueueCursorId(null);
+        setSession({...idleSession});setSourceType(null);
+        if(offlineBlobUrlRef.current){
+          URL.revokeObjectURL(offlineBlobUrlRef.current);
+          offlineBlobUrlRef.current=null;
+        }
+      }
+      setOfflineRevision(value=>value+1);
+    }catch(problem){
+      setOfflineError(problem instanceof Error?problem.message:"Offline delete failed.");
+    }finally{setOfflineBusy(false)}
+  }
+  function playOfflineFile(entry:OfflineMediaEntry) {
+    const tracks=offlineEntries.map(offlineTrack);
+    void play(offlineTrack(entry),0,false,tracks);
+  }
   function playCollection(tracks: Track[]) {
     if (!tracks.length) return;
     void play(tracks[0],0,false,tracks);
@@ -612,6 +670,10 @@ export function App() {
     if (!preserveQueue) curatedQueueRef.current = curatedQueue ?? null;
     playRecordedRef.current = -1;
     setPlayerId(null);
+    if(offlineBlobUrlRef.current){
+      URL.revokeObjectURL(offlineBlobUrlRef.current);
+      offlineBlobUrlRef.current=null;
+    }
     setStreamInfo(null);
     setCandidates([]);
     setCandidateIndex(0);
@@ -629,8 +691,35 @@ export function App() {
         ? restoreQueue(track,curatedQueue,allTracks)
         : restoreQueue(track,[],allTracks));
     }
-    setSession(previous => advanceSession(previous, { type:"SELECT", videoId: track.id, requestId }));
+    setSession(previous => advanceSession(previous, {
+      type:"SELECT",videoId:track.id,requestId,
+      ...(isOfflineMediaId(track.id)?{mode:"audio" as const}:{}),
+    }));
     try {
+      if(isOfflineMediaId(track.id)){
+        // Explicit user-imported, on-device media. Never call ytmusicapi for it
+        // and never route the file through a server or another application.
+        const offline=await openLocalMedia(track.id,profile.id);
+        if(requestId!==requestSeq.current)return;
+        if(document.createElement(offline.entry.kind).canPlayType(offline.entry.mimeType)==="")
+          throw new Error("This device cannot decode the selected local media format.");
+        const fileUrl=URL.createObjectURL(offline.blob);
+        if(requestId!==requestSeq.current){
+          URL.revokeObjectURL(fileUrl);return;
+        }
+        offlineBlobUrlRef.current=fileUrl;
+        const option:TransportCandidate={
+          mode:offline.entry.kind,key:"local:"+offline.entry.id,
+          stream:{url:fileUrl,mimeType:offline.entry.mimeType,bitrate:0},
+        };
+        setCandidates([option]);setCandidateIndex(0);
+        setResumeAt(Math.max(0,Math.floor(atSeconds)));
+        setSourceType("local_file");setPlayerId(track.id);
+        setSession(previous=>advanceSession(previous,{
+          type:"SWITCH",requestId,mode:offline.entry.kind,
+        }));
+        return;
+      }
       // Prefer directly usable media where available. Otherwise the provider-
       // restricted YouTube embed remains a best-effort, explicitly unverified option.
       const info = await getPlaybackOrGuest(track.id);
@@ -674,7 +763,7 @@ export function App() {
       if (requestId === requestSeq.current) {
         const msg = safeError(failure);
         setError(msg);
-        setFailedPlaybackVideoId(track.id);
+        setFailedPlaybackVideoId(isOfflineMediaId(track.id)?null:track.id);
         setSession(previous => advanceSession(previous,{ type:"BLOCKED",requestId,message:msg }));
       }
     } finally { if (requestId === requestSeq.current) setWorking(false); }
@@ -774,6 +863,10 @@ export function App() {
     },
   };
   function restoreCloudSnapshot(snapshot: LocalLibrary) {
+    if(offlineBlobUrlRef.current){
+      URL.revokeObjectURL(offlineBlobUrlRef.current);
+      offlineBlobUrlRef.current=null;
+    }
     // A user-approved cloud restore must never leave the previous profile's
     // active audio, queue, lyrics, search or pending network jobs running.
     detailRequests.current.cancel();
@@ -792,6 +885,10 @@ export function App() {
     setLibrary(snapshot);
   }
   function changeProfile(id: string) {
+    if(offlineBlobUrlRef.current){
+      URL.revokeObjectURL(offlineBlobUrlRef.current);
+      offlineBlobUrlRef.current=null;
+    }
     ++requestSeq.current;
     curatedQueueRef.current=null;
     playRecordedRef.current = -1;
@@ -896,6 +993,7 @@ export function App() {
       </div>
       <DesktopLibraryPanel playlists={profile.playlists} favorites={profile.favorites}
         history={profile.history} following={profile.following}
+        offlineCount={offlineEntries.length}
         onView={openLibraryView} onCreate={openCreatePlaylist}
         onOpenPlaylist={openSavedPlaylist} onPlay={track=>void play(track)}
         onArtist={openArtistSearch}/>
@@ -1174,7 +1272,7 @@ export function App() {
         <div className="library-toolbar"><h2>Your Library</h2>
           <span>Saved on this device · {profile.name}</span></div>
         <div className="platform-library-tabs" role="group" aria-label="Library subsections">
-          {(["all","playlists","liked","history","artists"] as LibraryView[]).map(view=>
+          {(["all","playlists","liked","history","artists","downloads"] as LibraryView[]).map(view=>
             <button type="button" key={view} aria-pressed={libraryView===view}
               onClick={()=>{setLibraryView(view);setSelectedPlaylist(null);}}>
               {libraryViewLabel(view)}
@@ -1227,6 +1325,11 @@ export function App() {
             <div className="playlist-cover"><ArtworkMosaic playlist={list} catalog={allTracks}/></div>
             <strong>{list.name}</strong><span>{list.trackIds.length} songs</span></button>)}
         </div>)}
+        {(libraryView==="all"||libraryView==="downloads")&&
+          <OfflineLibraryPanel entries={offlineEntries} loading={offlineLoading}
+            busy={offlineBusy} error={offlineError}
+            onImport={file=>void importOfflineFile(file)}
+            onPlay={playOfflineFile} onRemove={entry=>void deleteOfflineFile(entry)}/>}
         {(libraryView==="all"||libraryView==="liked")&&
           <section className="platform-library-subsection">
             <Shelf title="Liked Songs" tracks={profile.favorites} onPlay={play} activeId={active?.id}/>
@@ -1502,7 +1605,9 @@ export function App() {
       <div className="player-details">
         <div className="small-art"><Cover track={active}/></div>
         <div className="player-title"><strong>{active.title}</strong><span>{active.artist}</span></div>
-        <button type="button" className="icon-button" aria-label={likedIds.has(active.id)?"Unlike track":"Like track"}
+        <button type="button" className="icon-button" aria-label={isOfflineMediaId(active.id)?"Local file not synced to likes":
+          likedIds.has(active.id)?"Unlike track":"Like track"}
+          disabled={isOfflineMediaId(active.id)}
           aria-pressed={likedIds.has(active.id)}
           onClick={()=>apply(l=>toggleFavorite(l,active))}>
           <Glyph name={likedIds.has(active.id)?"heart-filled":"heart"}/></button>
@@ -1551,6 +1656,8 @@ export function App() {
         <button type="button" className="icon-plain" aria-label={showLyrics?"Hide lyrics":"Show lyrics"}
           aria-pressed={showLyrics} onClick={()=>setShowLyrics(v=>!v)}><Glyph name="lyrics"/></button>
         <button type="button" className="icon-plain" aria-label="Add to playlist"
+          disabled={isOfflineMediaId(active.id)}
+          title={isOfflineMediaId(active.id)?"Local media stays on this device":"Add to playlist"}
           onClick={()=>setPlaylistPicker(true)}><Glyph name="add-to-playlist"/></button>
         <button type="button" className="icon-plain" aria-label={showQueue?"Hide queue":"Show queue"}
           onClick={()=>setShowQueue(v=>!v)}><Glyph name="queue"/></button>
@@ -1559,9 +1666,11 @@ export function App() {
       </div>
       <div className="video">
         <div className="media-mode-toolbar">
-          <span><Glyph name="video"/> {streamMode === "embed"
-            ? "Public YouTube video · embedding subject to provider restrictions"
-            : "Experimental media stream · verified only after actual playback"}</span>
+          <span><Glyph name={streamMode==="audio"?"audio":"video"}/>
+            {isOfflineMediaId(active.id)?"Local file · on-device offline playback":
+              streamMode === "embed"
+              ? "Public YouTube video · embedding subject to provider restrictions"
+              : "Experimental media stream · verified only after actual playback"}</span>
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
             {candidates.some(item=>item.mode==="audio")&&<button type="button" className="mode-switch"
               aria-pressed={streamMode==="audio"} onClick={()=>chooseStreamMode("audio")}>
@@ -1595,7 +1704,8 @@ export function App() {
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
                 stream={activeCandidate.stream}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt}
-                volume={volume} onSignal={signal=>{
+                volume={volume} sourceName={isOfflineMediaId(active.id)?"Local offline":"YTMusic"}
+                onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex,session.requestId);
                 }}/>
             : <div className="in-app-player-loading" role="status">
