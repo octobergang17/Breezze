@@ -31,7 +31,7 @@ npm run build
 npm run test:gateway
 ```
 
-Native shell projects and packaging still require SDK setup and real device tests. No production build is verified. See [architecture decision](docs/architecture/ADR-001-web-core.md) and [platform matrix](docs/architecture/PLATFORM_MATRIX.md). The historical ZIP is preserved until its original code and brand assets can be inspected.
+Native shell projects and packaging still require SDK setup and real device tests. No production build is verified. See [architecture decision](docs/architecture/ADR-001-web-core.md) and [platform matrix](docs/architecture/PLATFORM_MATRIX.md). The historical integration ZIP is retained as reference only; the newer user-supplied Breezze-main.zip provided the official brand artwork now used by the React UI.
 
 ## Product direction (November 2026)
 
