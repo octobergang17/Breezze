@@ -31,6 +31,11 @@ def dispatch(source: YTMusicSource, target: str) -> tuple[int, object]:
             return 200, source.charts(one("country", "ZZ"))
         if uri.path == "/v1/moods":
             return 200, source.moods()
+        # When ytmusicapi.get_song is unavailable without account auth,
+        # the caller can request a *public* iframe attempt without any
+        # Google login. The embedded player enforces its own restrictions.
+        if uri.path.startswith("/v1/playback/") and one("guest") == "1":
+            return 200, source.guest_playback(uri.path[len("/v1/playback/"):])
         for prefix, action in (
             ("/v1/artist/", source.artist),
             ("/v1/album/", source.album),
