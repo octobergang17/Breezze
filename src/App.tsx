@@ -792,13 +792,13 @@ export function App() {
         <div className="media-mode-toolbar">
           <span><Glyph name="video"/> sigma67/ytmusicapi playback</span>
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
-            {!!streamInfo.audio&&<button type="button" className="mode-switch"
+            {candidates.some(item=>item.mode==="audio")&&<button type="button" className="mode-switch"
               aria-pressed={streamMode==="audio"} onClick={()=>chooseStreamMode("audio")}>
               <Glyph name="audio"/> Audio</button>}
-            {!!streamInfo.video&&<button type="button" className="mode-switch"
+            {candidates.some(item=>item.mode==="video")&&<button type="button" className="mode-switch"
               aria-pressed={streamMode==="video"} onClick={()=>chooseStreamMode("video")}>
               <Glyph name="video"/> Video</button>}
-            {!!streamInfo.embedUrl&&<button type="button" className="mode-switch"
+            {candidates.some(item=>item.mode==="embed")&&<button type="button" className="mode-switch"
               aria-pressed={streamMode==="embed"} onClick={()=>chooseStreamMode("embed")}>
               <Glyph name="video"/> Embedded video</button>}
             {alternate&&<button type="button" className="mode-switch"
@@ -807,23 +807,48 @@ export function App() {
                 alternateType?.toLowerCase().includes("song")?"song":"song/video"}</button>}
           </div>
         </div>
-        {streamMode === "embed" && !!streamInfo.embedUrl
+        {activeCandidate?.mode === "embed"
           ? <YouTubePlayer ref={player} key={playerId+"-"+session.requestId+"-embed"}
               videoId={playerId} startSeconds={resumeAt} onSignal={signal=>{
-                handleMediaSignal(signal);
+                handleMediaSignal(signal,candidateIndex);
               }}/>
-          : (streamMode === "audio" ? streamInfo.audio : streamInfo.video)
-            ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+streamMode}
-                stream={(streamMode === "audio" ? streamInfo.audio : streamInfo.video)!}
-                kind={streamMode === "audio" ? "audio" : "video"} startSeconds={resumeAt} onSignal={signal=>{
-                  handleMediaSignal(signal);
+          : activeCandidate?.stream
+            ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
+                stream={activeCandidate.stream}
+                kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} onSignal={signal=>{
+                  handleMediaSignal(signal,candidateIndex);
                 }}/>
-            : <p role="status">Selected media format is unavailable.</p>}
+            : <p role="status">No supported media format is available.</p>}
         {/* Actual playback status is derived from HTMLMediaElement/iframe events only. */}
         <div className="player-status" role="status">Playback: {session.phase}
-          {sourceType&&<span> · {sourceType.replace(/_/g," ")}</span>}</div>
+          {sourceType&&<span> · {sourceType.replace(/_/g," ")}</span>}
+          {candidates.length>1&&<span> · Source {candidateIndex+1}/{candidates.length}</span>}
+          {(session.phase==="error"||session.phase==="blocked")&&active&&
+            <button type="button" className="retry-playback" onClick={()=>void play(active,session.positionSeconds,true)}>
+              <Glyph name="refresh"/> Retry</button>}
+        </div>
       </div>
     </section>}
+
+    {showQueue&&<div className="queue-drawer-shade" role="presentation"
+      onClick={()=>setShowQueue(false)}>
+      <section className="queue-drawer" role="dialog" aria-modal="true" aria-label="Now Playing queue"
+        onClick={event=>event.stopPropagation()}>
+        <div className="section-toolbar">
+          <div><h2>Up Next</h2><p>{queue.length} real tracks in your queue</p></div>
+          <button type="button" className="icon-plain" aria-label="Close queue"
+            onClick={()=>setShowQueue(false)}><Glyph name="close"/></button>
+        </div>
+        {queue.length ? <ol className="drawer-list">{queue.map((track,index)=><li key={track.id+"-"+index}>
+          <button type="button" className="track-main" aria-current={active?.id===track.id?"true":undefined}
+            onClick={()=>{setShowQueue(false);void play(track,0,true);}}>
+            <span className="track-thumb"><Cover track={track}/></span>
+            <span className="track-meta"><strong>{track.title}</strong><small>{track.artist}</small></span>
+            {active?.id===track.id&&<Glyph name="audio"/>}
+          </button>
+        </li>)}</ol> : <p className="empty">Your queue is empty. Play any discovered song.</p>}
+      </section>
+    </div>}
 
     {showLyrics&&active&&<div className="modal-shade" role="presentation"
       onClick={()=>setShowLyrics(false)}>
