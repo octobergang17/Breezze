@@ -516,6 +516,7 @@ export function App() {
   const heroTrack = active || shelves.flatMap(s => s.tracks)[0] || newMusic[0] || null;
 
   return <div className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
+    <a className="skip-to-main" href="#main">Skip to main content</a>
     {profile.preferences.ambientEffects && heroTrack?.artwork &&
       <div className="ambient-backdrop" aria-hidden="true"
         style={{ backgroundImage: "url(" + JSON.stringify(heroTrack.artwork).slice(1,-1) + ")" }}/>}
@@ -542,7 +543,7 @@ export function App() {
       <p className="sidebar-foot">Breezze V8 · No advertisements · No subscriptions</p>
     </aside>
 
-    <main id="main" className="main">
+    <main id="main" className="main" tabIndex={-1}>
       <header className="top-bar">
         <div className="header-title">
           <div className="mobile-brand"><img src="/brand/breezze-logo-white.svg" alt="Breezze"/></div>
@@ -594,20 +595,41 @@ export function App() {
           </div>
           <div className="hero-art">{heroTrack && <Cover track={heroTrack}/>}</div>
         </div>
+        <div className="feed-controls">
+          <p aria-live="polite">
+            {loading ? "Refreshing public music discovery…" :
+              "Recommendations based on this Breezze profile, not another person's YouTube account."}
+          </p>
+          <button type="button" className="action" disabled={loading}
+            aria-label="Refresh music recommendations"
+            onClick={() => {
+              lastRefreshRef.current = Date.now();
+              setFeedRevision(revision=>revision+1);
+            }}>Refresh music</button>
+        </div>
         <div className="mood-scroll" role="group" aria-label="Listening moods">
           {MOODS.map(mood => <button key={mood} type="button"
             aria-pressed={profile.mood===mood} onClick={() => moodSelect(mood)}>{mood}</button>)}
         </div>
         <Shelf title="Listen again" tracks={profile.history} onPlay={play} activeId={active?.id}/>
         <Shelf title="Liked songs" tracks={profile.favorites} onPlay={play} activeId={active?.id}/>
+        {!!personalizedMix.length && <Shelf
+          title={profile.favorites.length || historyForRanking.length || profile.following.length
+            ? "Made for you" : "Discover something new"}
+          subtitle="Fresh real YouTube Music results ranked for this local profile"
+          tracks={personalizedMix} onPlay={play} activeId={active?.id}/>}
         {profile.mood!=="All" && <Shelf title={profile.mood+" discovery"} subtitle={"Real search results for "+profile.mood+" music"}
           tracks={moodTracks} onPlay={play} activeId={active?.id}/>}
         {loading && !shelves.length && <LoadingShelves/>}
         {shelves.map((shelf,index)=><Shelf key={shelf.title+index} title={shelf.title}
-          tracks={profile.favorites.length ? rankRecommendations(shelf.tracks,profile.favorites).map(x=>x.track):shelf.tracks}
+          tracks={personalize(shelf.tracks)}
           onPlay={play} activeId={active?.id}/>)}
-        <Shelf title="Global music charts" subtitle="YouTube Music charts, not a fabricated ranking"
+        <Shelf title="Global music charts"
+          subtitle="Public worldwide YouTube Music charts (not your Google account)"
           tracks={charts} onPlay={play} activeId={active?.id}/>
+        <Shelf title="Trending you might like"
+          subtitle="Public charts and trending music ranked from your listening and likes"
+          tracks={trendingForProfile} onPlay={play} activeId={active?.id}/>
         {relatedShelves.map((s,i)=><Shelf key={"related"+i+s.title} title={s.title}
           tracks={s.tracks} onPlay={play} activeId={active?.id}/>)}
         {!!newAlbums.length&&<section className="shelf" aria-label="New albums and singles">
@@ -619,7 +641,8 @@ export function App() {
             <strong>{item.title}</strong><small>{item.subtitle}</small>
           </button>)}</div>
         </section>}
-        <Shelf title="Trending music videos & discoveries" tracks={newMusic} onPlay={play} activeId={active?.id}/>
+        <Shelf title="Trending music videos & discoveries" tracks={personalize(newMusic)}
+          onPlay={play} activeId={active?.id}/>
         {!!featuredArtists.length && <section className="shelf artist-spotlight">
           <h2>Artists in your music</h2><p>Genuine provider artwork and artist names</p>
           <div className="artist-grid">{featuredArtists.map((card,i)=><button className="artist-card" type="button"
@@ -811,7 +834,10 @@ export function App() {
           <div><span className="eyebrow">ON-DEVICE PROFILE</span><h2>{profile.name}</h2>
             <p>Each local profile has independent favorites, history, playlists and mood settings.</p></div></div>
         <section className="setting-group"><h3>Switch profile</h3>
-          <p>These are local profiles, not synced cloud accounts. Cloud login is not configured.</p>
+          <p>These are separate ON-DEVICE profiles, not cloud accounts. Each profile has
+            its own likes, history, playlists and recommendation signals. Your Google
+            Music cookies are never shared with these profiles or sent to the browser.
+            Cloud login and cross-device sync are not implemented.</p>
           <div className="profile-list">{library.profiles.map(p=><button type="button" key={p.id}
             className={p.id===profile.id?"active-profile":""} onClick={()=>changeProfile(p.id)}>
             <Glyph name="account-switch"/>{p.name}{p.id===profile.id?" · Current":""}</button>)}</div>
