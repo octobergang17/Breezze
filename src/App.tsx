@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
 import { SOURCES, SOURCE_LABELS } from "./domain/sourceCapabilities";
 import { makeHomeMixes, quickPickTracks, speedDialTracks } from "./domain/homeCuration";
 import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { FeaturedHero } from "./ui/FeaturedHero";
+import { DesktopLibraryPanel } from "./ui/DesktopLibraryPanel";
+import { MobileSamples } from "./ui/MobileSamples";
+import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
+  type AppPage, type LibraryView } from "./domain/adaptiveNavigation";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
@@ -27,16 +32,16 @@ import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, complet
   toggleSpeedDialPin,
   toggleInterest, GENRES, MOODS, type LocalLibrary, type LibraryPlaylist, type Mood } from "./domain/localLibrary";
 
-type Page = "home" | "new" | "library" | "search" | "activity" | "profile" | "artist" | "album" | "providerPlaylist";
-type Navigation = { id: Page; label: string; icon: BreezzeIconName };
-const DESKTOP_NAV: Navigation[] = [
-  { id: "home", label: "Home", icon: "home" },
-  { id: "new", label: "Explore", icon: "explore" },
-  { id: "search", label: "Search", icon: "search" },
-  { id: "library", label: "Your Library", icon: "library" },
-];
-// All four primary sections must be reachable on phones, not desktop only.
-const MOBILE_NAV = DESKTOP_NAV;
+type Page = AppPage;
+// Desktop workspace and mobile tab navigation deliberately have different
+// information architecture; neither duplicates unimplemented features.
+const DESKTOP_NAV = DESKTOP_PAGES;
+const MOBILE_NAV = MOBILE_PAGES;
+const MOBILE_BREAKPOINT = 920;
+function initialMobileShell(): boolean {
+  if (Capacitor.getPlatform() === "ios" || Capacitor.getPlatform() === "android") return true;
+  return typeof window !== "undefined" && window.innerWidth <= MOBILE_BREAKPOINT;
+}
 
 function Glyph({ name, cls = "" }: { name: BreezzeIconName; cls?: string }) {
   return <img className={"nav-symbol " + cls} src={iconUrl(name)} alt="" aria-hidden="true"/>;
@@ -168,6 +173,23 @@ export function App() {
   const profile = currentProfile(library);
   const [storageWarning, setStorageWarning] = useState(false);
   const [page, setPage] = useState<Page>("home");
+  const [mobileShell,setMobileShell] = useState(initialMobileShell);
+  const [libraryView,setLibraryView] = useState<LibraryView>("all");
+  const [sampleCards,setSampleCards] = useState<CatalogCard[]>([]);
+  const [sampleError,setSampleError] = useState<string|null>(null);
+  const [sampleLoading,setSampleLoading] = useState(false);
+  const [sampleRevision,setSampleRevision] = useState(0);
+  useEffect(()=>{
+    if (Capacitor.getPlatform() === "ios" || Capacitor.getPlatform() === "android") {
+      setMobileShell(true);
+      return;
+    }
+    const query=window.matchMedia("(max-width: "+MOBILE_BREAKPOINT+"px)");
+    const listener=()=>setMobileShell(query.matches);
+    listener();
+    query.addEventListener("change",listener);
+    return ()=>query.removeEventListener("change",listener);
+  },[]);
   const [shelves, setShelves] = useState<Shelf[]>([]);
   const [newMusic, setNewMusic] = useState<Track[]>([]);
   const [tasteState, setTasteState] = useState<{profileId: string; tracks: Track[]}>({
@@ -453,6 +475,26 @@ export function App() {
     return () => controller.abort();
   }, [profile.mood]);
 
+  // Samples is a real provider video discovery screen, never a simulated
+  // autoplay preview. Its items play in Breezze's existing media renderer.
+  useEffect(()=>{
+    if(page!=="samples") return;
+    const controller=new AbortController();
+    setSampleLoading(true);setSampleError(null);
+    const seed=(profile.following[0] || profile.interests[0] || "new music").slice(0,70);
+    void searchCatalog(seed+" music video","videos",controller.signal)
+      .then(cards=>{
+        if(!controller.signal.aborted) setSampleCards(
+          cards.filter(card=>card.category==="videos"&&card.playable));
+      }).catch(()=>{
+        if(!controller.signal.aborted){
+          setSampleError("Video discovery is unavailable. Try again.");
+          setSampleCards([]);
+        }
+      }).finally(()=>{if(!controller.signal.aborted)setSampleLoading(false)});
+    return ()=>controller.abort();
+  },[page,profile.id,profile.following[0],profile.interests[0],sampleRevision]);
+
   useEffect(() => {
     if (page !== "search" || !searchText.trim()) {
       setSearchResults([]); setCatalogResults([]); setArtistResults([]); setSearching(false);
@@ -477,7 +519,22 @@ export function App() {
   }, [page, searchText, category]);
 
   function switchPage(destination: Page) {
-    setPage(destination); setSelectedPlaylist(null); setError(""); setFailedPlaybackVideoId(null); setExpandedPlayer(false);
+    setPage(destination);setSelectedPlaylist(null);setError("");
+    setFailedPlaybackVideoId(null);setExpandedPlayer(false);
+    if(destination!=="library") setLibraryView("all");
+  }
+  function openLibraryView(view: LibraryView) {
+    switchPage("library");setLibraryView(view);
+  }
+  function openSavedPlaylist(id: string) {
+    switchPage("library");setLibraryView("playlists");setSelectedPlaylist(id);
+  }
+  function openArtistSearch(artist: string) {
+    switchPage("search");setSearchText(artist);setCategory("artists");
+  }
+  function openCreatePlaylist() {
+    switchPage("library");setLibraryView("playlists");
+    // The existing create form is kept visible, not a decorative dialog.
   }
   function playCollection(tracks: Track[]) {
     if (!tracks.length) return;
@@ -727,7 +784,8 @@ export function App() {
   const heroTrack = profile.history[0] || personalizedMix[0] ||
     homeQuickPicks[0] || newMusic[0] || shelves.flatMap(s => s.tracks)[0] || null;
 
-  return <div className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
+  return <div data-shell={mobileShell?"mobile":"desktop"}
+    className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
     <a className="skip-to-main" href="#main">Skip to main content</a>
     {profile.preferences.ambientEffects && heroTrack?.artwork &&
       <div className="ambient-backdrop" aria-hidden="true"
@@ -742,7 +800,7 @@ export function App() {
           <Glyph name={item.icon}/><span>{item.label}</span>
         </button>)}
       </nav>
-      <div className="library-shortcuts">
+      <div className="library-shortcuts legacy-library-shortcuts">
         <div className="shortcut-head"><strong>Your playlists</strong>
           <button type="button" className="icon-plain" aria-label="Create playlist"
             onClick={() => switchPage("library")}><Glyph name="plus"/></button>
@@ -752,7 +810,12 @@ export function App() {
           <Glyph name="playlists"/><span>{list.name}</span>
         </button>)}
       </div>
-      <p className="sidebar-foot">Breezze V8 · No advertisements · No subscriptions</p>
+      <DesktopLibraryPanel playlists={profile.playlists} favorites={profile.favorites}
+        history={profile.history} following={profile.following}
+        onView={openLibraryView} onCreate={openCreatePlaylist}
+        onOpenPlaylist={openSavedPlaylist} onPlay={track=>void play(track)}
+        onArtist={openArtistSearch}/>
+      <p className="sidebar-foot">Breezze V8 · Your music, in one place</p>
     </aside>
 
     <main id="main" className="main" tabIndex={-1}>
@@ -761,10 +824,14 @@ export function App() {
           <div className="mobile-brand"><img src="/brand/breezze-logo-white.svg" alt="Breezze"/></div>
           <span className="eyebrow">BREEZZE · YOUR MUSIC</span>
           <h1>{page==="home"?"Listen now":page==="new"?"Explore":page==="library"?"Your Library":
-            page==="search"?"Search":page==="activity"?"Activity":page==="profile"?"Your profile":
+            page==="search"?"Search":page==="samples"?"Samples":page==="activity"?"Activity":page==="profile"?"Your profile":
             page==="artist"?(artistDetail?.title||"Artist"):albumDetail?.title||"Album"}</h1>
         </div>
         <div className="top-actions">
+          <button type="button" className="header-icon mobile-top-search"
+            aria-label="Search songs, artists and albums" onClick={()=>switchPage("search")}>
+            <Glyph name="search"/>
+          </button>
           <button type="button" className="header-icon" aria-label={unread ? unread+" unread activity notifications" : "Activity"}
             onClick={() => switchPage("activity")}><Glyph name="notifications"/>
             {unread>0&&<span className="unread-dot" aria-hidden="true"/>}</button>
@@ -1408,8 +1475,8 @@ export function App() {
 
     <nav className="bottom-nav" aria-label="Mobile navigation">
       {MOBILE_NAV.map(item=><button type="button" key={item.id}
-        aria-current={page===item.id?"page":undefined}
-        onClick={()=>switchPage(item.id)}><Glyph name={item.icon}/><span>{item.label==="Your Library"?"Library":item.label}</span></button>)}
+        aria-current={activeMobileNavigation(page)===item.id?"page":undefined}
+        onClick={()=>switchPage(item.id)}><Glyph name={item.icon}/><span>{item.label}</span></button>)}
     </nav>
   </div>;
 }
