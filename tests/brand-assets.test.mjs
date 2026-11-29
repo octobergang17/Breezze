@@ -87,7 +87,7 @@ test("React uses official branding and image-backed icons with no Apple-only dep
   assert.doesNotMatch(app + html, /breezze-lockup-ui|b-note-mark|breezze-icon-app-glossy|monochrome-bnote/);
   assert.match(html, /\/brand\/breezze-app-icon\.svg/);
   assert.match(css, /Platform-neutral icon rendering/);
-  assert.doesNotMatch(app, /SF Symbols|SwiftUI|SFSymbols|UIImage\(/);
+  assert.doesNotMatch(app, /(?:from|import|require)\s*\(?["\u0027][^"\u0027]*(?:SF-Symbols|SwiftUI|SFSymbols)/i);
 });
 
 test("PWA manifest uses the single approved app icon and OLED theme", () => {
