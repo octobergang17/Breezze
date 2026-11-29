@@ -527,7 +527,17 @@ class NativeGuestDiscovery:
             if len(data) > MAX_BYTES:
                 raise GuestDiscoveryUnavailable("Catalog response exceeded size limit")
             return json.loads(data)
-        except (OSError, HTTPError, URLError, TimeoutError, ValueError):
+        except HTTPError as error:
+            # Expose only coarse HTTP categories; never echo upstream bodies,
+            # signed URLs, account headers or any provider error message.
+            if error.code in (401, 403):
+                raise GuestDiscoveryUnavailable("Public catalog upstream access restricted") from None
+            if error.code == 400:
+                raise GuestDiscoveryUnavailable("Public catalog upstream rejected request") from None
+            if error.code == 429:
+                raise GuestDiscoveryUnavailable("Public catalog upstream rate limited") from None
+            raise GuestDiscoveryUnavailable("Public catalog temporarily unavailable") from None
+        except (OSError, URLError, TimeoutError, ValueError):
             raise GuestDiscoveryUnavailable("Public catalog temporarily unavailable") from None
 
     def _client_config(self) -> tuple[str, str]:
