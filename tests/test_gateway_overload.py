@@ -5,10 +5,7 @@ import unittest
 from http.server import ThreadingHTTPServer
 
 from services.ytmusicapi_gateway.server import make_handler
-from tests.test_public_session_boundary import PublicSource
-
-
-class BlockingSource(PublicSource):
+class BlockingSource:
     def __init__(self):
         self.entered = threading.Event()
         self.release = threading.Event()
@@ -35,7 +32,7 @@ class GatewayOverloadTests(unittest.TestCase):
     def test_bad_limits_fail_before_server_starts(self):
         for limit in (0, -1, 33, "8", True):
             with self.subTest(limit=limit), self.assertRaises(ValueError):
-                make_handler(PublicSource(), max_upstream=limit)
+                make_handler(BlockingSource(), max_upstream=limit)
 
     def test_second_upstream_request_returns_503_while_health_stays_live(self):
         source = BlockingSource()
