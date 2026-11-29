@@ -39,5 +39,6 @@ jobs:
           name: breezze-responsive-ui-evidence
           path: |
             test-results/
+            playwright-report/
           if-no-files-found: ignore
           retention-days: 7
