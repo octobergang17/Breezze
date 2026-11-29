@@ -746,7 +746,7 @@ export function App() {
           : (streamMode === "audio" ? streamInfo.audio : streamInfo.video)
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+streamMode}
                 stream={(streamMode === "audio" ? streamInfo.audio : streamInfo.video)!}
-                kind={streamMode} startSeconds={resumeAt} onSignal={signal=>{
+                kind={streamMode === "audio" ? "audio" : "video"} startSeconds={resumeAt} onSignal={signal=>{
                   handleMediaSignal(signal);
                 }}/>
             : <p role="status">Selected media format is unavailable.</p>}
