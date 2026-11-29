@@ -53,6 +53,7 @@ def dispatch(source: YTMusicSource, target: str, *,
         allowed_params = {
             "/health": frozenset(),
             "/ready": frozenset(),
+            "/v1/catalog-status": frozenset(),
             "/v1/search": frozenset(("q", "filter")),
             "/v1/suggestions": frozenset(("q",)),
             "/v1/home": frozenset(("limit",)),
@@ -76,6 +77,19 @@ def dispatch(source: YTMusicSource, target: str, *,
         one = lambda key, default="": q.get(key, [default])[0]
         if uri.path == "/health":
             return 200, {"ok": True, "source": "ytmusicapi", "mediaStored": False, "authentication": "public-only"}
+        if uri.path == "/v1/catalog-status":
+            native = getattr(source.client, "native", None)
+            stats = native.public_page_stats() if native is not None else {}
+            # Diagnostics expose aggregate public-page counts ONLY; no search
+            # strings, IDs, tokens, user history, media URLs or credentials.
+            return 200, {
+                "engine": "breezze-native-guest" if native is not None else "public-legacy",
+                "authentication": "public-only",
+                "publicMetadataOnly": True,
+                "audioVerified": False,
+                "offlineCatalogAvailable": False,
+                "publicPageCache": stats,
+            }
         if uri.path == "/v1/search":
             return 200, source.search(one("q"), one("filter", None))
         if uri.path == "/v1/suggestions":
