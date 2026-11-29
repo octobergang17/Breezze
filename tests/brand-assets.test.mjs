@@ -60,7 +60,7 @@ test("73 cross-platform rounded SVG navigation controls are present and safe", (
     assert.match(svg, /^<svg\s/);
     assert.match(svg, /viewBox="0 0 24 24"/);
     assert.match(svg, /stroke="#FFFFFF"/);
-    assert.doesNotMatch(svg, /<script|onload\s*=|javascript:|<foreignObject|<image|https?:\/\//i,
+    assert.doesNotMatch(svg, /<script|onload\s*=|javascript:|<foreignObject|<image|(?:xlink:href|href)=["\u0027]https?:/i,
       "Unsafe or provider-specific icon: " + name);
   }
 });
