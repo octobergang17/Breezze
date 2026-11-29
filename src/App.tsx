@@ -243,6 +243,8 @@ export function App() {
   const [providerMoodError,setProviderMoodError] = useState<string|null>(null);
   const [providerMoodRevision,setProviderMoodRevision] = useState(0);
   const radioQueueOverrideRef=useRef(false);
+  const radioAbortRef=useRef<AbortController|null>(null);
+  useEffect(()=>()=>radioAbortRef.current?.abort(),[]);
   const [radioLoading,setRadioLoading] = useState(false);
   const [radioError,setRadioError] = useState<string|null>(null);
   const [searchText, setSearchText] = useState("");
@@ -700,9 +702,12 @@ export function App() {
     if(!active||isOfflineMediaId(active.id)||radioLoading)return;
     const currentId=active.id;
     const requestId=requestSeq.current;
+    radioAbortRef.current?.abort();
+    const controller=new AbortController();
+    radioAbortRef.current=controller;
     setRadioLoading(true);setRadioError(null);
     try{
-      const tracks=await getSongRadio(currentId);
+      const tracks=await getSongRadio(currentId,controller.signal);
       if(requestId!==requestSeq.current)return;
       const seen=new Set<string>([currentId]);
       const upcoming=tracks.filter(track=>{
@@ -718,9 +723,13 @@ export function App() {
       curatedQueueRef.current=null;
       setShowQueue(true);
     }catch(error){
-      if(requestId===requestSeq.current)setRadioError(safeError(error));
+      if(requestId===requestSeq.current && !controller.signal.aborted)
+        setRadioError(safeError(error));
     }finally{
-      setRadioLoading(false);
+      if(radioAbortRef.current===controller){
+        radioAbortRef.current=null;
+        setRadioLoading(false);
+      }
     }
   }
   function playCollection(tracks: Track[]) {
@@ -733,6 +742,9 @@ export function App() {
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true) {
     const requestId = ++requestSeq.current;
+    radioAbortRef.current?.abort();
+    radioAbortRef.current=null;
+    setRadioLoading(false);setRadioError(null);
     // Early manual selection is a weak negative signal, not a failed play.
     if (active && track.id !== active.id &&
         ["playing", "paused", "buffering"].includes(session.phase) &&
@@ -949,6 +961,9 @@ export function App() {
     // A user-approved cloud restore must never leave the previous profile's
     // active audio, queue, lyrics, search or pending network jobs running.
     detailRequests.current.cancel();
+    artistMoreRequests.current.cancel();
+    radioAbortRef.current?.abort();radioAbortRef.current=null;
+    setRadioLoading(false);setArtistMore(null);setArtistMoreError(null);
     ++requestSeq.current;
     curatedQueueRef.current=null;playRecordedRef.current=-1;
     setPlayerId(null);setStreamInfo(null);setCandidates([]);
@@ -969,6 +984,9 @@ export function App() {
       offlineBlobUrlRef.current=null;
     }
     ++requestSeq.current;
+    artistMoreRequests.current.cancel();
+    radioAbortRef.current?.abort();radioAbortRef.current=null;
+    setRadioLoading(false);setArtistMore(null);setArtistMoreError(null);
     curatedQueueRef.current=null;
     playRecordedRef.current = -1;
     setPlayerId(null); setStreamInfo(null); setCandidates([]); setShowQueue(false);
