@@ -51,3 +51,14 @@ tmp/
 *.db
 *.log
 .DS_Store
+
+# Private ytmusicapi browser/OAuth session files (NEVER commit)
+oauth.json
+browser.json
+yt-music-oauth.json
+yt-music-browser.json
+yt music-oauth.json
+**/oauth.json
+**/browser.json
+**/ytmusic-oauth.json
+**/ytmusic-browser.json

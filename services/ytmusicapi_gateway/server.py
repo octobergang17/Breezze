@@ -92,7 +92,7 @@ def make_handler(source: YTMusicSource):
 
 
 def main():
-    from ytmusicapi import YTMusic
+    from .auth_config import make_ytmusic_client
 
     port = int(os.getenv("BREEZZE_GATEWAY_PORT", "8765"))
     if not 1 <= port <= 65535:
@@ -103,7 +103,9 @@ def main():
     # Direct descriptors are available in loopback development; no media is relayed.
     # Disable with BREEZZE_EXPERIMENTAL_DIRECT_AUDIO=0 for pure iframe testing.
     direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "1") == "1"
-    source = YTMusicSource(YTMusic(), direct_audio=direct)
+    # Guest mode remains the default; private OAuth is enabled only when all
+    # explicit server-side settings are provided. Never log session contents.
+    source = YTMusicSource(make_ytmusic_client(), direct_audio=direct)
     httpd = ThreadingHTTPServer((host, port), make_handler(source))
     print(f"Breezze ytmusicapi gateway listening at http://{host}:{port} (no media storage)")
     try:

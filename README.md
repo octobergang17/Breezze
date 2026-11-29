@@ -109,6 +109,17 @@ platform-specific blockers. The native compile smoke is manual-only and makes no
 release. The React web build and Python mock contracts do **not** prove real
 provider audio/video playback, Cloudflare/Railway deployment, or all Linux distros.
 
+## Optional private OAuth integration for local development
+
+The Python gateway can optionally construct an authenticated ytmusicapi client
+using a **private, user-approved OAuth token file** and matching Google OAuth
+client ID/secret from server-side environment variables. No credentials are
+required for guest playback. Configuration is documented in
+[private ytmusicapi OAuth setup](docs/architecture/YTMUSIC_PRIVATE_OAUTH_SETUP.md).
+This does not sign in every Breezze user automatically and must not use a
+shared personal Google account in a public gateway. No Google Cloud OAuth
+project/client or consent session has been created by this change.
+
 ## Guest video playback (no Google login)
 
 The app can fall back to public YouTube video playback when unauthenticated
