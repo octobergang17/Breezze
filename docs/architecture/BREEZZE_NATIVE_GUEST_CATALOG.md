@@ -21,7 +21,8 @@ replacement for YouTube Music Premium or playback entitlements.
 | Mood categories | Yes | Anonymous ytmusicapi on unrecognized page | 40 category tokens |
 | Mood playlists | Partial (parser) | Anonymous ytmusicapi | 0 native / existing provider reports 366 |
 | Up Next / song radio | Partial (conservative queue parser) | Anonymous ytmusicapi if fewer than 2 distinct songs | Native response incomplete |
-| Charts, related songs, artist extra releases, lyrics | Not migrated | Existing anonymous ytmusicapi | Retained API routes |
+| Charts (region-aware), related shelves, artist extra releases | Native attempt | Anonymous ytmusicapi on unsupported renderer | Mock contracts passed, live chart verification pending |
+| Lyrics and song credits | Not migrated | Existing anonymous ytmusicapi | Retained API routes |
 | Public video playback | Official visible YouTube iframe | In-app retry/recovery | Physical PLAYING events pending |
 | Catalog full audio and offline downloads | **Not delivered** | None without rights-appropriate transport | No real audio verification |
 
@@ -80,7 +81,10 @@ There is no attempted account restriction or ad bypass.
 - [x] Explicit permission-error fallback on experimental player requests
 - [x] Live metadata CI for category IDs, Home shelves and public details
 - [ ] Improve native mood-playlist and multi-item watch queue coverage
-- [ ] Port charts, related, lyrics, artist extra releases to independent parsers
+- [x] Add first-party parsers for regional charts, related shelves and artist
+      extra album releases, with anonymous fallback when upstream changes
+- [ ] Validate these expanded browse parsers live and complete lyrics / credits
+      migration with provider and copyright requirements
 - [ ] Run real iOS/Android/Windows/macOS/Linux browser and player acceptance
 - [ ] Obtain/verify legal full-track streaming and offline media entitlements,
       if commercial songs and downloads are required
