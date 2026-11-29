@@ -1,0 +1,67 @@
+/** Deterministic transport candidates. This does not fetch or store media. */
+export type TransportMode = "audio" | "video" | "embed";
+export interface FormatCandidate {
+  url: string;
+  mimeType: string;
+  bitrate: number;
+}
+export interface TransportCandidate {
+  mode: TransportMode;
+  key: string;
+  stream: FormatCandidate | null;
+}
+export interface PlaybackFormats {
+  audio?: FormatCandidate | null;
+  video?: FormatCandidate | null;
+  audioOptions?: FormatCandidate[] | null;
+  videoOptions?: FormatCandidate[] | null;
+  embedUrl?: string;
+}
+
+/** The browser capability predicate must be driven by HTMLMediaElement.canPlayType(). */
+export function transportCandidates(
+  info: PlaybackFormats, canPlay: (kind: "audio" | "video", mime: string) => boolean,
+): TransportCandidate[] {
+  const result: TransportCandidate[] = [];
+  const used = new Set<string>();
+  const from = (kind: "audio" | "video") => {
+    const options = kind === "audio" ? info.audioOptions : info.videoOptions;
+    const fallback = kind === "audio" ? info.audio : info.video;
+    const all = [...(Array.isArray(options) ? options : []), ...(fallback ? [fallback] : [])];
+    for (const candidate of all) {
+      if (!candidate || typeof candidate.url !== "string" ||
+          typeof candidate.mimeType !== "string" || !candidate.mimeType.startsWith(kind + "/") ||
+          used.has(candidate.url) || !canPlay(kind, candidate.mimeType)) continue;
+      used.add(candidate.url);
+      result.push({ mode: kind, key: kind + ":" + result.length, stream: candidate });
+    }
+  };
+  from("audio");
+  from("video");
+  if (info.embedUrl) result.push({ mode: "embed", key: "embed", stream: null });
+  return result;
+}
+export function nextCandidate(candidates: readonly TransportCandidate[],
+    attempted: ReadonlySet<number>): number | null {
+  const index = candidates.findIndex((candidate, i) =>
+    !!candidate && !attempted.has(i));
+  return index < 0 ? null : index;
+}
+/** Prefer source queue, otherwise return actual metadata from already discovered cards.
+ * Does not invent songs or require downloading any media.
+ */
+export function restoreQueue<T extends { id: string }>(
+  selected: T, provider: readonly T[], discovered: readonly T[], max = 100,
+): T[] {
+  const source = provider.some(track => track.id === selected.id) && provider.length > 1
+    ? provider : discovered;
+  const result: T[] = [], seen = new Set<string>();
+  for (const track of source) {
+    if (!track || typeof track.id !== "string" || seen.has(track.id)) continue;
+    seen.add(track.id);
+    result.push(track);
+    if (result.length >= max) break;
+  }
+  if (!seen.has(selected.id)) result.unshift(selected);
+  return result;
+}

@@ -34,6 +34,7 @@ def dispatch(source: YTMusicSource, target: str) -> tuple[int, object]:
         for prefix, action in (
             ("/v1/artist/", source.artist),
             ("/v1/album/", source.album),
+            ("/v1/playlist/", source.playlist),
             ("/v1/lyrics/", source.lyrics),
             ("/v1/related/", source.related),
             ("/v1/credits/", source.credits),

@@ -27,6 +27,11 @@ class Client:
         return {"name": "Artist", "id": i}
     def get_album(self, i):
         return {"title": "Album", "id": i}
+    def get_playlist(self, playlistId, limit):
+        self.calls.append(("playlist", playlistId, limit))
+        return {"title": "Provider chart", "tracks": [
+            {"videoId": ID, "title": "Chart track", "artists": [{"name": "Artist"}]}]}
+
     def get_watch_playlist(self, videoId, limit):
         return {"tracks": [{"videoId": videoId}], "limit": limit}
     def get_lyrics(self, i, timestamps):
@@ -54,6 +59,7 @@ class SourceContract(unittest.TestCase):
         for path in ["/health", "/v1/home", "/v1/search?q=Oasis",
                      "/v1/suggestions?q=Oasis", "/v1/explore",
                      "/v1/artist/UC12345", "/v1/album/MPREb_ABC",
+                     "/v1/playlist/PL4fGSI1pDJn61unMfmrUSz68RT8IFFnks",
                      "/v1/lyrics/MPLYt_AbCd", f"/v1/queue/{ID}"]:
             with self.subTest(path=path):
                 status, _ = dispatch(g, path)
@@ -126,6 +132,8 @@ class SourceContract(unittest.TestCase):
         g = YTMusicSource(Client())
         self.assertEqual(dispatch(g, "/v1/playback/foo")[0], 400)
         self.assertEqual(dispatch(g, "/v1/home?limit=oops")[0], 400)
+        self.assertEqual(dispatch(g, "/v1/playlist/..%2Fsecret")[0], 400)
+        self.assertEqual(dispatch(g, "/v1/playlist/invalid")[0], 400)
         self.assertEqual(dispatch(g, "/v1/search?q=")[0], 400)
 
     def test_upstream_error_no_secret_leak(self):

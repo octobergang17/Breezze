@@ -49,41 +49,43 @@ export interface YouTubePlayerHandle {
 let pendingAPI: Promise<YouTubeNamespace> | null = null;
 function obtainPlayerAPI(): Promise<YouTubeNamespace> {
   if (window.YT?.Player) return Promise.resolve(window.YT);
-  if (!pendingAPI) {
-    pendingAPI = new Promise<YouTubeNamespace>((resolve, reject) => {
-      let settled = false;
-      const timeout = window.setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        pendingAPI = null;
-        reject(new Error("YouTube player API timed out"));
-      }, 12000);
-      const previous = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = () => {
-        previous?.();
-        if (!settled && window.YT?.Player) {
-          settled = true;
-          clearTimeout(timeout);
-          resolve(window.YT);
-        }
-      };
-      if (!document.querySelector("script[data-breezze-youtube-player]")) {
-        const script = document.createElement("script");
-        script.async = true;
-        script.src = "https://www.youtube.com/iframe_api";
-        script.dataset.breezzeYoutubePlayer = "true";
-        script.onerror = () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timeout);
-          pendingAPI = null;
-          script.remove();
-          reject(new Error("Could not load the official YouTube player"));
-        };
-        document.head.appendChild(script);
-      }
-    });
-  }
+  if (pendingAPI) return pendingAPI;
+  pendingAPI = new Promise<YouTubeNamespace>((resolve, reject) => {
+    let settled = false;
+    const previous = window.onYouTubeIframeAPIReady;
+    const script = document.createElement("script");
+    script.async = true;
+    script.src = "https://www.youtube.com/iframe_api";
+    script.dataset.breezzeYoutubePlayer = "true";
+    const restore = () => {
+      if (window.onYouTubeIframeAPIReady === readyCallback)
+        window.onYouTubeIframeAPIReady = previous;
+    };
+    const fail = (message: string) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      restore();
+      script.remove();
+      pendingAPI = null;
+      reject(new Error(message));
+    };
+    const readyCallback = () => {
+      try { previous?.(); } catch { /* Other script handlers cannot break Breezze. */ }
+      if (settled || !window.YT?.Player) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      restore();
+      pendingAPI = null;
+      resolve(window.YT);
+    };
+    const timeout = window.setTimeout(() => fail("Video player took too long to load"), 12000);
+    window.onYouTubeIframeAPIReady = readyCallback;
+    // A failed/expired script must not make every later attempt time out.
+    document.querySelector("script[data-breezze-youtube-player]")?.remove();
+    script.onerror = () => fail("Video player script could not be loaded");
+    document.head.appendChild(script);
+  });
   return pendingAPI;
 }
 function validId(value: string): boolean { return /^[A-Za-z0-9_-]{11}$/.test(value); }

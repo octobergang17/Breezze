@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
+import { nextCandidate, restoreQueue, transportCandidates,
+  type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExplore, getHome, getCharts, getRelated, getLyrics, getPlayback, getQueueContext, getArtistDetail, getAlbumDetail,
+import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlayback, getQueueContext, getArtistDetail, getAlbumDetail,
   searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type Playback, type LyricSheet } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
@@ -21,7 +23,8 @@ const DESKTOP_NAV: Navigation[] = [
   { id: "search", label: "Search", icon: "search" },
   { id: "library", label: "Your Library", icon: "library" },
 ];
-const MOBILE_NAV = DESKTOP_NAV.filter(x => x.id !== "new");
+// All four primary sections must be reachable on phones, not desktop only.
+const MOBILE_NAV = DESKTOP_NAV;
 
 function Glyph({ name, cls = "" }: { name: BreezzeIconName; cls?: string }) {
   return <img className={"nav-symbol " + cls} src={iconUrl(name)} alt="" aria-hidden="true"/>;
@@ -131,6 +134,7 @@ export function App() {
   const [page, setPage] = useState<Page>("home");
   const [shelves, setShelves] = useState<Shelf[]>([]);
   const [newMusic, setNewMusic] = useState<Track[]>([]);
+  const [newAlbums, setNewAlbums] = useState<CatalogCard[]>([]);
   const [charts, setCharts] = useState<Track[]>([]);
   const [relatedShelves, setRelatedShelves] = useState<Shelf[]>([]);
   const [lyrics, setLyrics] = useState<LyricSheet | null>(null);
@@ -161,7 +165,12 @@ export function App() {
   const [session, setSession] = useState({ ...idleSession });
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [streamInfo, setStreamInfo] = useState<Playback | null>(null);
-  const [streamMode, setStreamMode] = useState<"audio" | "video" | "embed">("embed");
+  const [candidates, setCandidates] = useState<TransportCandidate[]>([]);
+  const [candidateIndex, setCandidateIndex] = useState(0);
+  const currentCandidateRef = useRef(0);
+  const attemptedCandidatesRef = useRef<Set<number>>(new Set());
+  const activeCandidate = candidates[candidateIndex] || null;
+  const streamMode = activeCandidate?.mode ?? "embed";
   const [resumeAt, setResumeAt] = useState(0);
   const [working, setWorking] = useState(false);
   const [expandedPlayer, setExpandedPlayer] = useState(false);
@@ -169,6 +178,14 @@ export function App() {
   const [repeatOne, setRepeatOne] = useState(false);
   const player = useRef<YouTubePlayerHandle | null>(null);
   const requestSeq = useRef(0);
+  useEffect(() => {
+    if (!showQueue) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowQueue(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [showQueue]);
 
   const apply = useCallback((fn: (previous: LocalLibrary) => LocalLibrary) => setLibrary(fn), []);
   useEffect(() => { setStorageWarning(!saveLibrary(library)); }, [library]);
@@ -204,7 +221,9 @@ export function App() {
     setLoading(true);
     void Promise.allSettled([
       getHome(cancel.signal).then(setShelves),
-      getExplore(cancel.signal).then(setNewMusic),
+      getExploreFeed(cancel.signal).then(feed => {
+        setNewMusic(feed.tracks); setNewAlbums(feed.albums);
+      }),
       getCharts("ZZ", cancel.signal).then(setCharts),
       searchCatalog("music", "artists", cancel.signal).then(setSpotlight),
     ]).then(results => {
@@ -256,34 +275,38 @@ export function App() {
     setWorking(true); setError("");
     setPlayerId(null);
     setStreamInfo(null);
+    setCandidates([]);
+    setCandidateIndex(0);
+    currentCandidateRef.current=0;
+    attemptedCandidatesRef.current=new Set();
     setLyrics(null);
     setRelatedShelves([]);
     setSession(previous => advanceSession(previous, { type:"SELECT", videoId: track.id, requestId }));
     try {
       const info = await getPlayback(track.id);
       if (requestId !== requestSeq.current) return;
-      const supports = (kind: "audio" | "video", mime?: string) =>
-        !!mime && document.createElement(kind).canPlayType(mime) !== "";
-      const usableAudio = info.audio && supports("audio", info.audio.mimeType);
-      const usableVideo = info.video && supports("video", info.video.mimeType);
-      const selectedMode = usableAudio ? "audio" : usableVideo ? "video" :
-        info.embedUrl ? "embed" : null;
-      if (!selectedMode)
-        throw new Error("ytmusicapi returned no supported playable media format (" + info.status + ").");
-      // Direct audio/video is sourced from get_song(). An iframe is a fallback
-      // renderer, NOT YouTube Data API and requires no official API key.
+      const options = transportCandidates(info, (kind, mime) =>
+        document.createElement(kind).canPlayType(mime) !== "");
+      if (!options.length)
+        throw new Error("ytmusicapi returned no compatible playable media (" + info.status + ").");
+      // Codec alternatives are tried before the provider-restricted iframe
+      // renderer. No other data provider or YouTube API credentials are used.
       setStreamInfo(info);
-      setStreamMode(selectedMode);
+      setCandidates(options);
+      setCandidateIndex(0);
+      currentCandidateRef.current=0;
+      attemptedCandidatesRef.current=new Set();
       setResumeAt(Math.max(0, Math.floor(atSeconds)));
       setActive(track); setPlayerId(track.id);
-      if (!preserveQueue) setAlternate(null);
+      if (!preserveQueue) {
+        setAlternate(null);
+        setQueue(restoreQueue(track, [], allTracks));
+      }
       try {
         const context: QueueContext = await getQueueContext(track.id);
         if (requestId !== requestSeq.current) return;
         if (!preserveQueue) {
-          const tracks = context.tracks.some(t => t.id === track.id)
-            ? context.tracks : [track, ...context.tracks];
-          setQueue(tracks.length ? tracks : [track]);
+          setQueue(restoreQueue(track, context.tracks, allTracks));
         }
         setAlternate(context.counterpart);
         setAlternateType(context.counterpartType);
@@ -299,7 +322,7 @@ export function App() {
           }).catch(() => { /* no related rails for this source */ });
         }
       } catch {
-        if (requestId === requestSeq.current && !preserveQueue) setQueue([track]);
+        // Keep already-discovered track metadata as the functional queue.
       }
     } catch (failure) {
       if (requestId === requestSeq.current) {
@@ -309,18 +332,47 @@ export function App() {
       }
     } finally { if (requestId === requestSeq.current) setWorking(false); }
   }
-  function chooseStreamMode(mode: "audio" | "video" | "embed") {
-    if (!streamInfo) return;
-    if (mode === "audio" && !streamInfo.audio) return;
-    if (mode === "video" && !streamInfo.video) return;
-    if (mode === "embed" && !streamInfo.embedUrl) return;
+  function selectCandidate(index: number) {
+    if (!candidates[index] || index === currentCandidateRef.current) return;
+    currentCandidateRef.current = index;
     setResumeAt(session.positionSeconds);
-    setStreamMode(mode);
+    setCandidateIndex(index);
+    setSession(previous => advanceSession(previous, {
+      type:"SWITCH", requestId:previous.requestId,
+      mode:candidates[index].mode === "audio" ? "audio" : "video",
+    }));
+    setError("");
   }
-  function handleMediaSignal(signal: import("./player/YouTubePlayer").YouTubePlayerSignal) {
+  function chooseStreamMode(mode: TransportMode) {
+    const index = candidates.findIndex(candidate => candidate.mode === mode);
+    if (index < 0) return;
+    attemptedCandidatesRef.current = new Set();
+    if (index === currentCandidateRef.current) {
+      player.current?.play();
+      return;
+    }
+    selectCandidate(index);
+  }
+  function handleMediaSignal(
+    signal: import("./player/YouTubePlayer").YouTubePlayerSignal,
+    emittedCandidate: number,
+  ) {
+    // Prevent unmounted media and late errors from cancelling a new source.
+    if (emittedCandidate !== currentCandidateRef.current) return;
+    if (signal.type==="ERROR" || signal.type==="BLOCKED") {
+      attemptedCandidatesRef.current.add(emittedCandidate);
+      const fallback = nextCandidate(candidates, attemptedCandidatesRef.current);
+      if (fallback !== null) {
+        selectCandidate(fallback);
+        return;
+      }
+    }
     const requestId = session.requestId;
     setSession(previous=>advanceSession(previous,{...signal,requestId}));
-    if(signal.type==="PLAYING" && active) apply(l=>recordPlay(l,active));
+    if(signal.type==="PLAYING" && active) {
+      setError("");
+      apply(l=>recordPlay(l,active));
+    }
     if(signal.type==="ENDED") {
       if(repeatOne){player.current?.seek(0);player.current?.play();}
       else if(next)void play(next);
@@ -329,7 +381,8 @@ export function App() {
       setError(signal.message);
   }
   function changeProfile(id: string) {
-    ++requestSeq.current; setPlayerId(null); setStreamInfo(null); setActive(null); setQueue([]); setAlternate(null);
+    ++requestSeq.current; setPlayerId(null); setStreamInfo(null); setCandidates([]); setShowQueue(false);
+    setActive(null); setQueue([]); setAlternate(null);
     setSession({ ...idleSession }); setExpandedPlayer(false); setSelectedPlaylist(null);
     apply(previous => switchLocalProfile(previous, id)); switchPage("home");
   }
@@ -449,7 +502,16 @@ export function App() {
           tracks={charts} onPlay={play} activeId={active?.id}/>
         {relatedShelves.map((s,i)=><Shelf key={"related"+i+s.title} title={s.title}
           tracks={s.tracks} onPlay={play} activeId={active?.id}/>)}
-        <Shelf title="Explore music videos & releases" tracks={newMusic} onPlay={play} activeId={active?.id}/>
+        {!!newAlbums.length&&<section className="shelf" aria-label="New albums and singles">
+          <h2>New albums & singles</h2>
+          <div className="catalog-grid">{newAlbums.slice(0,12).map(item=><button
+            className="catalog-card" key={item.id} type="button" onClick={()=>openAlbum(item)}>
+            <span className="catalog-art">{item.artwork?<img src={item.artwork} alt=""/>:
+              <Glyph name="albums"/>}</span>
+            <strong>{item.title}</strong><small>{item.subtitle}</small>
+          </button>)}</div>
+        </section>}
+        <Shelf title="Trending music videos & discoveries" tracks={newMusic} onPlay={play} activeId={active?.id}/>
         {!!featuredArtists.length && <section className="shelf artist-spotlight">
           <h2>Artists in your music</h2><p>Genuine provider artwork and artist names</p>
           <div className="artist-grid">{featuredArtists.map((card,i)=><button className="artist-card" type="button"
@@ -472,7 +534,16 @@ export function App() {
           </div>
         </div>
         {loading&&!newMusic.length&&<LoadingShelves/>}
-        <Shelf title="New releases & video discoveries" tracks={newMusic} onPlay={play} activeId={active?.id}/>
+        {!!newAlbums.length&&<section className="shelf" aria-label="Fresh album releases">
+          <h2>Fresh albums & singles</h2>
+          <div className="catalog-grid">{newAlbums.map(item=><button
+            className="catalog-card" key={item.id} type="button" onClick={()=>openAlbum(item)}>
+            <span className="catalog-art">{item.artwork?<img src={item.artwork} alt=""/>:
+              <Glyph name="albums"/>}</span>
+            <strong>{item.title}</strong><small>{item.subtitle}</small>
+          </button>)}</div>
+        </section>}
+        <Shelf title="Trending tracks & new music videos" tracks={newMusic} onPlay={play} activeId={active?.id}/>
         <Shelf title="YouTube Music charts" tracks={charts} onPlay={play} activeId={active?.id}/>
         {!!featuredArtists.length && <section className="shelf"><h2>Featured artists</h2>
           <div className="artist-grid">{featuredArtists.map((card,i)=><button className="artist-card" type="button" key={card.id+i}
@@ -742,13 +813,13 @@ export function App() {
         <div className="media-mode-toolbar">
           <span><Glyph name="video"/> sigma67/ytmusicapi playback</span>
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
-            {!!streamInfo.audio&&<button type="button" className="mode-switch"
+            {candidates.some(item=>item.mode==="audio")&&<button type="button" className="mode-switch"
               aria-pressed={streamMode==="audio"} onClick={()=>chooseStreamMode("audio")}>
               <Glyph name="audio"/> Audio</button>}
-            {!!streamInfo.video&&<button type="button" className="mode-switch"
+            {candidates.some(item=>item.mode==="video")&&<button type="button" className="mode-switch"
               aria-pressed={streamMode==="video"} onClick={()=>chooseStreamMode("video")}>
               <Glyph name="video"/> Video</button>}
-            {!!streamInfo.embedUrl&&<button type="button" className="mode-switch"
+            {candidates.some(item=>item.mode==="embed")&&<button type="button" className="mode-switch"
               aria-pressed={streamMode==="embed"} onClick={()=>chooseStreamMode("embed")}>
               <Glyph name="video"/> Embedded video</button>}
             {alternate&&<button type="button" className="mode-switch"
@@ -757,23 +828,48 @@ export function App() {
                 alternateType?.toLowerCase().includes("song")?"song":"song/video"}</button>}
           </div>
         </div>
-        {streamMode === "embed" && !!streamInfo.embedUrl
+        {activeCandidate?.mode === "embed"
           ? <YouTubePlayer ref={player} key={playerId+"-"+session.requestId+"-embed"}
               videoId={playerId} startSeconds={resumeAt} onSignal={signal=>{
-                handleMediaSignal(signal);
+                handleMediaSignal(signal,candidateIndex);
               }}/>
-          : (streamMode === "audio" ? streamInfo.audio : streamInfo.video)
-            ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+streamMode}
-                stream={(streamMode === "audio" ? streamInfo.audio : streamInfo.video)!}
-                kind={streamMode === "audio" ? "audio" : "video"} startSeconds={resumeAt} onSignal={signal=>{
-                  handleMediaSignal(signal);
+          : activeCandidate?.stream
+            ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
+                stream={activeCandidate.stream}
+                kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} onSignal={signal=>{
+                  handleMediaSignal(signal,candidateIndex);
                 }}/>
-            : <p role="status">Selected media format is unavailable.</p>}
+            : <p role="status">No supported media format is available.</p>}
         {/* Actual playback status is derived from HTMLMediaElement/iframe events only. */}
         <div className="player-status" role="status">Playback: {session.phase}
-          {sourceType&&<span> · {sourceType.replace(/_/g," ")}</span>}</div>
+          {sourceType&&<span> · {sourceType.replace(/_/g," ")}</span>}
+          {candidates.length>1&&<span> · Source {candidateIndex+1}/{candidates.length}</span>}
+          {(session.phase==="error"||session.phase==="blocked")&&active&&
+            <button type="button" className="retry-playback" onClick={()=>void play(active,session.positionSeconds,true)}>
+              <Glyph name="refresh"/> Retry</button>}
+        </div>
       </div>
     </section>}
+
+    {showQueue&&<div className="queue-drawer-shade" role="presentation"
+      onClick={()=>setShowQueue(false)}>
+      <section className="queue-drawer" role="dialog" aria-modal="true" aria-label="Now Playing queue"
+        onClick={event=>event.stopPropagation()}>
+        <div className="section-toolbar">
+          <div><h2>Up Next</h2><p>{queue.length} real tracks in your queue</p></div>
+          <button type="button" className="icon-plain" aria-label="Close queue"
+            onClick={()=>setShowQueue(false)}><Glyph name="close"/></button>
+        </div>
+        {queue.length ? <ol className="drawer-list">{queue.map((track,index)=><li key={track.id+"-"+index}>
+          <button type="button" className="track-main" aria-current={active?.id===track.id?"true":undefined}
+            onClick={()=>{setShowQueue(false);void play(track,0,true);}}>
+            <span className="track-thumb"><Cover track={track}/></span>
+            <span className="track-meta"><strong>{track.title}</strong><small>{track.artist}</small></span>
+            {active?.id===track.id&&<Glyph name="audio"/>}
+          </button>
+        </li>)}</ol> : <p className="empty">Your queue is empty. Play any discovered song.</p>}
+      </section>
+    </div>}
 
     {showLyrics&&active&&<div className="modal-shade" role="presentation"
       onClick={()=>setShowLyrics(false)}>

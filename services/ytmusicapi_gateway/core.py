@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 BROWSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,160}$")
 FILTERS = frozenset({"songs", "videos", "albums", "artists", "playlists"})
+PLAYLIST_ID_RE = re.compile(r"^(?:VL)?(?:PL|OLAK5uy_|RD)[A-Za-z0-9_-]{8,180}$")
 
 
 class ProviderInputError(ValueError):
@@ -145,6 +146,12 @@ def normalize_playback(video: str, response: Mapping[str, Any], *,
         result["mode"] = "ytmusicapi_direct"
         result["audio"] = audio_options[0] if audio_options else None
         result["video"] = video_options[0] if video_options else None
+        # Provide a small set of codec alternatives. Browsers vary: Chromium
+        # may support Opus/WebM while WebKit often prefers AAC/MP4. Returning
+        # only the highest-bitrate format caused a false "no playback" failure.
+        # URLs remain ephemeral and responses are explicitly no-store.
+        result["audioOptions"] = audio_options[:8]
+        result["videoOptions"] = video_options[:6]
         # Note: audio-only streams and muxed video are NOT guaranteed decodable.
         # Browser codec and CORS checks plus real playing events are mandatory.
         result["requiresPlayerConfirmation"] = True
@@ -200,6 +207,12 @@ class YTMusicSource:
 
     def album(self, album: str):
         return self.client.get_album(browse_id(album))
+
+    def playlist(self, playlist: str):
+        if not isinstance(playlist, str) or PLAYLIST_ID_RE.fullmatch(playlist) is None:
+            raise ProviderInputError("Invalid playlist ID")
+        # Playlist entries are provider metadata; no media bytes are stored.
+        return self.client.get_playlist(playlistId=playlist, limit=40)
 
     def queue(self, video: str, limit: int = 25):
         video_id(video)

@@ -59,3 +59,15 @@ test("autoplay blocked invites a user-initiated play without declaring video fai
   assert.equal(state.message, "Tap play");
   assert.equal(advanceSession(state, { type: "PLAYING", requestId: 1 }).phase, "playing");
 });
+
+test("failed direct stream may switch transport and recover without misreporting play", () => {
+  let s = advanceSession(idleSession, {type:"SELECT", videoId:A, requestId:1, mode:"audio"});
+  s = advanceSession(s,{type:"ERROR", requestId:1, message:"Decode error"});
+  assert.equal(s.phase,"error");
+  const switched = advanceSession(s,{type:"SWITCH",requestId:1,mode:"video"});
+  assert.equal(switched.phase,"resolving");
+  assert.equal(switched.mode,"video");
+  assert.equal(switched.message,null);
+  assert.equal(advanceSession(switched,{type:"READY",requestId:1}).phase,"ready");
+  assert.equal(advanceSession(switched,{type:"PLAYING",requestId:0}),switched);
+});

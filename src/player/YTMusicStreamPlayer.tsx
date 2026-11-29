@@ -16,9 +16,16 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   const notifyRef = useRef(onSignal);
   notifyRef.current = onSignal;
 
+  function playFailure(error: unknown): YouTubePlayerSignal {
+    const type = error instanceof DOMException && error.name === "NotAllowedError"
+      ? "AUTOPLAY_BLOCKED" : "ERROR";
+    return { type, message: type === "AUTOPLAY_BLOCKED"
+      ? "Your browser blocked autoplay. Press Play to continue."
+      : "The selected ytmusicapi media stream could not start on this device." };
+  }
   useImperativeHandle(ref, () => ({
-    play: () => { void mediaRef.current?.play().catch(() =>
-      notifyRef.current({ type: "AUTOPLAY_BLOCKED", message: "Press play to start this stream." })); },
+    play: () => { void mediaRef.current?.play().catch(error =>
+      notifyRef.current(playFailure(error))); },
     pause: () => mediaRef.current?.pause(),
     seek: (seconds: number) => {
       const element = mediaRef.current;
@@ -38,7 +45,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     };
     const ready = () => {
       try {
-        if (Number.isFinite(startSeconds) && startSeconds > 0 && element.seekable.length)
+        if (Number.isFinite(startSeconds) && startSeconds > 0)
           element.currentTime = startSeconds;
       } catch { /* unseekable live media */ }
       signal({ type: "READY" });
@@ -66,10 +73,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     handlers.forEach(([event, fn]) => element.addEventListener(event, fn));
     // An explicit media URL was chosen based on codec/browser capabilities.
     // If autoplay is blocked, allow the Play button to resume using the handle.
-    void element.play().catch(() => signal({
-      type: "AUTOPLAY_BLOCKED",
-      message: "Autoplay blocked. Tap Play to start the stream.",
-    }));
+    void element.play().catch(error => signal(playFailure(error)));
     return () => {
       destroyed = true;
       handlers.forEach(([event, fn]) => element.removeEventListener(event, fn));
