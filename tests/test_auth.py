@@ -63,6 +63,20 @@ class OAuthConfigTests(unittest.TestCase):
                 ((str(token),), {"oauth_credentials": "test-oauth-credentials"}),
             ])
 
+    def test_secret_is_not_exposed_in_config_repr(self):
+        with tempfile.TemporaryDirectory() as folder:
+            token = Path(folder) / "oauth.json"
+            token.write_text("{}")
+            token.chmod(0o600)
+            env = {
+                "BREEZZE_YTMUSIC_CLIENT_ID": "test-id",
+                "BREEZZE_YTMUSIC_CLIENT_SECRET": "private-do-not-leak",
+                "BREEZZE_YTMUSIC_OAUTH_FILE": str(token),
+            }
+            config = oauth_config(env)
+            self.assertIsNotNone(config)
+            self.assertNotIn("private-do-not-leak", repr(config))
+
     @unittest.skipUnless(os.name == "posix", "POSIX owner-only file permissions")
     def test_insecure_file_permission_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
