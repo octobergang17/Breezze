@@ -14,6 +14,7 @@ import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
 import { LatestRequest } from "./domain/latestRequest";
 import { moveInQueue, removeFromUpNext } from "./domain/upNextQueue";
 import { CloudAccountPanel } from "./cloud/CloudAccountPanel";
+import { GatewayDiagnostics } from "./ui/GatewayDiagnostics";
 import { OfflineLibraryPanel } from "./offline/OfflineLibraryPanel";
 import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
   removeLocalMedia, type OfflineMediaEntry } from "./offline/offlineMedia";
@@ -1549,6 +1550,7 @@ export function App() {
               onClick={()=>apply(l=>clearActivity(l))}><Glyph name="notifications"/> Clear activity</button></div>
         </section>
         <CloudAccountPanel library={library} onRestore={restoreCloudSnapshot}/>
+        <GatewayDiagnostics/>
         <section className="setting-group">
           <h3>Music sources & playback capabilities</h3>
           <p>Each service grants its own playback and offline rights. A song found
