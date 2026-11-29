@@ -184,6 +184,23 @@ test("real radio API adds provider tracks to Up Next without inventing playback"
   await expect(drawer.locator(".drawer-list>li")).toHaveCount(3);
 });
 
+test("a mood playlist opens real provider song IDs before playback",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  await page.goto("/");
+  const onboard=page.getByRole("button",{name:"Explore everything"});
+  if(await onboard.isVisible())await onboard.click();
+  await page.getByRole("navigation",{name:"Mobile navigation"})
+    .getByRole("button",{name:"Explore",exact:true}).click();
+  await page.getByRole("button",{name:/Dance & Electronic/}).click();
+  await page.locator(".provider-mood-results")
+    .getByRole("button",{name:/Tracks for Today/}).click();
+  await expect(page.getByRole("heading",{name:"Tracks for Today"})).toBeVisible();
+  await expect(page.getByRole("button",{
+    name:"Play Rivers of Sound by Breezze QA Artist",
+  }).first()).toBeVisible();
+});
+
 test("artist See all song and album actions use provider IDs",async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await installMockCatalog(page);
