@@ -46,8 +46,31 @@ class ProbeDiagnosticsTests(unittest.TestCase):
             }
         })
         self.assertEqual(x["adaptive_format_entries"], 2)
+        self.assertEqual(x["audio_format_entries"], 2)
+        self.assertEqual(x["video_format_entries"], 1)
+        self.assertEqual(x["ciphered_entries"], 1)
+        self.assertEqual(x["missing_url_and_cipher_entries"], 0)
         self.assertEqual(x["direct_audio"], 1)
         self.assertEqual(x["direct_video"], 1)
+
+    def test_format_counts_distinguish_missing_urls_and_ciphers(self):
+        x = safe_format_counts({
+            "streamingData": {
+                "adaptiveFormats": [
+                    {"mimeType": "audio/webm", "signatureCipher": "SECRET_SIGNATURE"},
+                    {"mimeType": "video/webm", "cipher": "SECRET_CIPHER"},
+                    {"mimeType": "audio/mp4", "bitrate": 12345},
+                    {"mimeType": "audio/mp4", "url": "https://stream.invalid/SECRET_URL"},
+                ],
+                "formats": [{"mimeType": "video/mp4", "bitrate": 2345}],
+            }
+        })
+        self.assertEqual(x["audio_format_entries"], 3)
+        self.assertEqual(x["video_format_entries"], 2)
+        self.assertEqual(x["ciphered_entries"], 2)
+        self.assertEqual(x["missing_url_and_cipher_entries"], 2)
+        self.assertEqual(x["direct_audio"], 1)
+        self.assertEqual(x["direct_video"], 0)
 
     def test_probe_search_flow_does_not_print_urls_or_cookie_tokens(self):
         class FakeClient:
@@ -69,6 +92,7 @@ class ProbeDiagnosticsTests(unittest.TestCase):
         output = stream.getvalue()
         self.assertIn("Song selected from ytmusicapi search.", output)
         self.assertIn("Direct audio URL descriptors: 1", output)
+        self.assertIn("Signature-cipher format entries: 0", output)
         self.assertNotIn("SECRET_VALUE", output)
         self.assertNotIn("z" * 11, output)
 
