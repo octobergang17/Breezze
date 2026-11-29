@@ -108,3 +108,13 @@ export async function downloadCloudLibrary(client: SupabaseClient):
   if(!data) return null;
   return readCloudLibraryDocument(data.document);
 }
+
+/** Delete only the signed-in user's remote metadata snapshot. Local library
+ * and login remain untouched; deletion is always initiated by the user.
+ */
+export async function deleteCloudLibrary(client: SupabaseClient): Promise<void> {
+  const user=await cloudUser(client);
+  const {error}=await client.from("breezze_library_snapshots")
+    .delete().eq("user_id",user.id);
+  if(error) throw new Error("Cloud delete failed: "+error.message);
+}
