@@ -11,6 +11,7 @@ import { MobileSamples } from "./ui/MobileSamples";
 import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
   type AppPage, type LibraryView } from "./domain/adaptiveNavigation";
 import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
+import { LatestRequest } from "./domain/latestRequest";
 import { selectPlatformShell } from "./domain/platformShell";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
@@ -220,6 +221,10 @@ export function App() {
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
   const [artistResults, setArtistResults] = useState<CatalogCard[]>([]);
   const [artistDetail, setArtistDetail] = useState<ArtistDetail | null>(null);
+  const [detailError,setDetailError] = useState<string|null>(null);
+  const [detailTarget,setDetailTarget] = useState<CatalogCard|null>(null);
+  const detailRequests = useRef(new LatestRequest());
+  useEffect(()=>()=>detailRequests.current.cancel(),[]);
   const [albumDetail, setAlbumDetail] = useState<AlbumDetail | null>(null);
   const [providerPlaylistDetail,setProviderPlaylistDetail] =
     useState<ProviderPlaylistDetail | null>(null);
@@ -231,6 +236,8 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [searchError,setSearchError] = useState<string|null>(null);
+  const [searchRevision,setSearchRevision] = useState(0);
   const [error, setError] = useState("");
   const [failedPlaybackVideoId, setFailedPlaybackVideoId] = useState<string | null>(null);
   const [recoverySearch,setRecoverySearch] = useState<{
@@ -526,29 +533,44 @@ export function App() {
   },[page,profile.id,profile.following[0],profile.interests[0],sampleRevision]);
 
   useEffect(() => {
+    // Clear previous query results before debounce starts, not after network
+    // completion. A slow or aborted request must never display old suggestions.
+    setSearchResults([]);setCatalogResults([]);setArtistResults([]);
+    setSearchError(null);
     if (page !== "search" || !searchText.trim()) {
-      setSearchResults([]); setCatalogResults([]); setArtistResults([]); setSearching(false);
+      setSearching(false);
       return;
     }
     const controller = new AbortController();
+    setSearching(true);
+    const query = searchText.trim();
     const timer = window.setTimeout(() => {
-      setSearching(true); setError("");
-      const requests = [
-        category === "songs" ? searchSongs(searchText, controller.signal).then(setSearchResults)
-          : searchCatalog(searchText, category, controller.signal).then(setCatalogResults),
-        category !== "artists" ? searchCatalog(searchText, "artists", controller.signal).then(setArtistResults)
-          : Promise.resolve(),
-      ];
-      void Promise.allSettled(requests).then(result => {
-        if (controller.signal.aborted) return;
-        if (result.every(r => r.status === "rejected")) setError("Search failed. Please try again.");
+      const primary = category === "songs"
+        ? searchSongs(query,controller.signal).then(items=>{
+          if(!controller.signal.aborted)setSearchResults(items);
+        })
+        : searchCatalog(query,category,controller.signal).then(items=>{
+          if(!controller.signal.aborted)setCatalogResults(items);
+        });
+      const related = category !== "artists"
+        ? searchCatalog(query,"artists",controller.signal).then(items=>{
+          if(!controller.signal.aborted)setArtistResults(items);
+        }).catch(()=>{/* artist suggestions are supplementary only */})
+        : Promise.resolve();
+      void Promise.allSettled([primary,related]).then(([result])=>{
+        if(controller.signal.aborted)return;
+        if(result.status==="rejected")
+          setSearchError(safeError(result.reason));
         setSearching(false);
       });
-    }, 350);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [page, searchText, category]);
+    }, 320);
+    return () => {clearTimeout(timer);controller.abort();};
+  }, [page, searchText, category,searchRevision]);
 
   function switchPage(destination: Page) {
+    // Any previous artist/album/playlist query is no longer relevant.
+    detailRequests.current.cancel();
+    setDetailError(null);setDetailTarget(null);
     setPage(destination);setSelectedPlaylist(null);setError("");
     setFailedPlaybackVideoId(null);setExpandedPlayer(false);
     if(destination!=="library") setLibraryView("all");
@@ -770,19 +792,30 @@ export function App() {
   }
   function openArtist(card: CatalogCard) {
     if (card.category !== "artists") return;
-    setError(""); setPage("artist"); setArtistDetail(null);
-    void getArtistDetail(card.id).then(setArtistDetail).catch(e => setError(safeError(e)));
+    setError("");setDetailError(null);setDetailTarget(card);
+    setPage("artist");setArtistDetail(null);
+    detailRequests.current.run(signal=>getArtistDetail(card.id,signal),
+      setArtistDetail,error=>setDetailError(safeError(error)));
   }
   function openAlbum(card: CatalogCard) {
     if (card.category !== "albums") return;
-    setError(""); setPage("album"); setAlbumDetail(null);
-    void getAlbumDetail(card.id).then(setAlbumDetail).catch(e => setError(safeError(e)));
+    setError("");setDetailError(null);setDetailTarget(card);
+    setPage("album");setAlbumDetail(null);
+    detailRequests.current.run(signal=>getAlbumDetail(card.id,signal),
+      setAlbumDetail,error=>setDetailError(safeError(error)));
   }
   function openProviderPlaylist(card: CatalogCard) {
     if(card.category!=="playlists") return;
-    setError("");setPage("providerPlaylist");setProviderPlaylistDetail(null);
-    void getProviderPlaylistDetail(card.id).then(setProviderPlaylistDetail)
-      .catch(e=>setError(safeError(e)));
+    setError("");setDetailError(null);setDetailTarget(card);
+    setPage("providerPlaylist");setProviderPlaylistDetail(null);
+    detailRequests.current.run(signal=>getProviderPlaylistDetail(card.id,signal),
+      setProviderPlaylistDetail,error=>setDetailError(safeError(error)));
+  }
+  function retryDetail() {
+    if(!detailTarget)return;
+    if(detailTarget.category==="artists")openArtist(detailTarget);
+    else if(detailTarget.category==="albums")openAlbum(detailTarget);
+    else if(detailTarget.category==="playlists")openProviderPlaylist(detailTarget);
   }
   function onCatalogClick(card: CatalogCard) {
     if (card.category === "artists") return openArtist(card);
@@ -1071,7 +1104,7 @@ export function App() {
         onRetry={()=>setSampleRevision(x=>x+1)}/>}
 
       {page==="search" && <section>
-        <label htmlFor="music-search" className="search-label">Search YouTube Music</label>
+        <label htmlFor="music-search" className="search-label">Search music</label>
         <div className="search-box"><Glyph name="search"/>
           <input id="music-search" type="search" autoComplete="off" placeholder="What do you want to listen to?"
             value={searchText} onChange={e=>setSearchText(e.target.value)}/></div>
@@ -1081,7 +1114,13 @@ export function App() {
               onClick={()=>{setCategory(item);setSearchResults([]);setCatalogResults([]);}}>
               {item[0].toUpperCase()+item.slice(1)}</button>)}
         </div>
-        {searching&&<p className="loading" role="status">Searching live YouTube Music results…</p>}
+        {searching&&<p className="loading" role="status">Searching live music results…</p>}
+        {searchError&&<div className="platform-search-failure" role="alert">
+          <span>{searchError}</span>
+          <button type="button" onClick={()=>setSearchRevision(value=>value+1)}>
+            <Glyph name="refresh"/> Retry search
+          </button>
+        </div>}
         {!searchText.trim()?<div>
           <h2>Explore moods & genres</h2><div className="genre-grid">{MOODS.filter(m=>m!=="All").map(m=>
             <button type="button" key={m} onClick={() => {setSearchText(m+" music");setCategory("songs");}}>
@@ -1099,14 +1138,14 @@ export function App() {
             <h2>Songs</h2>{searchResults.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
               onPlay={play} liked={likedIds.has(track.id)}
               onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}
-            {!searching&&!searchResults.length&&<p className="empty">No songs found for this search.</p>}
+            {!searching&&!searchError&&!searchResults.length&&<p className="empty">No songs found for this search.</p>}
           </div>:<section className="shelf"><h2>{category[0].toUpperCase()+category.slice(1)}</h2>
             <div className="catalog-grid">{catalogResults.map(c=><button className="catalog-card" type="button"
               key={c.id} onClick={()=>onCatalogClick(c)}>
               <span className={"catalog-art"+(c.category==="artists"?" circular":"")}>
                 {c.artwork?<img src={c.artwork} alt=""/>:<Glyph name={c.category==="artists"?"artists":"albums"}/>}
               </span><strong>{c.title}</strong><small>{c.subtitle}</small></button>)}</div>
-            {!searching&&!catalogResults.length&&<p className="empty">No results found in this category.</p>}
+            {!searching&&!searchError&&!catalogResults.length&&<p className="empty">No results found in this category.</p>}
           </section>}
         </>}
       </section>}
@@ -1251,7 +1290,12 @@ export function App() {
               </button>)}
             </div>
           </section>}
-        </>:<p role="status" className="loading">Loading artist information…</p>}
+        </>:detailError?<div className="platform-detail-failure" role="alert">
+          <h2>Artist information unavailable</h2><p>{detailError}</p>
+          <button type="button" className="primary-action" onClick={retryDetail}>
+            <Glyph name="refresh"/> Retry artist
+          </button>
+        </div>:<p role="status" className="loading">Loading artist information…</p>}
       </section>}
       {page==="album"&&<section className="detail-screen">
         <button type="button" className="text-back" onClick={()=>switchPage("search")}><Glyph name="chevron-left"/> Search</button>
@@ -1266,7 +1310,12 @@ export function App() {
             </button>
           </div>
           <Shelf title="Tracklist" tracks={albumDetail.tracks} onPlay={play} activeId={active?.id}/>
-        </>:<p role="status" className="loading">Loading album…</p>}
+        </>:detailError?<div className="platform-detail-failure" role="alert">
+          <h2>Album unavailable</h2><p>{detailError}</p>
+          <button type="button" className="primary-action" onClick={retryDetail}>
+            <Glyph name="refresh"/> Retry album
+          </button>
+        </div>:<p role="status" className="loading">Loading album…</p>}
       </section>}
 
       {page==="providerPlaylist"&&<section className="detail-screen">
@@ -1288,7 +1337,12 @@ export function App() {
           </div></div>
           <Shelf title="Tracklist" tracks={providerPlaylistDetail.tracks}
             onPlay={play} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}/>
-        </>:<p role="status" className="loading">Loading public playlist…</p>}
+        </>:detailError?<div className="platform-detail-failure" role="alert">
+          <h2>Playlist unavailable</h2><p>{detailError}</p>
+          <button type="button" className="primary-action" onClick={retryDetail}>
+            <Glyph name="refresh"/> Retry playlist
+          </button>
+        </div>:<p role="status" className="loading">Loading public playlist…</p>}
       </section>}
 
       {page==="activity"&&<section className="activity-view">
