@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
+import { youtubeMusicWatchUrl } from "./domain/youtubePlaybackAccess";
 import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
@@ -157,6 +158,7 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
+  const [failedPlaybackVideoId, setFailedPlaybackVideoId] = useState<string | null>(null);
   const [active, setActive] = useState<Track | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
   const [alternate, setAlternate] = useState<Track | null>(null);
@@ -268,11 +270,11 @@ export function App() {
   }, [page, searchText, category]);
 
   function switchPage(destination: Page) {
-    setPage(destination); setSelectedPlaylist(null); setError(""); setExpandedPlayer(false);
+    setPage(destination); setSelectedPlaylist(null); setError(""); setFailedPlaybackVideoId(null); setExpandedPlayer(false);
   }
   async function play(track: Track, atSeconds = 0, preserveQueue = false) {
     const requestId = ++requestSeq.current;
-    setWorking(true); setError("");
+    setWorking(true); setError(""); setFailedPlaybackVideoId(null);
     setPlayerId(null);
     setStreamInfo(null);
     setCandidates([]);
@@ -283,8 +285,8 @@ export function App() {
     setRelatedShelves([]);
     setSession(previous => advanceSession(previous, { type:"SELECT", videoId: track.id, requestId }));
     try {
-      // No Google credentials needed: native media when supported, otherwise
-      // a public-video guest attempt if the unauthenticated player call fails.
+      // Prefer directly usable media where available. Otherwise the provider-
+      // restricted YouTube embed remains a best-effort, explicitly unverified option.
       const info = await getPlaybackOrGuest(track.id);
       if (requestId !== requestSeq.current) return;
       const options = transportCandidates(info, (kind, mime) =>
@@ -330,6 +332,7 @@ export function App() {
       if (requestId === requestSeq.current) {
         const msg = safeError(failure);
         setError(msg);
+        setFailedPlaybackVideoId(track.id);
         setSession(previous => advanceSession(previous,{ type:"BLOCKED",requestId,message:msg }));
       }
     } finally { if (requestId === requestSeq.current) setWorking(false); }
@@ -343,7 +346,7 @@ export function App() {
       type:"SWITCH", requestId:previous.requestId,
       mode:candidates[index].mode === "audio" ? "audio" : "video",
     }));
-    setError("");
+    setError(""); setFailedPlaybackVideoId(null);
   }
   function chooseStreamMode(mode: TransportMode) {
     const index = candidates.findIndex(candidate => candidate.mode === mode);
@@ -372,15 +375,18 @@ export function App() {
     const requestId = session.requestId;
     setSession(previous=>advanceSession(previous,{...signal,requestId}));
     if(signal.type==="PLAYING" && active) {
-      setError("");
+      setError(""); setFailedPlaybackVideoId(null);
       apply(l=>recordPlay(l,active));
     }
     if(signal.type==="ENDED") {
       if(repeatOne){player.current?.seek(0);player.current?.play();}
       else if(next)void play(next);
     }
-    if(signal.type==="ERROR"||signal.type==="BLOCKED"||signal.type==="AUTOPLAY_BLOCKED")
+    if(signal.type==="ERROR"||signal.type==="BLOCKED"||signal.type==="AUTOPLAY_BLOCKED") {
       setError(signal.message);
+      // Do not auto-open external content: the user explicitly chooses it.
+      if (signal.type!=="AUTOPLAY_BLOCKED") setFailedPlaybackVideoId(active?.id ?? null);
+    }
   }
   function changeProfile(id: string) {
     ++requestSeq.current; setPlayerId(null); setStreamInfo(null); setCandidates([]); setShowQueue(false);
@@ -472,7 +478,16 @@ export function App() {
       </header>
       {storageWarning && <div className="error" role="alert">Local storage is full or unavailable. Your latest changes may not be saved.</div>}
       {error && <div className="error" role="alert">{error}
-        <button type="button" onClick={() => {setError(""); if(page==="search") setSearchText(s=>s+" ");}}>Dismiss</button>
+        {youtubeMusicWatchUrl(failedPlaybackVideoId) && <a
+          href={youtubeMusicWatchUrl(failedPlaybackVideoId) ?? undefined}
+          target="_blank" rel="noopener noreferrer"
+          aria-label="Open this track on YouTube Music in a new tab">
+          Open on YouTube Music
+        </a>}
+        <button type="button" onClick={() => {
+          setError(""); setFailedPlaybackVideoId(null);
+          if(page==="search") setSearchText(s=>s+" ");
+        }}>Dismiss</button>
       </div>}
 
       {page==="home" && <>
