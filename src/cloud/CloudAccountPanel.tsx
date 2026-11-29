@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import type { LocalLibrary } from "../domain/localLibrary";
 import {
-  downloadCloudLibrary, getCloudClient, uploadCloudLibrary,
+  deleteCloudLibrary, downloadCloudLibrary, getCloudClient, uploadCloudLibrary,
 } from "./cloudLibrary";
 
 export function CloudAccountPanel({library,onRestore}:{
@@ -82,6 +82,14 @@ export function CloudAccountPanel({library,onRestore}:{
       setStatus("Cloud library restored to this device.");
     });
   }
+  async function deleteRemoteSnapshot(){
+    if(!client || !window.confirm(
+      "Permanently delete this cloud library backup? Your library on this device will stay unchanged."))return;
+    await perform(async()=>{
+      await deleteCloudLibrary(client);
+      setStatus("Cloud backup deleted. Your on-device library was not changed.");
+    });
+  }
   async function signOut(){
     if(!client)return;
     await perform(async()=>{
@@ -114,6 +122,8 @@ export function CloudAccountPanel({library,onRestore}:{
           onClick={()=>void restore()}>Restore cloud library</button>
         <button type="button" className="action" disabled={busy}
           onClick={()=>void signOut()}>Sign out on this device</button>
+        <button type="button" className="danger-action" disabled={busy}
+          onClick={()=>void deleteRemoteSnapshot()}>Delete cloud backup</button>
       </div>
     </> : <>
       <p>Your Breezze cloud sign-in is separate from YouTube Music. Never enter
