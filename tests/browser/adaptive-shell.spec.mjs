@@ -42,6 +42,13 @@ async function installMockCatalog(page){
       new_videos:tracks.slice(0,2),new_releases:albums,
     };
     else if(path==="/v1/charts") body={};
+    else if(path==="/v1/moods") body={
+      "Genres":[{title:"Dance & Electronic",params:"ggMPOg1uXzVLbmZnaWI4STNs"}],
+    };
+    else if(path.startsWith("/v1/moods/")) body=[{
+      title:"Real songs in Dance & Electronic",contents:tracks,
+    }];
+    else if(path.startsWith("/v1/radio/")) body={tracks};
     else if(path.startsWith("/v1/search")){
       const filter=request.searchParams.get("filter")||"songs";
       body=filter==="artists"?artists:filter==="albums"?albums:
@@ -116,6 +123,14 @@ for(const width of [320,375,768,1024,1600]){
     await expect(page.getByRole("heading",{name:"Explore"})).toBeVisible();
     await expect(page.locator(".platform-samples-tile")).toBeVisible();
     await capture(page,testInfo,`explore-${width}`);
+    await expect(page.locator(".provider-mood-grid")).toBeVisible();
+    await page.getByRole("button",{name:/Dance & Electronic/}).click();
+    await expect(page.locator(".provider-mood-results"))
+      .toContainText("Rivers of Sound");
+    await expect(page.locator(".provider-mood-results"))
+      .toContainText("Night Signals");
+    await page.getByRole("button",{name:"All moods & genres"}).click();
+    await assertNoDocumentOverflow(page);
 
     await page.locator(".platform-samples-tile").click();
     await expect(page.getByRole("heading",{name:"Samples",level:2})).toBeVisible();
@@ -142,3 +157,24 @@ for(const width of [320,375,768,1024,1600]){
     await assertNoDocumentOverflow(page);
   });
 }
+
+test("real radio API adds provider tracks to Up Next without inventing playback",async({page})=>{
+  await page.setViewportSize({width:375,height:812});
+  await installMockCatalog(page);
+  await page.goto("/");
+  const onboarding=page.getByRole("button",{name:"Explore everything"});
+  if(await onboarding.isVisible())await onboarding.click();
+  await page.getByRole("navigation",{name:"Mobile navigation"})
+    .getByRole("button",{name:"Search",exact:true}).click();
+  await page.locator("#music-search").fill("Rivers");
+  await page.getByRole("button",{name:"Play Rivers of Sound by Breezze QA Artist"}).first().click();
+  const radio=page.getByRole("button",{name:"Start song radio"});
+  await expect(radio).toBeVisible();
+  await radio.click();
+  await expect(page.getByRole("dialog",{name:"Now Playing queue"})).toBeVisible();
+  const drawer=page.getByRole("dialog",{name:"Now Playing queue"});
+  await expect(drawer).toContainText("Night Signals");
+  await expect(drawer).toContainText("Morning Rhythm");
+  await expect(drawer).toContainText("Rivers of Sound");
+  await expect(drawer.locator(".drawer-list>li")).toHaveCount(3);
+});
