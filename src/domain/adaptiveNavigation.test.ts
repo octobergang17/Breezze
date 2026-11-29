@@ -9,11 +9,12 @@ test("desktop information architecture has four distinct working destinations",(
   assert.deepEqual(DESKTOP_PAGES.map(x=>x.id),["home","search","new","library"]);
   assert.equal(new Set(DESKTOP_PAGES.map(x=>x.id)).size,4);
 });
-test("mobile uses Home Samples Search Library; Explore is a Search subsection",()=>{
-  assert.deepEqual(MOBILE_PAGES.map(x=>x.id),["home","samples","search","library"]);
-  const pages:AppPage[]=["new","artist","album","providerPlaylist"];
+test("mobile retains the four Breezze Home Explore Library Search destinations",()=>{
+  assert.deepEqual(MOBILE_PAGES.map(x=>x.id),["home","new","library","search"]);
+  const pages:AppPage[]=["artist","album","providerPlaylist"];
   for(const page of pages) assert.equal(activeMobileNavigation(page),"search");
-  assert.equal(activeMobileNavigation("samples"),"samples");
+  assert.equal(activeMobileNavigation("samples"),"new");
+  assert.equal(activeMobileNavigation("new"),"new");
   assert.equal(activeMobileNavigation("library"),"library");
   assert.equal(activeMobileNavigation("home"),"home");
   assert.equal(activeMobileNavigation("profile"),"home");
