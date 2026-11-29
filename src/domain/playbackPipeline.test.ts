@@ -87,3 +87,18 @@ test("repeat-one restarts the current media without inventing actual playback",(
   assert.equal(advanceSession(ready,{type:"PLAYING",requestId:50}).phase,"playing");
   assert.equal(advanceSession(ready,{type:"RESTART",requestId:50}),ready);
 });
+
+test("explicit user-imported local UUID uses the same real-event player state",()=>{
+  const id="local:03b40d7b-994e-4425-8e9d-157f0d5a8c11";
+  let s=advanceSession(idleSession,{type:"SELECT",videoId:id,requestId:404,mode:"audio"});
+  assert.equal(s.phase,"resolving");
+  assert.equal(s.mode,"audio");
+  s=advanceSession(s,{type:"READY",requestId:404});
+  assert.equal(s.phase,"ready");
+  s=advanceSession(s,{type:"PLAYING",requestId:404});
+  assert.equal(s.phase,"playing");
+  assert.equal(advanceSession(s,{type:"PAUSED",requestId:404}).phase,"paused");
+  assert.equal(advanceSession(idleSession,{
+    type:"SELECT",videoId:"local:../provider",requestId:405,
+  }).phase,"idle");
+});
