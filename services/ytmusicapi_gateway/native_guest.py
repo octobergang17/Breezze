@@ -10,6 +10,7 @@ The upstream web protocol is unofficial and may change.
 from __future__ import annotations
 
 from collections import deque
+from datetime import datetime, timezone
 import json
 import re
 from threading import Lock
@@ -20,6 +21,9 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 BASE_URL = "https://music.youtube.com"
+# Public web-client protocol identifier, NOT a user credential or secret.
+PUBLIC_CLIENT_KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
+WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:88.0) Gecko/20100101 Firefox/88.0"
 VIDEO = re.compile(r"^[A-Za-z0-9_-]{11}$")
 BROWSE = re.compile(r"^[A-Za-z0-9_-]{4,180}$")
 KEY = re.compile(r'"INNERTUBE_API_KEY"\s*:\s*"([A-Za-z0-9_-]{20,90})"')
@@ -218,7 +222,7 @@ class NativeGuestDiscovery:
 
     def __init__(self, *, fetch_home: Callable[[], str] | None = None,
                  send_json: Callable[[str, dict[str, Any], str, str], Any] | None = None):
-        self._fetch_home = fetch_home or self._download_home
+        self._fetch_home = fetch_home
         self._send_json = send_json or self._post_json
         self._lock = Lock()
         self._config: tuple[str, str] | None = None
@@ -227,7 +231,7 @@ class NativeGuestDiscovery:
     @staticmethod
     def _download_home() -> str:
         request = Request(BASE_URL + "/", headers={
-            "User-Agent": "Mozilla/5.0 (compatible; BreezzePublicCatalog/1.0)",
+            "User-Agent": WEB_USER_AGENT,
             "Accept": "text/html",
         })
         try:
@@ -253,7 +257,7 @@ class NativeGuestDiscovery:
             "Referer": BASE_URL + "/",
             "X-YouTube-Client-Name": "67",
             "X-YouTube-Client-Version": version,
-            "User-Agent": "Mozilla/5.0 (compatible; BreezzePublicCatalog/1.0)",
+            "User-Agent": WEB_USER_AGENT,
         }, method="POST")
         try:
             with urlopen(request, timeout=8) as response:
@@ -265,6 +269,12 @@ class NativeGuestDiscovery:
             raise GuestDiscoveryUnavailable("Public catalog temporarily unavailable") from None
 
     def _client_config(self) -> tuple[str, str]:
+        # Avoid a brittle and unnecessary homepage/bootstrap network roundtrip
+        # on every startup. The public WEB_REMIX protocol uses this public
+        # client identifier and a date-based version; no account tokens.
+        if self._fetch_home is None:
+            return (PUBLIC_CLIENT_KEY,
+                    "1." + datetime.now(timezone.utc).strftime("%Y%m%d") + ".01.00")
         with self._lock:
             if self._config and monotonic() < self._expires:
                 return self._config
