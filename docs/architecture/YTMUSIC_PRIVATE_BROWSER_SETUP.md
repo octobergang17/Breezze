@@ -30,16 +30,15 @@ https://ytmusicapi.readthedocs.io/en/stable/setup/browser.html
    This command writes a private session (default
    `~/.config/breezze/ytmusic-browser.json`), refusing to overwrite an
    existing file, with owner-only permissions on macOS/Linux.
-4. On macOS/Linux, start the local gateway with:
+4. On macOS/Linux, configure the **private diagnostic shell**:
 
    ```sh
    export BREEZZE_YTMUSIC_BROWSER_FILE="$HOME/.config/breezze/ytmusic-browser.json"
-   python -m services.ytmusicapi_gateway.server
    ```
 
    On Windows PowerShell, set
    `$env:BREEZZE_YTMUSIC_BROWSER_FILE = "$HOME/.config/breezze/ytmusic-browser.json"`
-   in the current terminal before starting the server. Do not commit the file.
+   in the current terminal. Do not commit the file.
 5. Test **without showing credentials or media URLs** by running, in the same
    private environment:
 
@@ -67,9 +66,9 @@ If you previously configured OAuth, remove
 `BREEZZE_YTMUSIC_OAUTH_CLIENT_SECRET` from this terminal before enabling
 browser auth. Breezze intentionally fails closed when both mechanisms are set.
 
-To revert to guest mode, unset `BREEZZE_YTMUSIC_BROWSER_FILE` and restart the
-gateway. Use the [guest iframe fallback](GUEST_PLAYBACK.md) for content that
-is publicly embeddable.
+The public Breezze gateway remains in guest mode regardless of this private
+diagnostic setting. To disable the private probe session, unset
+`BREEZZE_YTMUSIC_BROWSER_FILE`. See the [guest iframe fallback](GUEST_PLAYBACK.md).
 
 ## Important limitations
 
@@ -91,3 +90,13 @@ is publicly embeddable.
 
 **Release freeze remains active.** Real media, CI and OS/device acceptance
 must be verified separately.
+
+## Public app behavior versus private diagnostics
+
+`LOGIN_REQUIRED` on an **unauthenticated** `get_song` probe describes the
+provider's *direct player endpoint*, not whether a Breezze user signed in
+to the YouTube Music iPhone app. The public Breezze HTTP gateway deliberately
+does not use any developer's private cookies. It now returns a public
+YouTube iframe attempt by default without asking `get_song` for restricted
+player data. Some embeds still require sign-in or reject playback, and a
+guest iframe is not licensed audio streaming or an offline download.
