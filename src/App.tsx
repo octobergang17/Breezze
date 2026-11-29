@@ -583,7 +583,7 @@ export function App() {
             <Glyph name="account-switch"/>{p.name}{p.id===profile.id?" · Current":""}</button>)}</div>
           <form onSubmit={event=>{event.preventDefault();if(newProfileName.trim()) {
             apply(l=>addLocalProfile(l,newProfileName));setNewProfileName("");switchPage("home");
-            setPlayerId(null);setActive(null);++requestSeq.current;
+            setPlayerId(null);setActive(null);setQueue([]);setAlternate(null);++requestSeq.current;
           }}} className="create-inline">
             <label htmlFor="profile-create">New local profile (up to 5)</label>
             <div><input id="profile-create" maxLength={40} value={newProfileName}
@@ -592,7 +592,7 @@ export function App() {
                 <Glyph name="plus"/> Add</button></div>
           </form>
           {library.profiles.length>1&&<button className="danger-action" type="button"
-            onClick={()=>{apply(l=>removeLocalProfile(l,profile.id));switchPage("home");setPlayerId(null);setActive(null);}}>
+            onClick={()=>{apply(l=>removeLocalProfile(l,profile.id));switchPage("home");setPlayerId(null);setActive(null);setQueue([]);setAlternate(null);++requestSeq.current;}}>
             Remove current local profile</button>}
         </section>
         <section className="setting-group"><h3>Settings & privacy</h3>

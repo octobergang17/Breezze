@@ -114,7 +114,7 @@ export function toggleFavorite(library: LocalLibrary, track: LibraryTrack): Loca
     return { ...p,
       favorites: isFavorite ? p.favorites.filter(t => t.id !== track.id)
         : [track, ...p.favorites].slice(0, 400),
-      notices: isFavorite ? p.notices :
+      notices: isFavorite || !p.preferences.notificationsEnabled ? p.notices :
         [notice("Added " + track.title + " to Liked Songs"), ...p.notices].slice(0, 100) };
   });
 }
@@ -134,7 +134,7 @@ export function createPlaylist(library: LocalLibrary, name: string): LocalLibrar
     ...p, playlists: [...p.playlists, {
       id: generateId(), name: trimmed, trackIds: [], createdAt: Date.now(),
     }].slice(0, 150),
-    notices: [notice("Created playlist " + trimmed), ...p.notices].slice(0, 100),
+    notices: p.preferences.notificationsEnabled ? [notice("Created playlist " + trimmed), ...p.notices].slice(0, 100) : p.notices,
   }));
 }
 export function renamePlaylist(library: LocalLibrary, id: string, name: string): LocalLibrary {
@@ -174,7 +174,7 @@ export function followArtist(library: LocalLibrary, artist: string): LocalLibrar
     const following = p.following.includes(name)
       ? p.following.filter(x => x !== name) : [...p.following, name].slice(0, 200);
     return { ...p, following,
-      notices: p.following.includes(name) ? p.notices :
+      notices: p.following.includes(name) || !p.preferences.notificationsEnabled ? p.notices :
         [notice("Following " + name), ...p.notices].slice(0, 100) };
   });
 }

@@ -154,7 +154,16 @@ export async function getQueueContext(id: string): Promise<QueueContext> {
   const items = Array.isArray(raw?.tracks) ? raw.tracks : [];
   const current = items.map(object).find(item => item?.videoId === id);
   const candidate = object(current?.counterpart) ?? object(raw?.counterpart);
-  const counterpart = candidate ? toTrack(candidate) : null;
+  const fromProvider = candidate ? toTrack(candidate) : null;
+  const currentTrack = current ? toTrack(current) : null;
+  // ytmusicapi may return a paired video ID without repeating the title.
+  // Reuse title/artist/artwork from the matching current track only.
+  const counterpart = fromProvider ?? (
+    candidate && currentTrack && typeof candidate.videoId === "string" &&
+    idPattern.test(candidate.videoId) ? {
+      ...currentTrack, id: candidate.videoId,
+    } : null
+  );
   const currentType = typeof current?.videoType === "string" ? current.videoType :
     typeof current?.resultType === "string" ? current.resultType : null;
   const counterpartType = typeof candidate?.videoType === "string" ? candidate.videoType :
