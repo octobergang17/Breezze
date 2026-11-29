@@ -32,8 +32,14 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       : "The selected media file could not start on this device." };
   }
   useImperativeHandle(ref, () => ({
-    play: () => { void mediaRef.current?.play().catch(error =>
-      notifyRef.current(playFailure(error))); },
+    play: () => {
+      const element = mediaRef.current;
+      if (!element) return;
+      void element.play().catch(error => {
+        if (mediaRef.current === element && !(error instanceof DOMException && error.name === "AbortError"))
+          notifyRef.current(playFailure(error));
+      });
+    },
     pause: () => mediaRef.current?.pause(),
     seek: (seconds: number) => {
       const element = mediaRef.current;
@@ -85,7 +91,10 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     handlers.forEach(([event, fn]) => element.addEventListener(event, fn));
     // An explicit media URL was chosen based on codec/browser capabilities.
     // If autoplay is blocked, allow the Play button to resume using the handle.
-    void element.play().catch(error => signal(playFailure(error)));
+    if (element.readyState >= 1) ready();
+    void element.play().catch(error => {
+      if (!(error instanceof DOMException && error.name === "AbortError")) signal(playFailure(error));
+    });
     return () => {
       destroyed = true;
       handlers.forEach(([event, fn]) => element.removeEventListener(event, fn));
