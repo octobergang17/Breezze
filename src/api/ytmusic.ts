@@ -558,19 +558,21 @@ export function parseMoodCategories(value: unknown): MusicMoodCategory[] {
 export async function getMoodCategories(signal?: AbortSignal): Promise<MusicMoodCategory[]> {
   return parseMoodCategories(await getJson("/v1/moods", signal));
 }
-/** Provider get_moods_genres returns Home-style shelves with real track IDs. */
+/** get_mood_playlists returns playlist cards, not shelves or playable songs.
+ * Open a provider playlist to resolve its real song video IDs.
+ */
 export async function getMoodShelves(params: string, signal?: AbortSignal): Promise<Shelf[]> {
   if (!moodParamPattern.test(params)) throw new Error("Invalid mood category");
   const data = await getJson("/v1/moods/" + encodeURIComponent(params), signal);
   if (!Array.isArray(data)) return [];
-  return data.slice(0, 25).flatMap((value, index) => {
+  const validPlaylists = data.filter(value => {
     const item = object(value);
-    const title = typeof item?.title === "string" && item.title.trim()
-      ? item.title.trim().slice(0, 110) : "Discovery " + (index + 1);
-    const tracks = tracksFrom(item?.contents, 80);
-    const cards = extractHomeCatalogCards(item?.contents);
-    return tracks.length || cards.length ? [{title, tracks, cards}] : [];
+    const id = typeof item?.playlistId === "string" ? item.playlistId : "";
+    return /^(?:VL)?(?:PL|OLAK5uy_|RD)[A-Za-z0-9_-]{8,180}$/.test(id);
   });
+  const cards = extractHomeCatalogCards(validPlaylists)
+    .filter(card => card.category === "playlists");
+  return cards.length ? [{title: "YouTube Music playlists", tracks: [], cards}] : [];
 }
 /** Backwards-compatible titles used by older home sections. */
 export async function getMoods(signal?: AbortSignal): Promise<string[]> {
