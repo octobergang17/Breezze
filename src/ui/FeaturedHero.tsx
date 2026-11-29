@@ -31,7 +31,7 @@ export function FeaturedHero({track,recent,onPlay,onDiscover}:{
           <img src={iconUrl("chevron-right")} alt=""/></button>}
       </div>
       <span className="premium-featured-disclaimer">
-        {track?"Source availability is confirmed by the player":"Your listening experience, shaped by you"}
+        {track?"Playback depends on the music provider":"Your listening experience, shaped by you"}
       </span>
     </div>
     <div className="premium-featured-art" aria-hidden="true">
