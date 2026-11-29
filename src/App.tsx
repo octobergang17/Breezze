@@ -30,10 +30,10 @@ import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail,
+import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves,
   searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
-  type Playback, type LyricSheet } from "./api/ytmusic";
+  type Playback, type LyricSheet, type MusicMoodCategory } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
@@ -236,6 +236,14 @@ export function App() {
     profileId:string; cards:CatalogCard[];
   }>({profileId:"",cards:[]});
   const [moodTracks, setMoodTracks] = useState<Track[]>([]);
+  const [providerMoods,setProviderMoods] = useState<MusicMoodCategory[]>([]);
+  const [selectedProviderMood,setSelectedProviderMood] = useState<MusicMoodCategory|null>(null);
+  const [providerMoodShelves,setProviderMoodShelves] = useState<Shelf[]>([]);
+  const [providerMoodLoading,setProviderMoodLoading] = useState(false);
+  const [providerMoodError,setProviderMoodError] = useState<string|null>(null);
+  const [providerMoodRevision,setProviderMoodRevision] = useState(0);
+  const [radioLoading,setRadioLoading] = useState(false);
+  const [radioError,setRadioError] = useState<string|null>(null);
   const [searchText, setSearchText] = useState("");
   const [category, setCategory] = useState<CatalogCategory>("songs");
   const [searchResults, setSearchResults] = useState<Track[]>([]);
@@ -536,6 +544,34 @@ export function App() {
     return () => controller.abort();
   }, [profile.mood]);
 
+  // Load real provider moods/genres only while browsing Explore. These are
+  // actual provider category tokens, not generated search suggestions.
+  useEffect(()=>{
+    if(page!=="new") return;
+    const controller=new AbortController();
+    setProviderMoodError(null);
+    if(!selectedProviderMood){
+      setProviderMoodLoading(true);
+      void getMoodCategories(controller.signal).then(categories=>{
+        if(!controller.signal.aborted)setProviderMoods(categories);
+      }).catch(error=>{
+        if(!controller.signal.aborted)setProviderMoodError(safeError(error));
+      }).finally(()=>{
+        if(!controller.signal.aborted)setProviderMoodLoading(false);
+      });
+    }else{
+      setProviderMoodLoading(true);setProviderMoodShelves([]);
+      void getMoodShelves(selectedProviderMood.params,controller.signal).then(shelves=>{
+        if(!controller.signal.aborted)setProviderMoodShelves(shelves);
+      }).catch(error=>{
+        if(!controller.signal.aborted)setProviderMoodError(safeError(error));
+      }).finally(()=>{
+        if(!controller.signal.aborted)setProviderMoodLoading(false);
+      });
+    }
+    return ()=>controller.abort();
+  },[page,selectedProviderMood?.params,providerMoodRevision]);
+
   // Samples is a real provider video discovery screen, never a simulated
   // autoplay preview. Its items play in Breezze's existing media renderer.
   useEffect(()=>{
@@ -595,6 +631,9 @@ export function App() {
     // Any previous artist/album/playlist query is no longer relevant.
     detailRequests.current.cancel();
     setDetailError(null);setDetailTarget(null);
+    if(destination!=="new"){
+      setSelectedProviderMood(null);setProviderMoodShelves([]);
+    }
     setPage(destination);setSelectedPlaylist(null);setError("");
     setFailedPlaybackVideoId(null);setExpandedPlayer(false);
     if(destination!=="library") setLibraryView("all");
@@ -648,6 +687,32 @@ export function App() {
   function playOfflineFile(entry:OfflineMediaEntry) {
     const tracks=offlineEntries.map(offlineTrack);
     void play(offlineTrack(entry),0,false,tracks);
+  }
+  async function startSongRadio() {
+    if(!active||isOfflineMediaId(active.id)||radioLoading)return;
+    const currentId=active.id;
+    const requestId=requestSeq.current;
+    setRadioLoading(true);setRadioError(null);
+    try{
+      const tracks=await getSongRadio(currentId);
+      if(requestId!==requestSeq.current)return;
+      const seen=new Set<string>([currentId]);
+      const upcoming=tracks.filter(track=>{
+        if(seen.has(track.id))return false;
+        seen.add(track.id);return true;
+      });
+      if(!upcoming.length)throw new Error(
+        "YouTube Music did not return radio tracks for this song.");
+      // Replace only Up Next: keep real current playback, volume and seek.
+      setQueue([active,...upcoming].slice(0,100));
+      setQueueCursorId(currentId);
+      curatedQueueRef.current=null;
+      setShowQueue(true);
+    }catch(error){
+      if(requestId===requestSeq.current)setRadioError(safeError(error));
+    }finally{
+      if(requestId===requestSeq.current)setRadioLoading(false);
+    }
   }
   function playCollection(tracks: Track[]) {
     if (!tracks.length) return;
@@ -1173,6 +1238,56 @@ export function App() {
       </>}
 
       {page==="new" && <>
+        <section className="provider-moods" aria-labelledby="provider-moods-title">
+          <div className="home-section-head"><div>
+            <span className="home-eyebrow">FROM YOUTUBE MUSIC</span>
+            <h2 id="provider-moods-title">
+              {selectedProviderMood?selectedProviderMood.title:"Moods & genres"}
+            </h2>
+            <p>{selectedProviderMood
+              ?"Songs, playlists and releases from the selected real category"
+              :"Browse genuine music categories from ytmusicapi"}</p>
+          </div></div>
+          {selectedProviderMood&&<button type="button"
+            className="provider-mood-back" onClick={()=>setSelectedProviderMood(null)}>
+            <Glyph name="arrow-left"/> All moods & genres
+          </button>}
+          {providerMoodLoading&&<p role="status" className="loading">
+            Loading YouTube Music categories…</p>}
+          {providerMoodError&&<div role="alert" className="platform-search-failure">
+            <span>{providerMoodError}</span>
+            <button type="button" onClick={()=>setProviderMoodRevision(x=>x+1)}>
+              <Glyph name="refresh"/> Retry
+            </button></div>}
+          {!selectedProviderMood
+            ?<div className="provider-mood-grid">
+              {providerMoods.map(category=><button type="button"
+                key={category.params} className="provider-mood-tile"
+                onClick={()=>setSelectedProviderMood(category)}>
+                <span>{category.group}</span>
+                <strong>{category.title}</strong>
+                <Glyph name="chevron-right"/>
+              </button>)}
+            </div>
+            :<div className="provider-mood-results">
+              {providerMoodShelves.map((shelf,index)=><div key={shelf.title+"-"+index}>
+                {!!shelf.tracks.length&&<Shelf title={shelf.title} tracks={shelf.tracks}
+                  onPlay={play} activeId={active?.id}/>}
+                {!!shelf.cards?.length&&<section className="shelf">
+                  <h3>{shelf.title} — releases</h3>
+                  <div className="catalog-grid">{shelf.cards.map(card=>
+                    <button type="button" key={card.id} className="catalog-card"
+                      onClick={()=>onCatalogClick(card)}>
+                      <span className="catalog-art">{card.artwork
+                        ?<img src={card.artwork} alt=""/>:<Glyph name="albums"/>}</span>
+                      <strong>{card.title}</strong><small>{card.subtitle}</small>
+                    </button>)}</div>
+                </section>}
+              </div>)}
+              {!providerMoodLoading&&!providerMoodError&&!providerMoodShelves.length&&
+                <p className="empty">No playable song listings in this category.</p>}
+            </div>}
+        </section>
         <div className="platform-explore-actions">
           <button type="button" className="platform-samples-tile"
             onClick={()=>switchPage("samples")}>
@@ -1684,6 +1799,11 @@ export function App() {
             {candidates.some(item=>item.mode==="embed")&&<button type="button" className="mode-switch"
               aria-pressed={streamMode==="embed"} onClick={()=>chooseStreamMode("embed")}>
               <Glyph name="video"/> Embedded video</button>}
+            {!isOfflineMediaId(active.id)&&<button type="button"
+              className="mode-switch" disabled={radioLoading}
+              onClick={()=>void startSongRadio()}>
+              <Glyph name="radio"/> {radioLoading?"Loading radio…":"Start song radio"}
+            </button>}
             {alternate&&<button type="button" className="mode-switch"
               onClick={()=>void play(alternate,session.positionSeconds,true)}>
               <Glyph name="shuffle"/> Paired {alternateType?.toLowerCase().includes("video")?"video":
@@ -1724,6 +1844,10 @@ export function App() {
               <img src="/brand/breezze-symbol-white.svg" alt=""/>
               <p>Preparing playback inside Breezze…</p>
             </div>}
+        {radioError&&<p className="player-radio-error" role="alert">
+          {radioError} <button type="button" onClick={()=>void startSongRadio()}>
+            Retry radio</button>
+        </p>}
         {/* Actual playback status is derived from HTMLMediaElement/iframe events only. */}
         <div className="player-status" role="status">Playback: {session.phase}
           {sourceType&&<span> · {sourceType.replace(/_/g," ")}</span>}
