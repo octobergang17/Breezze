@@ -16,7 +16,8 @@ export interface ListeningSignal {
 export interface RankedTrack<T extends RecommendationTrack> {
   track: T;
   score: number;
-  reason: "favorite" | "familiar artist" | "provider discovery";
+  reason: "favorite" | "familiar artist" | "followed artist" |
+    "from your listening" | "provider discovery";
 }
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 const WEEK = 7 * 24 * 60 * 60 * 1000;
@@ -32,7 +33,11 @@ export function rankRecommendations<T extends RecommendationTrack>(
   candidates: readonly T[],
   favorites: readonly RecommendationTrack[],
   signals: readonly ListeningSignal[] = [],
-  options: { nowMs?: number; limit?: number; maxPerArtist?: number } = {},
+  options: {
+    nowMs?: number; limit?: number; maxPerArtist?: number;
+    history?: readonly RecommendationTrack[];
+    following?: readonly string[];
+  } = {},
 ): RankedTrack<T>[] {
   const now = options.nowMs ?? Date.now();
   const limit = Number.isInteger(options.limit) ? Math.max(0, Math.min(options.limit!, 100)) : 24;
@@ -47,6 +52,17 @@ export function rankRecommendations<T extends RecommendationTrack>(
     const key = artistKey(f.artist || "");
     if (key) favoredArtists.set(key, Math.min(5, (favoredArtists.get(key) ?? 0) + 1));
   }
+  // Active profile history and follows influence OTHER songs by those artists,
+  // not just the exact tracks already in Liked Songs. No server-side profile.
+  const historyArtists = new Map<string, number>();
+  const historyTracks = new Set<string>();
+  for (const track of (options.history ?? []).slice(0, 50)) {
+    if (!YOUTUBE_ID.test(track.id)) continue;
+    historyTracks.add(track.id);
+    const key = artistKey(track.artist || "");
+    if (key) historyArtists.set(key, Math.min(5, (historyArtists.get(key) ?? 0) + 1));
+  }
+  const follows = new Set((options.following ?? []).slice(0, 200).map(artistKey));
   const signalStrength = new Map<string, number>();
   for (const signal of signals.slice(-500)) {
     if (!YOUTUBE_ID.test(signal.videoId) ||
@@ -65,10 +81,15 @@ export function rankRecommendations<T extends RecommendationTrack>(
     const favorite = favoriteIds.has(track.id);
     const score = (favorite ? 8 : 0) +
       (favoredArtists.get(artist) || 0) * 1.5 +
+      (historyArtists.get(artist) || 0) * 1.1 +
+      (follows.has(artist) ? 3 : 0) +
+      (historyTracks.has(track.id) ? 0.5 : 0) +
       (signalStrength.get(track.id) || 0);
     return [{ track, score, index, reason: favorite
       ? "favorite" as const
       : favoredArtists.has(artist) ? "familiar artist" as const
+      : follows.has(artist) ? "followed artist" as const
+      : historyArtists.has(artist) ? "from your listening" as const
       : "provider discovery" as const }];
   }).sort((a, b) => b.score - a.score || a.index - b.index);
   const selected: typeof scored = [];
