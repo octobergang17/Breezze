@@ -473,3 +473,21 @@
   .breezze-experience *,.breezze-experience *::before,.breezze-experience *::after{
     animation-duration:.001ms!important;transition-duration:.001ms!important}
 }
+
+
+/* Direct ytmusicapi media streams render with native HTML elements. The
+   embedded video option is a rendering fallback; it does not use a Data API key. */
+.breezze-experience .breezze-native-surface{width:100%;min-height:80px;background:#000;position:relative}
+.breezze-experience .breezze-native-surface video{width:100%;height:auto;display:block;max-height:73vh;aspect-ratio:16/9;object-fit:contain}
+.breezze-experience .breezze-native-surface audio{width:100%;height:0;visibility:hidden;display:block}
+.breezze-experience .audio-visualization{display:flex;align-items:center;justify-content:center;gap:10px;
+  width:100%;height:88px;color:#ccc;background:radial-gradient(ellipse at center,#23232c,#050505);border-radius:9px;font-size:11px}
+.breezze-experience .audio-visualization>img{height:45px;width:33px;object-fit:contain}
+.breezze-experience .stream-mode-options{display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.breezze-experience .stream-mode-options .mode-switch[aria-pressed=true]{background:white;color:black}
+.breezze-experience .stream-mode-options .mode-switch[aria-pressed=true] .nav-symbol{filter:invert(1)}
+.breezze-experience .player.expanded .audio-visualization{height:50vh}
+@media(max-width:660px){.breezze-experience .stream-mode-options{gap:3px}
+  .breezze-experience .stream-mode-options .mode-switch{font-size:9px;padding:3px 7px}
+  .breezze-experience .breezze-native-surface video{max-height:35vh}
+  .breezze-experience .player.expanded .breezze-native-surface video{max-height:68vh}}
