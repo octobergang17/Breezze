@@ -415,6 +415,20 @@ class NativeGuestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             guest.get_mood_playlists("../unsafe")
 
+    def test_large_home_feed_preserves_real_fallback_shelves(self):
+        page = {"contents": [{"musicCarouselShelfRenderer": {
+            "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {
+                "runs": [{"text": "New music"}]}}},
+            "contents": [song_result()],
+        }}]}
+        legacy = Legacy()
+        native = NativeGuestDiscovery(fetch_home=lambda: BOOT,
+                                      send_json=lambda *args: page)
+        shelves = NativeFirstPublicClient(native, legacy).get_home(limit=10)
+        self.assertEqual([x["title"] for x in shelves],
+                         ["New music", "Fallback public Home"])
+        self.assertEqual(legacy.calls, [("home", 10)])
+
     def test_status_error_never_leaks_session_data(self):
         class BadLegacy(Legacy):
             def search(self, q, **kwargs):
