@@ -145,7 +145,7 @@ export async function searchCatalog(
     }];
   });
 }
-export interface QueueContext { tracks: Track[]; counterpart: Track | null }
+export interface QueueContext { tracks: Track[]; counterpart: Track | null; counterpartType: string | null; currentType: string | null }
 /** ytmusicapi get_watch_playlist may provide track.counterpart for audio/video IDs. */
 export async function getQueueContext(id: string): Promise<QueueContext> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
@@ -155,7 +155,12 @@ export async function getQueueContext(id: string): Promise<QueueContext> {
   const current = items.map(object).find(item => item?.videoId === id);
   const candidate = object(current?.counterpart) ?? object(raw?.counterpart);
   const counterpart = candidate ? toTrack(candidate) : null;
-  return { tracks, counterpart: counterpart?.id !== id ? counterpart : null };
+  const currentType = typeof current?.videoType === "string" ? current.videoType :
+    typeof current?.resultType === "string" ? current.resultType : null;
+  const counterpartType = typeof candidate?.videoType === "string" ? candidate.videoType :
+    typeof candidate?.resultType === "string" ? candidate.resultType :
+    typeof candidate?.type === "string" ? candidate.type : null;
+  return { tracks, counterpart: counterpart?.id !== id ? counterpart : null, currentType, counterpartType };
 }
 export interface ArtistDetail {
   id: string; title: string; artwork: string | null; tracks: Track[];
@@ -169,4 +174,12 @@ export async function getArtistDetail(id: string): Promise<ArtistDetail> {
     artwork: data ? firstArtwork(data) : null,
     tracks: tracksFrom(songs?.results ?? data?.songs ?? data?.topResults),
   };
+}
+
+export interface AlbumDetail { title: string; artwork: string | null; tracks: Track[] }
+export async function getAlbumDetail(id: string): Promise<AlbumDetail> {
+  if (!/^[A-Za-z0-9_-]{4,160}$/.test(id)) throw new Error("Invalid album");
+  const data = object(await getJson("/v1/album/" + id));
+  return { title: typeof data?.title === "string" ? data.title : "Album",
+    artwork: data ? firstArtwork(data) : null, tracks: tracksFrom(data?.tracks) };
 }
