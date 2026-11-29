@@ -42,7 +42,16 @@ export function readCloudLibraryDocument(value: unknown): LocalLibrary {
   if (!value || typeof value !== "object" ||
       Array.isArray(value) || (value as {version?:unknown}).version !== 2)
     throw new Error("Cloud library format is not recognized. Local data is unchanged.");
-  if (!Array.isArray((value as {profiles?:unknown}).profiles))
+  const rawProfiles=(value as {profiles?:unknown}).profiles;
+  const activeId=(value as {activeId?:unknown}).activeId;
+  if (!Array.isArray(rawProfiles) || !rawProfiles.length ||
+      rawProfiles.length > 5 ||
+      typeof activeId !== "string" ||
+      !rawProfiles.every(profile=>profile && typeof profile==="object" &&
+        typeof profile.id==="string" && profile.id.length>0 &&
+        typeof profile.name==="string") ||
+      !rawProfiles.some(profile=>profile.id===activeId) ||
+      new Set(rawProfiles.map(profile=>profile.id)).size!==rawProfiles.length)
     throw new Error("Cloud profile data is invalid. Local data is unchanged.");
   const raw = JSON.stringify(value);
   if (new TextEncoder().encode(raw).byteLength > CLOUD_MAX_BYTES)
