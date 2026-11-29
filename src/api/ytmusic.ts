@@ -6,7 +6,7 @@ export interface Track {
   artwork: string | null;
   duration?: string;
 }
-export interface Shelf { title: string; tracks: Track[] }
+export interface Shelf { title: string; tracks: Track[]; cards?: CatalogCard[] }
 export interface MediaDescriptor { url: string; mimeType: string; bitrate: number }
 export type Playback = {
   mode: string; status: string; videoId: string; embedUrl?: string;
@@ -104,6 +104,41 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
     signal?.removeEventListener("abort", stop);
   }
 }
+/** Preserve artist/album/playlist entries in upstream Home shelves.
+ * A browseId is not a playable video ID. Only safe provider category IDs are
+ * exposed; unsupported/home promotional objects are simply omitted.
+ */
+export function extractHomeCatalogCards(raw: unknown): CatalogCard[] {
+  const entries = Array.isArray(raw) ? raw : object(raw)?.contents;
+  if (!Array.isArray(entries)) return [];
+  const seen = new Set<string>();
+  return entries.slice(0,90).flatMap(value => {
+    const item = object(value);
+    if (!item) return [];
+    const kind = [item.resultType,item.type,item.category]
+      .find(v => typeof v === "string");
+    const name = typeof kind === "string" ? kind.toLowerCase() : "";
+    const browse = typeof item.browseId === "string" ? item.browseId : "";
+    const playlist = typeof item.playlistId === "string" ? item.playlistId : "";
+    const id = browse || playlist;
+    if (!/^[A-Za-z0-9_-]{4,180}$/.test(id) || seen.has(id)) return [];
+    let category: CatalogCategory | null = null;
+    if (/artist/.test(name) || id.startsWith("UC")) category="artists";
+    else if (/album|single/.test(name) || id.startsWith("MPREb")) category="albums";
+    else if (/playlist|mix/.test(name) ||
+      /^(?:VL)?(?:PL|OLAK5uy_|RD)/.test(id)) category="playlists";
+    if (!category) return [];
+    const title = typeof item.title === "string" ? item.title :
+      typeof item.name === "string" ? item.name : "";
+    if (!title.trim()) return [];
+    const artists = Array.isArray(item.artists) ? item.artists
+      .map(v=>object(v)?.name).filter((v):v is string=>typeof v==="string") : [];
+    seen.add(id);
+    return [{ id,title:title.trim(),subtitle:artists.join(", ")||category,
+      category,artwork:firstArtwork(item),playable:false }];
+  }).slice(0,45);
+}
+
 export async function getHome(signal?: AbortSignal): Promise<Shelf[]> {
   // Retain all available upstream Home shelf types, up to gateway-supported 10.
   const data = await getJson("/v1/home?limit=10", signal);
@@ -111,8 +146,9 @@ export async function getHome(signal?: AbortSignal): Promise<Shelf[]> {
   return data.map((value, i) => {
     const row = object(value);
     const title = typeof row?.title === "string" ? row.title : "For you " + (i + 1);
-    return { title, tracks: tracksFrom(row?.contents) };
-  }).filter(shelf => shelf.tracks.length > 0);
+    return { title, tracks: tracksFrom(row?.contents),
+      cards:extractHomeCatalogCards(row?.contents) };
+  }).filter(shelf => shelf.tracks.length > 0 || shelf.cards.length > 0);
 }
 export interface ExploreFeed { tracks: Track[]; albums: CatalogCard[] }
 /** Exact upstream get_explore fields: top_songs.items, trending.items, new_videos,
@@ -239,7 +275,9 @@ export async function searchCatalog(
     if (!item) return [];
     const videoId = typeof item.videoId === "string" && idPattern.test(item.videoId) ? item.videoId : "";
     const browseId = typeof item.browseId === "string" ? item.browseId : "";
-    const id = videoId || browseId;
+    const playlistId = category === "playlists" && typeof item.playlistId === "string"
+      ? item.playlistId : "";
+    const id = videoId || browseId || playlistId;
     const title = typeof item.title === "string" ? item.title :
       typeof item.artist === "string" ? item.artist : "";
     if (!id || !title) return [];
@@ -296,6 +334,22 @@ export async function getArtistDetail(id: string): Promise<ArtistDetail> {
     id, title: typeof data?.name === "string" ? data.name : "Artist",
     artwork: data ? firstArtwork(data) : null,
     tracks: tracksFrom(songs?.results ?? data?.songs ?? data?.topResults),
+  };
+}
+
+export interface ProviderPlaylistDetail {
+  title:string; artwork:string|null; tracks:Track[]; creator:string;
+}
+/** Read public YouTube Music playlist tracks, never import private user data. */
+export async function getProviderPlaylistDetail(id:string):Promise<ProviderPlaylistDetail> {
+  if (!/^(?:VL)?(?:PL|OLAK5uy_|RD)[A-Za-z0-9_-]{8,180}$/.test(id))
+    throw new Error("Invalid provider playlist");
+  const data = object(await getJson("/v1/playlist/"+encodeURIComponent(id)));
+  return {
+    title:typeof data?.title==="string" ? data.title : "Playlist",
+    artwork:data ? firstArtwork(data) : null,
+    creator:typeof data?.author==="string" ? data.author : "YouTube Music",
+    tracks:tracksFrom(data?.tracks),
   };
 }
 
