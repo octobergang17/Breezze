@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { explainYoutubeEmbedError } from "../domain/youtubePlaybackAccess";
 
 /** This component uses the documented YouTube IFrame API.
  * No direct media fetching, proxy, download, crypto or media storage.
@@ -151,7 +152,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
           onError: event => {
             if (!abandoned) latestSignal.current({
               type: "ERROR",
-              message: "YouTube player error (" + (event.data ?? "unknown") + ")",
+              message: explainYoutubeEmbedError(event.data),
             });
           },
           onAutoplayBlocked: () => {
