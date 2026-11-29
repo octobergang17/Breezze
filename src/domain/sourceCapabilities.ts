@@ -58,6 +58,15 @@ export const SOURCES: Readonly<Record<SourceId, SourceCapabilities>> = {
     requiresUserSession:true,configured:false,
   },
 };
+export const SOURCE_LABELS: Readonly<Record<SourceId,string>> = {
+  "ytmusic-public":"YouTube Music discovery",
+  "youtube-embed":"Official YouTube video player",
+  "spotify-sdk":"Spotify Playback SDK",
+  "apple-musickit":"Apple MusicKit",
+  "deezer-partner":"Deezer partner integration",
+  "user-media":"Your authorized media",
+};
+
 export interface PlaybackGrant {
   provider: SourceId;
   mediaId: string;
