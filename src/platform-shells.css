@@ -816,3 +816,92 @@
     width:100%;
   }
 }
+
+
+/* Offline files are user-selected device media, never unauthorized source
+ * downloads. Controls remain the same Breezze player and mobile Library. */
+.breezze-experience .offline-library-panel {
+  margin:20px 0 31px;padding:clamp(16px,2.5vw,25px);
+  background:#111114;border:1px solid #34343a;border-radius:20px;
+}
+.breezze-experience .offline-library-heading {
+  display:flex;align-items:center;justify-content:space-between;
+  gap:18px;flex-wrap:wrap;margin-bottom:13px;
+}
+.breezze-experience .offline-library-heading>div{
+  flex:1;min-width:min(100%,260px);
+}
+.breezze-experience .offline-library-heading h2{
+  font-size:clamp(23px,2.5vw,30px);letter-spacing:-.05em;margin:7px 0;
+}
+.breezze-experience .offline-library-heading p{
+  max-width:670px;color:#c1c1c8;line-height:1.5;
+  margin:7px 0;font-size:13px;
+}
+.breezze-experience .offline-import-button {
+  position:relative;display:inline-flex;align-items:center;justify-content:center;
+  gap:9px;padding:12px 18px;min-height:46px;flex:none;
+  color:#080808;background:#fff;border-radius:100px;font-size:12px;
+  font-weight:760;cursor:pointer;
+}
+.breezze-experience .offline-import-button:hover{background:#e8e8ec}
+.breezze-experience .offline-import-button>img{width:17px;height:17px;filter:invert(1)}
+.breezze-experience .offline-import-button input {
+  position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;
+}
+.breezze-experience .offline-import-button:focus-within{
+  outline:2px solid #fff;outline-offset:4px;
+}
+.breezze-experience .offline-import-button:has(input:disabled){opacity:.5;cursor:not-allowed}
+.breezze-experience .offline-library-notice{
+  color:#b5b5bd;font-size:11px;line-height:1.55;
+  border-bottom:1px solid #34343a;padding-bottom:15px;margin-bottom:15px;
+}
+.breezze-experience .offline-library-error{
+  border:1px solid #82555c;background:#301b1f;color:#ffe0e0;
+  padding:12px 14px;border-radius:11px;font-size:12px;
+}
+.breezze-experience .offline-library-list{
+  display:grid;gap:7px;max-height:480px;overflow-y:auto;
+  scrollbar-color:#4d4d55 transparent;
+}
+.breezze-experience .offline-library-row {
+  display:flex;align-items:center;gap:12px;min-width:0;
+  padding:11px;background:#1b1b1f;border:1px solid #303037;
+  border-radius:13px;
+}
+.breezze-experience .offline-library-icon {
+  width:45px;height:45px;flex:none;display:grid;place-items:center;
+  border-radius:10px;background:#303038;
+}
+.breezze-experience .offline-library-icon>img{width:22px;height:22px}
+.breezze-experience .offline-library-meta{flex:1;display:grid;gap:5px;min-width:0}
+.breezze-experience .offline-library-meta strong,
+.breezze-experience .offline-library-meta small{
+  display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.breezze-experience .offline-library-meta strong{font-size:13px;font-weight:730}
+.breezze-experience .offline-library-meta small{font-size:11px;color:#babac2}
+.breezze-experience .offline-play{
+  display:flex;align-items:center;justify-content:center;gap:7px;flex:none;
+  min-height:44px;border-radius:100px;padding:9px 14px;
+  background:#fff;border:0;color:#000;font-size:12px;font-weight:710;
+}
+.breezze-experience .offline-play>img{width:17px;height:17px;filter:invert(1)}
+.breezze-experience .offline-delete{
+  display:grid;place-items:center;flex:none;min-width:44px;min-height:44px;
+  border:1px solid #56565e;border-radius:10px;background:#25252b;
+}
+.breezze-experience .offline-delete>img{width:18px;height:18px}
+.breezze-experience .offline-play:disabled,
+.breezze-experience .offline-delete:disabled{opacity:.45}
+@media(max-width:550px){
+  .breezze-experience .offline-library-heading{align-items:stretch;flex-direction:column}
+  .breezze-experience .offline-import-button{align-self:flex-start}
+  .breezze-experience .offline-library-row{gap:7px;padding:9px 7px}
+  .breezze-experience .offline-library-icon{width:38px;height:38px}
+  .breezze-experience .offline-play{
+    padding:10px;min-width:44px;font-size:0;
+  }
+  .breezze-experience .offline-play>img{width:20px;height:20px}
+}
