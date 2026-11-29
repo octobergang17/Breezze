@@ -20,8 +20,8 @@ replacement for YouTube Music Premium or playback entitlements.
 | Explore | Yes | Anonymous ytmusicapi when native parser fails | Four recognized categories |
 | Mood categories | Yes | Anonymous ytmusicapi on unrecognized page | 40 category tokens |
 | Mood playlists | Partial (parser) | Anonymous ytmusicapi | 0 native / existing provider reports 366 |
-| Up Next / song radio | Partial (conservative queue parser) | Anonymous ytmusicapi if fewer than 2 distinct songs | Native response incomplete |
-| Charts (region-aware), related shelves, artist extra releases | Native attempt | Anonymous ytmusicapi on unsupported renderer | Mock contracts passed, live chart verification pending |
+| Up Next / song radio | Native-first with conservative shape validation | Anonymous ytmusicapi if fewer than 2 distinct songs | 25 live native queue track IDs (not playback verified) |
+| Charts (region-aware), related shelves, artist extra releases | Native attempt | Anonymous ytmusicapi on unsupported renderer | 12 native chart playlist IDs for TZ; related/release variants need live QA |
 | Lyrics and song credits | Not migrated | Existing anonymous ytmusicapi | Retained API routes |
 | Public video playback | Official visible YouTube iframe | In-app retry/recovery | Physical PLAYING events pending |
 | Catalog full audio and offline downloads | **Not delivered** | None without rights-appropriate transport | No real audio verification |
@@ -42,6 +42,8 @@ promise of catalog size, media access or playback quality.*
   actual public recommendations; rejects incomplete native queues.
 - `GET /v1/playback/<videoId>?guest=1` — **unverified** in-app
   YouTube embed descriptor, never a direct audio URL.
+- `GET /v1/catalog-status` — aggregate native cache and retry/circuit
+  diagnostics (no provider URLs, track IDs, queries, cookies or credentials).
 
 These endpoints inherit the gateway's localhost-only host/origin guard,
 bounded upstream concurrency, response size and timeouts. The app uses
@@ -62,6 +64,35 @@ The `BREEZZE_NATIVE_GUEST_DISCOVERY` flag defaults to `1`; set it to
 `0` to return completely to the existing **anonymous** ytmusicapi
 catalog for a safe rollback. Keep experimental direct playback off.
 
+## Native V2 reliability layer
+
+The original `public_page_optimizer.py` adds:
+
+- **TTL metadata cache:** 45-second, 12-entry limit for fixed public
+  `FEmusic_home`, `FEmusic_explore`, `FEmusic_charts` and
+  `FEmusic_moods_and_genres` directories only. Each item is bounded
+  to 600 KB. No searches, private/unlisted playlist identifiers, user history,
+  cookies or media descriptors are cached.
+- **Per-page singleflight:** concurrent callers requesting the same public
+  directory use one upstream call. Followers wait at most 9 seconds and use
+  normal anonymous fallback if the result cannot be cached.
+- **Circuit breaker:** three consecutive upstream failures for the same
+  public directory trigger a 25-second cooldown; the next request may probe
+  the source again. This prevents avoidable repeated external failures,
+  not provider account restrictions.
+- **Origin and cache isolation:** requests to upstream hosts are fixed in
+  code and the cache accepts only an explicit allowlist of four public browse
+  selectors and a two-letter region. Responses are deep-copied on cache hits.
+- **Local diagnostics:** `GET /v1/catalog-status` reports cache hits,
+  misses, coalesced requests, bypasses, upstream failures and public-page
+  entry counts. No personal data or request strings are returned.
+
+Unit tests check expiry, one upstream call under concurrent load, failure
+cooldown/recovery, oversized responses, cache mutation isolation, source
+scope and forbidden private selector keys. Do not infer latency improvement
+numbers from the presence of caching alone; deployment measurements are still
+required.
+
 ## LOGIN_REQUIRED versus playable
 
 An unauthenticated `get_song` player-data request may report
@@ -80,7 +111,10 @@ There is no attempted account restriction or ad bypass.
 - [x] Guest-only fallbacks for missing renderer shapes and incomplete queue
 - [x] Explicit permission-error fallback on experimental player requests
 - [x] Live metadata CI for category IDs, Home shelves and public details
-- [ ] Improve native mood-playlist and multi-item watch queue coverage
+- [x] Correct public multi-item radio payload and preserve lyrics/related
+      navigation pointers when the provider returns them
+- [ ] Complete native mood-playlist parsing; the anonymous provider currently
+      supplies the verified public playlist fallback
 - [x] Add first-party parsers for regional charts, related shelves and artist
       extra album releases, with anonymous fallback when upstream changes
 - [ ] Validate these expanded browse parsers live and complete lyrics / credits
