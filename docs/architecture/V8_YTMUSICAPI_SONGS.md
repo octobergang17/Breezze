@@ -96,5 +96,8 @@ The pinned `ytmusicapi==1.12.4` exposes `get_mood_playlists(params)`,
 entries with `playlistId`; these must be shown as playlist cards, not
 pretended to be individual playable songs. Selecting one calls the existing
 `/v1/playlist/<id>` route and resolves actual `videoId` tracks.
+The gateway CI installs the actual pinned upstream dependency and asserts that
+every public method Breezze calls really exists. Browser acceptance follows
+Mood category → provider playlist → real track-list route.
 Fixture tests check the real method name and shape. A successful mock test
 is not evidence of public provider reachability or audible full-track playback.
