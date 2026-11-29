@@ -92,9 +92,21 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
         throw new Error("Breezze music gateway timed out. Please try again.");
       throw new Error("Cannot reach the Breezze music gateway. A secure stateless API endpoint must be configured for mobile and desktop.");
     }
-    if (!res.ok)
-      throw new Error(res.status === 502 ? "YouTube Music could not complete that request." :
-        "Breezze music request failed (" + res.status + ").");
+    if (!res.ok) {
+      // Explicit overload and timeout states, not a blank shelf or fake data.
+      // Do not automatically retry a 503 while the upstream concurrency
+      // limit is saturated; give the user an intentional Retry action.
+      const message = res.status === 503
+        ? "Breezze music gateway is busy. Retry in a moment."
+        : res.status === 429
+          ? "Music discovery is rate-limited. Retry shortly."
+          : res.status === 504
+            ? "Music provider timed out. Retry this request."
+            : res.status === 502
+              ? "YouTube Music could not complete that request."
+              : "Breezze music request failed (" + res.status + ").";
+      throw new Error(message);
+    }
     const contentType = res.headers.get("content-type") || "";
     if (!/\b(?:application\/json|[a-z-]+\/[^;]+\+json)\b/i.test(contentType))
       throw new Error("The music API returned a web page rather than JSON. Check the gateway URL and reverse proxy.");
