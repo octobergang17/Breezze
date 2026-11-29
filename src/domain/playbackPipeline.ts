@@ -18,6 +18,7 @@ export interface SessionState {
 export type PlayerSignal =
   | { type: "SELECT"; videoId: string; requestId: number; mode?: MediaMode }
   | { type: "SWITCH"; requestId: number; mode: MediaMode }
+  | { type: "RESTART"; requestId: number }
   | { type: "READY" | "PLAYING" | "PAUSED" | "BUFFERING" | "ENDED"; requestId: number }
   | { type: "POSITION"; requestId: number; seconds: number; durationSeconds?: number }
   | { type: "BLOCKED" | "ERROR" | "AUTOPLAY_BLOCKED"; requestId: number; message: string }
@@ -46,6 +47,12 @@ export function advanceSession(state: SessionState, signal: PlayerSignal): Sessi
   if (signal.type === "SWITCH") {
     return { ...state, phase: "resolving", mode: signal.mode,
       durationSeconds: null, message: null };
+  }
+  if (signal.type === "RESTART") {
+    // Repeat-one seeks the *same* player. Wait for a new real PLAYING event;
+    // otherwise it stays stuck in 'ended' despite audio having restarted.
+    if (state.phase !== "ended") return state;
+    return { ...state, phase: "ready", positionSeconds: 0, message: null };
   }
   if (signal.type === "AUTOPLAY_BLOCKED") {
     return { ...state, phase: "ready", message: signal.message.slice(0, 180) };
