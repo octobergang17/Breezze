@@ -526,3 +526,100 @@
   .breezze-experience .desktop-library-item{transition:none!important;transform:none!important}
 }
 .breezze-experience.reduce-motion .platform-home-actions button:hover{transform:none}
+
+/* Native tablets still use the mobile navigation and player composition,
+ * independent of iPad width or device pixel ratio. */
+.breezze-experience[data-shell="mobile"] .player:not(.expanded){
+  display:grid;grid-template-columns:minmax(110px,1fr) auto;
+  grid-template-rows:auto auto;gap:6px 10px;
+  align-items:center;padding:10px 14px;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded) .player-details{
+  grid-column:1;grid-row:1;min-width:0;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded) .player-center{
+  grid-column:2;grid-row:1;min-width:0;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded) .player-actions{
+  display:none;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded) .video{
+  grid-column:1/-1;grid-row:2;display:flex;
+  flex-direction:column;align-items:center;gap:7px;
+  width:100%;max-width:none;min-width:0;
+}
+.breezze-experience[data-shell="mobile"] .player:not(.expanded) .media-mode-toolbar{
+  width:100%;min-width:0;flex-wrap:wrap;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  grid-template-rows:auto auto minmax(0,1fr);
+  gap:14px;padding:calc(env(safe-area-inset-top) + 62px) clamp(15px,4vw,42px)
+    calc(env(safe-area-inset-bottom) + 22px);
+  overflow-y:auto;overscroll-behavior:contain;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .player-details{
+  grid-column:1;grid-row:1;min-width:0;padding-right:0;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .player-center{
+  grid-column:2;grid-row:1;min-width:0;max-width:100%;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .player-actions{
+  grid-column:1/-1;grid-row:2;display:flex;justify-content:center;
+  padding:0;min-width:0;flex-wrap:wrap;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .video{
+  grid-column:1/-1;grid-row:3;min-width:0;width:100%;
+  max-width:1080px;justify-self:center;align-self:start;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .breezze-youtube-surface{
+  width:min(100%,1080px);height:min(55dvh,620px);
+  min-height:200px;aspect-ratio:16/9;
+}
+.breezze-experience[data-shell="mobile"] .player.expanded .player-view-toggle{
+  position:fixed;top:calc(env(safe-area-inset-top) + 10px);right:15px;
+}
+.breezze-experience[data-shell="mobile"] .samples-viewport{
+  touch-action:pan-y;outline-offset:5px;
+}
+@media(max-width:760px){
+  .breezze-experience[data-shell="mobile"] .player.expanded{
+    grid-template-columns:1fr;
+    grid-template-rows:auto auto auto minmax(0,1fr);
+    gap:11px;
+  }
+  .breezze-experience[data-shell="mobile"] .player.expanded .player-details{
+    grid-column:1;grid-row:1;
+  }
+  .breezze-experience[data-shell="mobile"] .player.expanded .player-center{
+    grid-column:1;grid-row:2;justify-self:center;width:100%;
+  }
+  .breezze-experience[data-shell="mobile"] .player.expanded .player-actions{
+    grid-column:1;grid-row:3;
+  }
+  .breezze-experience[data-shell="mobile"] .player.expanded .video{
+    grid-column:1;grid-row:4;
+  }
+  .breezze-experience[data-shell="mobile"] .player.expanded .breezze-youtube-surface{
+    height:max(200px,calc((100vw - 30px)*.5625));
+    aspect-ratio:auto;
+  }
+}
+/* Respect system accessibility; never make controls rely on color alone. */
+@media(prefers-contrast:more){
+  .breezze-experience .platform-library-tabs button,
+  .breezze-experience .bottom-nav button,
+  .breezze-experience .desktop-library-item{
+    border:1px solid #a5a5af;
+  }
+  .breezze-experience .desktop-library-item-text small,
+  .breezze-experience .samples-pager>span{
+    color:#f0f0f0;
+  }
+}
+@media(forced-colors:active){
+  .breezze-experience .platform-library-tabs button[aria-pressed="true"],
+  .breezze-experience .bottom-nav button[aria-current="page"]{
+    outline:2px solid Highlight;outline-offset:2px;
+  }
+}
