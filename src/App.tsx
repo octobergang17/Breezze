@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
@@ -13,7 +13,7 @@ import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
 import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
 import { LatestRequest } from "./domain/latestRequest";
 import { moveInQueue, removeFromUpNext } from "./domain/upNextQueue";
-import { CloudAccountPanel } from "./cloud/CloudAccountPanel";
+
 import { GatewayDiagnostics } from "./ui/GatewayDiagnostics";
 import { OfflineLibraryPanel } from "./offline/OfflineLibraryPanel";
 import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
@@ -64,6 +64,8 @@ function Cover({ track }: { track: Track }) {
     : <span className="no-cover" aria-hidden="true"><img className="empty-mark"
       src="/brand/breezze-symbol-white.svg" alt=""/></span>;
 }
+const CloudAccountPanel = lazy(() => import("./cloud/CloudAccountPanel").then(module => ({ default: module.CloudAccountPanel })));
+
 function ArtworkMosaic({ playlist, catalog }: { playlist: LibraryPlaylist; catalog: Track[] }) {
   if (playlist.customCover) return <img src={playlist.customCover} className="custom-art" alt=""/>;
   const index = new Map(catalog.map(t => [t.id, t]));
@@ -1777,7 +1779,9 @@ export function App() {
             <button type="button" className="action"
               onClick={()=>apply(l=>clearActivity(l))}><Glyph name="notifications"/> Clear activity</button></div>
         </section>
-        <CloudAccountPanel library={library} onRestore={restoreCloudSnapshot}/>
+        <Suspense fallback={<section className="setting-group" role="status">Loading cloud account settings…</section>}>
+          <CloudAccountPanel library={library} onRestore={restoreCloudSnapshot}/>
+        </Suspense>
         <GatewayDiagnostics/>
         <section className="setting-group">
           <h3>Music sources & playback capabilities</h3>
