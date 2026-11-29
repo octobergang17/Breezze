@@ -51,3 +51,11 @@ tmp/
 *.db
 *.log
 .DS_Store
+
+# ytmusicapi operator OAuth tokens and browser session headers
+oauth.json
+browser.json
+**/oauth.json
+**/browser.json
+**/ytmusic-oauth*.json
+*client_secret*.json
