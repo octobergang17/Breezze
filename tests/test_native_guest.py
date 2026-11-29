@@ -531,6 +531,41 @@ class NativeGuestTests(unittest.TestCase):
         self.assertEqual(result["lyrics"], "MPLYt12345")
         self.assertEqual(result["related"], "MPSrelated123")
 
+    def test_native_artist_preserves_real_see_all_browse_and_params(self):
+        from services.ytmusicapi_gateway.native_guest import parse_artist
+        song = song_result()
+        page = {
+            "header": {"musicImmersiveHeaderRenderer": {
+                "title": {"runs": [{"text": "Real Artist"}]},
+            }},
+            "contents": [
+                {"musicShelfRenderer": {
+                    "title": {"runs": [{"text": "Songs",
+                                        "navigationEndpoint": {"browseEndpoint": {
+                                            "browseId": "VLPL0123456789ABCDE"}}}]},
+                    "contents": [song],
+                }},
+                {"musicCarouselShelfRenderer": {
+                    "header": {"musicCarouselShelfBasicHeaderRenderer": {
+                        "title": {"runs": [{"text": "Albums",
+                                            "navigationEndpoint": {"browseEndpoint": {
+                                                "browseId": "UCArtist987654321",
+                                                "params": "EgZhbGJ1bXM"}}}]}}},
+                    "contents": [{"musicTwoRowItemRenderer": {
+                        "title": {"runs": [{"text": "Public Album",
+                                            "navigationEndpoint": {"browseEndpoint": {
+                                                "browseId": "MPREb_album123456"}}}]},
+                    }}],
+                }},
+            ],
+        }
+        result = parse_artist(page, "UCArtist987654321")
+        self.assertEqual(result["songs"]["browseId"], "VLPL0123456789ABCDE")
+        self.assertEqual(result["albums"]["browseId"], "UCArtist987654321")
+        self.assertEqual(result["albums"]["params"], "EgZhbGJ1bXM")
+        self.assertEqual(result["albums"]["results"][0]["browseId"], "MPREb_album123456")
+        self.assertNotIn("params", result["songs"])
+
     def test_status_error_never_leaks_session_data(self):
         class BadLegacy(Legacy):
             def search(self, q, **kwargs):
