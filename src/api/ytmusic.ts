@@ -1,4 +1,6 @@
 /** Runtime-checked models for the single-source Breezze discovery API. */
+import { Capacitor } from "@capacitor/core";
+import { resolveGatewayBase } from "../domain/backendEndpoint";
 export interface Track {
   id: string;
   /** Only user-imported device files set this; provider IDs are unchanged. */
@@ -18,8 +20,13 @@ export type Playback = {
 };
 type RecordLike = Record<string, unknown>;
 
-// import.meta.env is supplied by Vite but not by Node's pure-parser tests.
-const apiBase = (import.meta.env?.VITE_BREEZZE_API_URL || "/api").replace(/\/$/, "");
+// Vite development has a working /api proxy. Native Capacitor and Tauri
+// cannot silently use that local browser-only proxy in a packaged app.
+function gatewayBase(): string {
+  const native=Capacitor.isNativePlatform() ||
+    (typeof window!=="undefined" && "__TAURI_INTERNALS__" in window);
+  return resolveGatewayBase(import.meta.env?.VITE_BREEZZE_API_URL,native);
+}
 const idPattern = /^[A-Za-z0-9_-]{11}$/;
 function object(value: unknown): RecordLike | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as RecordLike : null;
@@ -76,6 +83,7 @@ function tracksFrom(data: unknown, limit = 120): Track[] {
   return results;
 }
 async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
+  const apiBase=gatewayBase();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   const stop = () => controller.abort();
