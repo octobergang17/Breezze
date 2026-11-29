@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
@@ -14,18 +15,19 @@ from .core import ProviderInputError, YTMusicSource
 
 def dispatch(source: YTMusicSource, target: str, *,
              playback_source: YTMusicSource | None = None) -> tuple[int, object]:
-    """Always serve discovery from a PUBLIC client, never a personal session.
+    """Serve *all* HTTP endpoints from the public client only.
 
-    A private, locally authenticated ytmusicapi client may be used for playback
-    diagnostics on the developer's machine only. It must not influence Home,
-    search, charts, mood, artist, album, playlist or related feeds.
+    The optional playback_source parameter is intentionally ignored for
+    compatibility with older callers. Personal browser/OAuth credentials must
+    never be reachable through an unauthenticated HTTP gateway, even on
+    localhost. The developer-only authenticated probe is a separate CLI.
     """
     uri = urlsplit(target)
     q = parse_qs(uri.query, keep_blank_values=True)
     one = lambda key, default="": q.get(key, [default])[0]
     try:
         if uri.path == "/health":
-            return 200, {"ok": True, "source": "ytmusicapi", "mediaStored": False}
+            return 200, {"ok": True, "source": "ytmusicapi", "mediaStored": False, "authentication": "public-only"}
         if uri.path == "/v1/search":
             return 200, source.search(one("q"), one("filter", None))
         if uri.path == "/v1/suggestions":
@@ -42,8 +44,9 @@ def dispatch(source: YTMusicSource, target: str, *,
         if uri.path.startswith("/v1/playback/") and one("guest") == "1":
             return 200, source.guest_playback(uri.path[len("/v1/playback/"):])
         if uri.path.startswith("/v1/playback/"):
-            handler = playback_source if playback_source is not None else source
-            return 200, handler.playback(uri.path[len("/v1/playback/"):])
+            # Never forward a session cookie or authenticated player's stream
+            # descriptor to arbitrary callers of this HTTP endpoint.
+            return 200, source.playback(uri.path[len("/v1/playback/"):])
         for prefix, action in (
             ("/v1/artist/", source.artist),
             ("/v1/album/", source.album),
@@ -71,14 +74,31 @@ def _json_default(item):
     raise TypeError("Not JSON serializable")
 
 
+# Block DNS rebinding and hostile browser-origin requests to the loopback API.
+# No CORS is granted: the Vite development proxy uses same-origin /api calls.
+_LOOPBACK_HOST = re.compile(r"^(?:127\\.0\\.0\\.1|localhost)(?::[0-9]{1,5})?$", re.I)
+_ALLOWED_ORIGINS = {
+    "http://127.0.0.1:5173", "http://localhost:5173",
+    "http://127.0.0.1:8765", "http://localhost:8765",
+}
+
+
 def make_handler(source: YTMusicSource, *,
                  playback_source: YTMusicSource | None = None):
+    # The old keyword is intentionally accepted but NEVER consumed.
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
-            if len(self.path) > 1200:
+            host = self.headers.get("Host", "")
+            origin = self.headers.get("Origin")
+            fetch_site = self.headers.get("Sec-Fetch-Site", "").lower()
+            if not _LOOPBACK_HOST.fullmatch(host) or (
+                origin is not None and origin not in _ALLOWED_ORIGINS
+            ) or fetch_site == "cross-site":
+                status, result = 403, {"error": "Loopback-only request denied"}
+            elif len(self.path) > 1200:
                 status, result = 414, {"error": "Request URL too long"}
             else:
-                status, result = dispatch(source, self.path, playback_source=playback_source)
+                status, result = dispatch(source, self.path)
             try:
                 raw = json.dumps(result, default=_json_default, ensure_ascii=False).encode()
             except (ValueError, TypeError):
@@ -108,28 +128,14 @@ def main():
     host = "127.0.0.1"
     if os.getenv("BREEZZE_GATEWAY_HOST", host) not in (host, "localhost"):
         raise SystemExit("Public binding is disabled for the unauthenticated gateway")
-    # Direct descriptors are available in loopback development; no media is relayed.
-    # Disable with BREEZZE_EXPERIMENTAL_DIRECT_AUDIO=0 for pure iframe testing.
-    direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "1") == "1"
-    # CRITICAL privacy boundary: no personal session is ever used to populate
-    # Home, search, charts, artists, albums, lyrics, playlists or queue.
-    # These public routes never reveal a developer's private listening profile.
+    # Experimental public get_song descriptors are disabled by default.
+    # They are not equivalent to licensed streaming or reliable audio.
+    direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "0") == "1"
     from ytmusicapi import YTMusic
-    public_client = YTMusic()
-    public_source = YTMusicSource(public_client, direct_audio=False)
-
-    # An OPTIONAL private authentication session is accepted only on this
-    # loopback development gateway for playback diagnostics. Never deploy this
-    # session as a shared production service or expose its media descriptors.
-    has_private_session = any(os.getenv(key, "").strip() for key in (
-        "BREEZZE_YTMUSIC_BROWSER_FILE", "BREEZZE_YTMUSIC_OAUTH_FILE",
-        "BREEZZE_YTMUSIC_OAUTH_CLIENT_ID", "BREEZZE_YTMUSIC_OAUTH_CLIENT_SECRET",
-    ))
-    playback_source = (YTMusicSource(make_ytmusic_client(), direct_audio=direct)
-                       if has_private_session else
-                       YTMusicSource(public_client, direct_audio=direct))
-    httpd = ThreadingHTTPServer(
-        (host, port), make_handler(public_source, playback_source=playback_source))
+    public_source = YTMusicSource(YTMusic(), direct_audio=direct)
+    # Private browser/OAuth authentication is ONLY supported in the
+    # developer's separate auth_probe.py CLI. Never read it into an HTTP server.
+    httpd = ThreadingHTTPServer((host, port), make_handler(public_source))
     print(f"Breezze ytmusicapi gateway listening at http://{host}:{port} (no media storage)")
     try:
         httpd.serve_forever()
