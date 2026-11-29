@@ -388,17 +388,25 @@ export async function getQueueContext(id: string): Promise<QueueContext> {
     currentType, counterpartType, lyricsBrowseId: safeBrowse(raw?.lyrics),
     relatedBrowseId: safeBrowse(raw?.related) };
 }
+export type ArtistMoreKind = "songs" | "videos" | "albums" | "singles";
 export interface ArtistDetail {
   id: string; title: string; artwork: string | null; tracks: Track[];
   videos: Track[]; albums: CatalogCard[]; singles: CatalogCard[];
   relatedArtists: CatalogCard[];
+  availableMore: ArtistMoreKind[];
 }
-function artistBrowseCards(value: unknown, category: "albums" | "artists"): CatalogCard[] {
+export interface ArtistMore {
+  kind: ArtistMoreKind;
+  tracks: Track[];
+  cards: CatalogCard[];
+}
+function artistBrowseCards(value: unknown, category: "albums" | "artists",
+  limit=35): CatalogCard[] {
   const section = object(value);
   const rows = Array.isArray(value) ? value : section?.results;
   if (!Array.isArray(rows)) return [];
   const seen = new Set<string>();
-  return rows.slice(0, 35).flatMap(item => {
+  return rows.slice(0, limit).flatMap(item => {
     const entry = object(item);
     if (!entry) return [];
     const id = typeof entry.browseId === "string" ? entry.browseId : "";
@@ -420,6 +428,17 @@ export async function getArtistDetail(id: string, signal?: AbortSignal): Promise
   const data = object(await getJson("/v1/artist/" + id, signal));
   const songs = object(data?.songs);
   const videos = object(data?.videos);
+  const availableMore:ArtistMoreKind[]=[];
+  for(const kind of ["songs","videos","albums","singles"] as ArtistMoreKind[]){
+    const section=object(data?.[kind]);
+    const browse=typeof section?.browseId==="string" ? section.browseId : "";
+    const validBrowse=/^[A-Za-z0-9_-]{4,160}$/.test(browse);
+    const hasAlbumsParams=typeof section?.params==="string" &&
+      /^[A-Za-z0-9_=-]{4,512}$/.test(section.params);
+    if(validBrowse && (kind==="songs"||kind==="videos"
+       ? /^(?:VL)?(?:PL|OLAK5uy_|RD)[A-Za-z0-9_-]{8,180}$/.test(browse)
+       : hasAlbumsParams)) availableMore.push(kind);
+  }
   return {
     id, title: typeof data?.name === "string" ? data.name : "Artist",
     artwork: data ? firstArtwork(data) : null,
@@ -428,7 +447,25 @@ export async function getArtistDetail(id: string, signal?: AbortSignal): Promise
     albums: artistBrowseCards(data?.albums,"albums"),
     singles: artistBrowseCards(data?.singles,"albums"),
     relatedArtists: artistBrowseCards(data?.related,"artists"),
+    availableMore,
   };
+}
+/** Each See all category uses actual browseId/params returned by the artist
+ * response. No synthetic song or album identifiers are ever generated.
+ */
+export async function getArtistMore(
+  artistId:string,kind:ArtistMoreKind,signal?:AbortSignal,
+):Promise<ArtistMore>{
+  if(!/^[A-Za-z0-9_-]{4,160}$/.test(artistId))
+    throw new Error("Invalid artist");
+  if(!(["songs","videos","albums","singles"] as string[]).includes(kind))
+    throw new Error("Invalid artist release type");
+  const data=object(await getJson("/v1/artist-releases/"+artistId+
+    "?kind="+kind,signal));
+  const results=Array.isArray(data?.results)?data.results:[];
+  if(kind==="songs"||kind==="videos")
+    return {kind,tracks:tracksFrom(results,100),cards:[]};
+  return {kind,tracks:[],cards:artistBrowseCards(results,"albums",100)};
 }
 
 export interface ProviderPlaylistDetail {
