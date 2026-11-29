@@ -102,7 +102,9 @@ export function setMood(library: LocalLibrary, mood: Mood): LocalLibrary {
 }
 export function setPreference(library: LocalLibrary, key: keyof UserPreferences, enabled: boolean): LocalLibrary {
   return updateActive(library, p => ({ ...p,
-    preferences: { ...p.preferences, [key]: Boolean(enabled) } }));
+    preferences: { ...p.preferences, [key]: Boolean(enabled) },
+    ...(key === "historyEnabled" && !enabled ? { history: [], signals: [] } : {}),
+  }));
 }
 const allowedTrack = (track: LibraryTrack): boolean =>
   !!track && validVideoId(track.id) && typeof track.title === "string" &&
@@ -151,7 +153,7 @@ export function recordPlay(library: LocalLibrary, track: LibraryTrack): LocalLib
   });
 }
 export function clearHistory(library: LocalLibrary): LocalLibrary {
-  return updateActive(library, p => ({ ...p, history: [] }));
+  return updateActive(library, p => ({ ...p, history: [], signals: [] }));
 }
 export function createPlaylist(library: LocalLibrary, name: string): LocalLibrary {
   const trimmed = max(name, 80);
