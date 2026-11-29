@@ -50,6 +50,12 @@ class Legacy:
     def get_search_suggestions(self, q):
         self.calls.append(("suggestions", q))
         return [q]
+    def get_playlist(self, playlistId, limit):
+        self.calls.append(("playlist", playlistId, limit))
+        return {"title": "Public fallback playlist", "tracks": []}
+    def get_album(self, browseId):
+        self.calls.append(("album", browseId))
+        return {"title": "Public fallback album", "tracks": []}
     def get_song(self, video):
         raise AssertionError("Never request player streams for public guest search")
 
@@ -159,6 +165,50 @@ class NativeGuestTests(unittest.TestCase):
             guest.search("valid", filter="untrusted")
         with self.assertRaises(ValueError):
             guest.get_search_suggestions("")
+
+    def test_native_public_playlist_and_album_without_login(self):
+        requests = []
+        response = {"header": {"musicDetailHeaderRenderer": {
+            "title": {"runs": [{"text": "Upstream Playlist"}]},
+            "thumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/thumb.jpg"}]},
+        }}, "contents": [song_result()]}
+        def exchange(endpoint, payload, key, version):
+            requests.append((endpoint, payload))
+            return response
+        guest = NativeGuestDiscovery(fetch_home=lambda: BOOT, send_json=exchange)
+        legacy = Legacy()
+        client = NativeFirstPublicClient(guest, legacy)
+        playlist = client.get_playlist("PL0123456789ABCDE", limit=20)
+        self.assertEqual(playlist["title"], "Upstream Playlist")
+        self.assertEqual(playlist["tracks"][0]["videoId"], VID)
+        self.assertEqual(requests[0][0], "browse")
+        self.assertEqual(requests[0][1]["browseId"], "VLPL0123456789ABCDE")
+        album = client.get_album("MPREb_album123456")
+        self.assertEqual(album["title"], "Upstream Playlist")
+        self.assertEqual(album["tracks"][0]["videoId"], VID)
+        self.assertEqual(requests[1][1]["browseId"], "MPREb_album123456")
+        self.assertEqual(legacy.calls, [])
+
+    def test_native_browse_falls_back_if_no_supported_renderers(self):
+        guest = NativeGuestDiscovery(fetch_home=lambda: BOOT,
+                                     send_json=lambda *args: {"contents": []})
+        legacy = Legacy()
+        client = NativeFirstPublicClient(guest, legacy)
+        self.assertEqual(client.get_playlist("PL0123456789ABCDE")["title"],
+                         "Public fallback playlist")
+        self.assertEqual(client.get_album("MPREb_album123456")["title"],
+                         "Public fallback album")
+        self.assertEqual([entry[0] for entry in legacy.calls],
+                         ["playlist", "album"])
+
+    def test_native_playlist_rejects_malformed_ids(self):
+        guest = NativeGuestDiscovery(fetch_home=lambda: BOOT,
+                                     send_json=lambda *args: {})
+        for bad in ("..%2F", "PL", "https://music.youtube.com"):
+            with self.assertRaises(ValueError):
+                guest.get_playlist(bad)
+        with self.assertRaises(ValueError):
+            guest.get_album("../../private")
 
     def test_status_error_never_leaks_session_data(self):
         class BadLegacy(Legacy):
