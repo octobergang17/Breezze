@@ -135,7 +135,9 @@ export function App() {
   const [page, setPage] = useState<Page>("home");
   const [shelves, setShelves] = useState<Shelf[]>([]);
   const [newMusic, setNewMusic] = useState<Track[]>([]);
-  const [tasteTracks, setTasteTracks] = useState<Track[]>([]);
+  const [tasteState, setTasteState] = useState<{profileId: string; tracks: Track[]}>({
+    profileId: "", tracks: [],
+  });
   const [feedRevision, setFeedRevision] = useState(0);
   const lastRefreshRef = useRef(Date.now());
   const [newAlbums, setNewAlbums] = useState<CatalogCard[]>([]);
@@ -218,6 +220,7 @@ export function App() {
     .filter((x,i,a) => a.findIndex(y=>y.toLowerCase()===x.toLowerCase())===i)
     .slice(0,2);
   const tasteKey = tasteSeeds.join("|");
+  const tasteTracks = tasteState.profileId === profile.id ? tasteState.tracks : [];
   const personalize = (tracks: readonly Track[], limit = 30): Track[] =>
     rankRecommendations(tracks, profile.favorites, signalsForRanking,
       { ...rankOptions, limit }).map(item => item.track);
@@ -289,7 +292,7 @@ export function App() {
   // profile, never the authenticated developer account or scripted tracks.
   useEffect(() => {
     const controller = new AbortController();
-    setTasteTracks([]);
+    setTasteState({ profileId: profile.id, tracks: [] });
     if (!tasteKey) return () => controller.abort();
     void Promise.allSettled(tasteSeeds.map(artist =>
       searchSongs(artist, controller.signal))).then(results => {
@@ -298,7 +301,7 @@ export function App() {
       for (const item of results) if (item.status === "fulfilled") {
         for (const track of item.value) unique.set(track.id, track);
       }
-      setTasteTracks([...unique.values()]);
+      setTasteState({ profileId: profile.id, tracks: [...unique.values()] });
     });
     return () => controller.abort();
   }, [profile.id, tasteKey, feedRevision]);
@@ -586,7 +589,7 @@ export function App() {
         <div className="hero">
           <div className="hero-content">
             <span className="eyebrow">GOOD MUSIC. YOUR WAY.</span>
-            <h2>Music without limits.</h2>
+            <h2>Your music, your way.</h2>
             <p>Discover real songs, live performances and music videos from YouTube Music.</p>
             <button type="button" className="primary-action" onClick={() => {
               const first=profile.history[0]||shelves[0]?.tracks[0];if(first)void play(first);
