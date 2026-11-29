@@ -679,27 +679,65 @@ export function App() {
           {MOODS.map(mood => <button key={mood} type="button"
             aria-pressed={profile.mood===mood} onClick={() => moodSelect(mood)}>{mood}</button>)}
         </div>
-        <Shelf title="Listen again" tracks={profile.history} onPlay={play} activeId={active?.id}/>
-        <Shelf title="Liked songs" tracks={profile.favorites} onPlay={play} activeId={active?.id}/>
+        <HomeSpeedDial tracks={speedDial} pinned={pinnedIds}
+          onPlay={play} onPin={togglePin}
+          onDiscover={()=>switchPage("search")}/>
+        <HomeQuickPicks tracks={homeQuickPicks} pinned={pinnedIds}
+          onPlay={play} onPin={togglePin} onPlayAll={playCollection}/>
+        <HomeMixRail mixes={homeMixes} onPlayMix={playCollection}/>
+        <Shelf title="Listen again" subtitle="Your last plays, ready to revisit"
+          tracks={profile.history} onPlay={play} activeId={active?.id}
+          onPin={togglePin} pinned={pinnedIds}/>
+        <Shelf title="Liked songs" subtitle="Songs you saved to your library"
+          tracks={profile.favorites} onPlay={play} activeId={active?.id}
+          onPin={togglePin} pinned={pinnedIds}/>
+        {!!profile.playlists.length && <section className="shelf home-playlists"
+          aria-labelledby="home-playlists-heading">
+          <div className="home-section-head">
+            <div><span className="home-eyebrow">BUILT BY YOU</span>
+              <h2 id="home-playlists-heading">Your playlists</h2></div>
+            <button className="home-heading-action" type="button"
+              onClick={()=>switchPage("library")}>Your Library</button>
+          </div>
+          <div className="home-playlist-scroll">
+            {profile.playlists.slice(0,12).map(list=><button
+              className="home-playlist-card" type="button" key={list.id}
+              onClick={()=>{switchPage("library");setSelectedPlaylist(list.id);}}
+              aria-label={"Open playlist "+list.name}>
+              <span className="home-playlist-art"><ArtworkMosaic playlist={list} catalog={allTracks}/></span>
+              <strong>{list.name}</strong>
+              <small>{list.trackIds.length} saved tracks</small>
+            </button>)}
+          </div>
+        </section>}
         {!!personalizedMix.length && <Shelf
           title={profile.favorites.length || historyForRanking.length || profile.following.length
             ? "Made for you" : "Discover something new"}
           subtitle="Fresh real YouTube Music results ranked for this local profile"
-          tracks={personalizedMix} onPlay={play} activeId={active?.id}/>}
+          tracks={personalizedMix} onPlay={play} activeId={active?.id}
+          onPin={togglePin} pinned={pinnedIds}/>}
         {profile.mood!=="All" && <Shelf title={profile.mood+" discovery"} subtitle={"Real search results for "+profile.mood+" music"}
-          tracks={moodTracks} onPlay={play} activeId={active?.id}/>}
+          tracks={moodTracks} onPlay={play} activeId={active?.id}
+          onPin={togglePin} pinned={pinnedIds}/>}
         {loading && !shelves.length && <LoadingShelves/>}
         {shelves.map((shelf,index)=><Shelf key={shelf.title+index} title={shelf.title}
           tracks={personalize(shelf.tracks)}
-          onPlay={play} activeId={active?.id}/>)}
+          onPlay={play} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}/>)}
         <Shelf title="Global music charts"
           subtitle="Public worldwide YouTube Music charts (not your Google account)"
-          tracks={charts} onPlay={play} activeId={active?.id}/>
+          tracks={charts} onPlay={play} activeId={active?.id}
+          onPin={togglePin} pinned={pinnedIds}/>
         <Shelf title="Trending you might like"
           subtitle="Public charts and trending music ranked from your listening and likes"
-          tracks={trendingForProfile} onPlay={play} activeId={active?.id}/>
+          tracks={trendingForProfile} onPlay={play} activeId={active?.id}
+          onPin={togglePin} pinned={pinnedIds}/>
+        {!!followedMusic.length && <Shelf title="Because you follow these artists"
+          subtitle="Songs from artists followed by this Breezze profile"
+          tracks={personalize(followedMusic)} onPlay={play} activeId={active?.id}
+          onPin={togglePin} pinned={pinnedIds}/>}
         {relatedShelves.map((s,i)=><Shelf key={"related"+i+s.title} title={s.title}
-          tracks={s.tracks} onPlay={play} activeId={active?.id}/>)}
+          tracks={s.tracks} onPlay={play} activeId={active?.id}
+          onPin={togglePin} pinned={pinnedIds}/>)}
         {!!newAlbums.length&&<section className="shelf" aria-label="New albums and singles">
           <h2>New albums & singles</h2>
           <div className="catalog-grid">{newAlbums.slice(0,12).map(item=><button
@@ -710,7 +748,22 @@ export function App() {
           </button>)}</div>
         </section>}
         <Shelf title="Trending music videos & discoveries" tracks={personalize(newMusic)}
-          onPlay={play} activeId={active?.id}/>
+          onPlay={play} activeId={active?.id}
+          onPin={togglePin} pinned={pinnedIds}/>
+        <section className="home-genres-section" aria-labelledby="home-genres-title">
+          <div className="home-section-head"><div>
+            <span className="home-eyebrow">PICK YOUR NEXT SOUND</span>
+            <h2 id="home-genres-title">Moods & genres</h2>
+            <p>Find real releases and tracks in the styles you enjoy</p>
+          </div></div>
+          <div className="home-genre-scroll">
+            {GENRES.map(genre=><button className="home-genre-tile" type="button" key={genre}
+              aria-label={"Browse "+genre+" music"} onClick={()=>{
+                switchPage("search");setCategory("songs");setSearchText(genre+" music");
+              }}><span className="home-genre-mark"><Glyph name="music" /></span>
+                <strong>{genre}</strong><span>Discover</span></button>)}
+          </div>
+        </section>
         {!!featuredArtists.length && <section className="shelf artist-spotlight">
           <h2>Artists in your music</h2><p>Genuine provider artwork and artist names</p>
           <div className="artist-grid">{featuredArtists.map((card,i)=><button className="artist-card" type="button"
