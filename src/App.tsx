@@ -231,6 +231,7 @@ export function App() {
     }
     dialog.addEventListener("keydown",trapFocus);
     return ()=>{dialog.removeEventListener("keydown",trapFocus);
+      dialog.removeAttribute("open");dialog.classList.remove("legacy-dialog");
       background.forEach((node,i)=>{if(previousHidden[i]===null)node.removeAttribute("aria-hidden");
         else node.setAttribute("aria-hidden",previousHidden[i]!);});};
   },[profile.id,profile.onboarded]);
