@@ -262,28 +262,33 @@ function safeMediaDescriptor(value: unknown, kind: "audio" | "video"): MediaDesc
   } catch { return null; }
 }
 
-/** Public-video attempt when ytmusicapi get_song() cannot be accessed
- * without a Google session. No OAuth, cookies or developer API credentials.
- * A returned iframe URL does not mean the video will actually play.
+/** Public YouTube playback is an official IFrame attempt, not a stream.
+ * The track videoId already came from ytmusicapi discovery, so no redundant
+ * gateway roundtrip or Google session is needed to construct the embed.
+ * Only the live YouTube IFrame player's PLAYING/ERROR event verifies playback.
  */
-/** Prefer the credential-free public video attempt in normal Breezze use.
- * Calling the unofficial get_song player API first often reports LOGIN_REQUIRED
- * or stalls without yielding a playable direct stream. This is a latency and
- * user-session fix, NOT a claim that every YouTube video permits embedding.
- *
- * Only a deliberately enabled local experiment asks for native descriptors
- * first. The HTTP gateway itself never reads the developer's private cookies.
+function publicEmbedAttempt(id: string): Playback {
+  return {
+    videoId:id,mode:"embedded_video_attempt",
+    status:"GUEST_PUBLIC_UNVERIFIED",
+    embedUrl:"https://www.youtube.com/embed/"+id+"?enablejsapi=1",
+    audio:null,video:null,audioOptions:[],videoOptions:[],
+    expiresInSeconds:null,streamVerified:false,
+  };
+}
+/** Guest playback remains usable for already-discovered tracks even when
+ * the optional catalog API is slow, down or unavailable in a native build.
+ * Experimental direct format descriptors still require a working backend.
  */
 export async function getPlaybackOrGuest(id: string): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
-  const preferExperimentalDirect =
-    import.meta.env?.VITE_BREEZZE_PREFER_DIRECT_MEDIA === "1";
-  if (preferExperimentalDirect) {
-    try { return await getPlayback(id); }
-    catch { return getGuestPlayback(id); }
+  if (import.meta.env?.VITE_BREEZZE_PREFER_DIRECT_MEDIA === "1") {
+    try {
+      const provider=await getPlayback(id);
+      if (provider.mode==="ytmusicapi_direct" || provider.embedUrl) return provider;
+    } catch { /* direct player data unavailable; public iframe is independent */ }
   }
-  try { return await getGuestPlayback(id); }
-  catch { return getPlayback(id); }
+  return publicEmbedAttempt(id);
 }
 
 export async function getGuestPlayback(id: string): Promise<Playback> {
