@@ -19,7 +19,7 @@ export type PlayerSignal =
   | { type: "SELECT"; videoId: string; requestId: number; mode?: MediaMode }
   | { type: "READY" | "PLAYING" | "PAUSED" | "BUFFERING" | "ENDED"; requestId: number }
   | { type: "POSITION"; requestId: number; seconds: number; durationSeconds?: number }
-  | { type: "BLOCKED" | "ERROR"; requestId: number; message: string }
+  | { type: "BLOCKED" | "ERROR" | "AUTOPLAY_BLOCKED"; requestId: number; message: string }
   | { type: "RESET" };
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -42,6 +42,9 @@ export function advanceSession(state: SessionState, signal: PlayerSignal): Sessi
   }
   // Late events from previous requests cannot control a newer player's UI.
   if (signal.requestId !== state.requestId || !state.videoId) return state;
+  if (signal.type === "AUTOPLAY_BLOCKED") {
+    return { ...state, phase: "ready", message: signal.message.slice(0, 180) };
+  }
   if (signal.type === "BLOCKED" || signal.type === "ERROR") {
     return { ...state, phase: signal.type === "BLOCKED" ? "blocked" : "error",
       message: signal.message.slice(0, 180) };
@@ -64,7 +67,7 @@ export function advanceSession(state: SessionState, signal: PlayerSignal): Sessi
   }
   if (signal.type === "PLAYING") {
     if (state.phase === "ended") return state;
-    return { ...state, phase: "playing" };
+    return { ...state, phase: "playing", message: null };
   }
   if (signal.type === "PAUSED") {
     if (!["playing", "buffering", "ready"].includes(state.phase)) return state;

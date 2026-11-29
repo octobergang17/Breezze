@@ -263,7 +263,7 @@ export function App() {
             const requestId = session.requestId;
             setSession(previous => advanceSession(previous, { ...signal, requestId }));
             if (signal.type === "ENDED" && nextTrack) void play(nextTrack);
-            if (signal.type === "BLOCKED" || signal.type === "ERROR") setError(signal.message);
+            if (signal.type === "BLOCKED" || signal.type === "ERROR" || signal.type === "AUTOPLAY_BLOCKED") setError(signal.message);
           }}/>
         <div className="playback-state" role="status">
           Player: {session.phase === "playing" ? "Playing" :

@@ -39,7 +39,7 @@ declare global {
 export type YouTubePlayerSignal =
   | { type: "READY" | "PLAYING" | "PAUSED" | "BUFFERING" | "ENDED" }
   | { type: "POSITION"; seconds: number; durationSeconds?: number }
-  | { type: "BLOCKED" | "ERROR"; message: string };
+  | { type: "BLOCKED" | "ERROR" | "AUTOPLAY_BLOCKED"; message: string };
 
 export interface YouTubePlayerHandle {
   play(): void;
@@ -152,7 +152,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
           },
           onAutoplayBlocked: () => {
             if (!abandoned) latestSignal.current({
-              type: "BLOCKED", message: "Autoplay was blocked. Tap play in the video player.",
+              type: "AUTOPLAY_BLOCKED", message: "Autoplay was blocked. Tap play to start music.",
             });
           },
         },

@@ -51,3 +51,11 @@ test("audio mode requires verified native audio not just format descriptors", ()
   assert.equal(canSwitchMode("audio", caps), false);
   assert.equal(canSwitchMode("audio", { ...caps, verifiedNativeAudio: true }), true);
 });
+
+test("autoplay blocked invites a user-initiated play without declaring video failure", () => {
+  let state = advanceSession(idleSession, { type: "SELECT", videoId: A, requestId: 1 });
+  state = advanceSession(state, { type: "AUTOPLAY_BLOCKED", requestId: 1, message: "Tap play" });
+  assert.equal(state.phase, "ready");
+  assert.equal(state.message, "Tap play");
+  assert.equal(advanceSession(state, { type: "PLAYING", requestId: 1 }).phase, "playing");
+});
