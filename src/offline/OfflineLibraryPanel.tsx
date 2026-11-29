@@ -1,10 +1,11 @@
 import type { OfflineMediaEntry } from "./offlineMedia";
 import { iconUrl } from "../ui/icons";
-export function OfflineLibraryPanel({entries,loading,busy,error,onImport,onPlay,onRemove}:{
+export function OfflineLibraryPanel({entries,loading,busy,error,onImport,onPlay,onExport,onRemove}:{
   entries:readonly OfflineMediaEntry[];
   loading:boolean;busy:boolean;error:string|null;
   onImport:(file:File)=>void;
   onPlay:(entry:OfflineMediaEntry)=>void;
+  onExport:(entry:OfflineMediaEntry)=>void;
   onRemove:(entry:OfflineMediaEntry)=>void;
 }) {
   return <section className="offline-library-panel" aria-labelledby="offline-files-heading">
@@ -25,7 +26,7 @@ export function OfflineLibraryPanel({entries,loading,busy,error,onImport,onPlay,
           }}/>
       </label>
     </div>
-    <p className="offline-library-notice">No third-party music or videos are downloaded.
+    <p className="offline-library-notice">Export local copy saves only a file you previously imported, where your browser supports downloads. No third-party music or videos are downloaded.
       Supported files: MP3, M4A, WAV, OGG, FLAC, MP4 and WebM (up to 150 MB each).
       Import availability depends on your device storage.</p>
     {error&&<p className="offline-library-error" role="alert">{error}</p>}
@@ -46,6 +47,11 @@ export function OfflineLibraryPanel({entries,loading,busy,error,onImport,onPlay,
         <button type="button" className="offline-play" disabled={busy}
           onClick={()=>onPlay(entry)}>
           <img src={iconUrl("play")} alt=""/> Play in Breezze
+        </button>
+        <button type="button" className="offline-export" disabled={busy}
+          aria-label={"Export local copy of "+entry.title}
+          onClick={()=>onExport(entry)} title="Save a copy of your imported file">
+          <img src={iconUrl("downloads")} alt=""/> Save copy
         </button>
         <button type="button" className="offline-delete" disabled={busy}
           aria-label={"Delete local file "+entry.title}
