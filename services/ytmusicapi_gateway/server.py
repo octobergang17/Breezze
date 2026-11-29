@@ -15,6 +15,19 @@ from .core import ProviderInputError, YTMusicSource
 from .public_cache import PublicMetadataCache
 
 
+def _upstream_http_status(error: BaseException) -> int | None:
+    """Map only known retryable upstream HTTP statuses, never expose errors.
+
+    The provider may wrap requests errors. Error messages, headers and signed
+    stream URLs are intentionally never returned or logged.
+    """
+    response = getattr(error, "response", None)
+    code = getattr(response, "status_code", None)
+    if type(code) is not int:
+        code = getattr(error, "status_code", None)
+    return code if type(code) is int and code in (429, 503, 504) else None
+
+
 def dispatch(source: YTMusicSource, target: str, *,
              playback_source: YTMusicSource | None = None) -> tuple[int, object]:
     """Serve *all* HTTP endpoints from the public client only.
@@ -24,10 +37,35 @@ def dispatch(source: YTMusicSource, target: str, *,
     never be reachable through an unauthenticated HTTP gateway, even on
     localhost. The developer-only authenticated probe is a separate CLI.
     """
-    uri = urlsplit(target)
-    q = parse_qs(uri.query, keep_blank_values=True)
-    one = lambda key, default="": q.get(key, [default])[0]
     try:
+        uri = urlsplit(target)
+        if uri.scheme or uri.netloc or uri.fragment:
+            raise ProviderInputError("Relative paths only")
+        # Reject duplicate/overlong query fields and invalid UTF-8 instead of
+        # silently selecting the first value of an ambiguous provider request.
+        q = parse_qs(uri.query, keep_blank_values=True,
+                     strict_parsing=True, max_num_fields=8,
+                     encoding="utf-8", errors="strict")
+        if any(len(values) != 1 for values in q.values()):
+            raise ProviderInputError("Duplicate query parameter")
+        allowed_params = {
+            "/health": frozenset(),
+            "/ready": frozenset(),
+            "/v1/search": frozenset(("q", "filter")),
+            "/v1/suggestions": frozenset(("q",)),
+            "/v1/home": frozenset(("limit",)),
+            "/v1/explore": frozenset(),
+            "/v1/charts": frozenset(("country",)),
+            "/v1/moods": frozenset(),
+        }
+        if uri.path in allowed_params and not q.keys() <= allowed_params[uri.path]:
+            raise ProviderInputError("Unsupported request argument")
+        if uri.path.startswith("/v1/playback/") and not q.keys() <= {"guest"}:
+            raise ProviderInputError("Unsupported playback option")
+        if (uri.path.startswith("/v1/playback/") and "guest" in q and
+                q["guest"] != ["1"]):
+            raise ProviderInputError("Invalid public playback option")
+        one = lambda key, default="": q.get(key, [default])[0]
         if uri.path == "/health":
             return 200, {"ok": True, "source": "ytmusicapi", "mediaStored": False, "authentication": "public-only"}
         if uri.path == "/v1/search":
@@ -61,10 +99,20 @@ def dispatch(source: YTMusicSource, target: str, *,
             if uri.path.startswith(prefix):
                 return 200, action(uri.path[len(prefix):])
         return 404, {"error": "Not found"}
-    except (ProviderInputError, ValueError, TypeError):
+    except (ProviderInputError, ValueError, TypeError, UnicodeError):
         return 400, {"error": "Invalid or unsupported request"}
-    except Exception:
-        # Upstream exceptions can contain sensitive URLs/tokens: never expose them.
+    except TimeoutError:
+        return 504, {"error": "Music provider timed out. Retry this request."}
+    except Exception as error:
+        # Upstream exceptions may include private URLs/tokens. Never expose or
+        # log the original message. Only explicitly mapped status is returned.
+        status = _upstream_http_status(error)
+        if status == 429:
+            return 429, {"error": "Music provider rate limited the request."}
+        if status == 503:
+            return 503, {"error": "Music provider is temporarily unavailable."}
+        if status == 504:
+            return 504, {"error": "Music provider timed out. Retry this request."}
         return 502, {"error": "YouTube Music request failed"}
 
 
@@ -87,12 +135,15 @@ _ALLOWED_ORIGINS = {
 
 def make_handler(source: YTMusicSource, *,
                  playback_source: YTMusicSource | None = None,
-                 max_upstream: int = 8):
+                 max_upstream: int = 8,
+                 max_response_bytes: int = 3_000_000):
     """Bound simultaneous upstream calls; the dev gateway is not an
     unlimited proxy. Reject excess immediately rather than growing queues.
     """
     if type(max_upstream) is not int or not 1 <= max_upstream <= 32:
         raise ValueError("max_upstream must be between 1 and 32")
+    if type(max_response_bytes) is not int or not 65536 <= max_response_bytes <= 8_000_000:
+        raise ValueError("max_response_bytes must be between 65536 and 8000000")
     slots = BoundedSemaphore(max_upstream)
     cache = PublicMetadataCache()
     # The old playback_source keyword is accepted but NEVER consumed.
@@ -111,6 +162,23 @@ def make_handler(source: YTMusicSource, *,
             elif urlsplit(self.path).path == "/health":
                 # Local liveness check does not call the external music source.
                 status, result = dispatch(source, self.path)
+            elif urlsplit(self.path).path == "/ready":
+                # Readiness is capacity, not a promise of provider availability
+                # or playable full-track media. No upstream request is made.
+                if slots.acquire(blocking=False):
+                    slots.release()
+                    status, result = 200, {
+                        "ready": True, "source": "ytmusicapi",
+                        "authentication": "public-only",
+                        "providerVerified": False,
+                        "mediaStored": False,
+                    }
+                else:
+                    busy = True
+                    status, result = 503, {
+                        "ready": False, "reason": "upstream_slots_full",
+                        "providerVerified": False,
+                    }
             elif (cached := cache.get(self.path)) is not None:
                 status, result = 200, cached
             elif not slots.acquire(blocking=False):
@@ -125,15 +193,17 @@ def make_handler(source: YTMusicSource, *,
                     slots.release()
             try:
                 raw = json.dumps(result, default=_json_default, ensure_ascii=False).encode()
-            except (ValueError, TypeError):
+                if len(raw) > max_response_bytes:
+                    status, raw = 502, b'{"error":"Provider response exceeds safe size limit"}'
+            except (ValueError, TypeError, RecursionError, OverflowError):
                 status, raw = 502, b'{"error":"Invalid provider response"}'
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
-            if busy:
-                self.send_header("Retry-After", "1")
+            if busy or status in (429, 503, 504):
+                self.send_header("Retry-After", "3" if status == 429 else "1")
             # Explicitly omit wildcard CORS and never expose the loopback
             # unauthenticated API to other web origins.
             self.send_header("Content-Length", str(len(raw)))
@@ -164,9 +234,13 @@ def main():
     # developer's separate auth_probe.py CLI. Never read it into an HTTP server.
     try:
         max_upstream = int(os.getenv("BREEZZE_GATEWAY_MAX_UPSTREAM", "8"))
-        handler = make_handler(public_source, max_upstream=max_upstream)
+        max_response_bytes = int(os.getenv("BREEZZE_GATEWAY_MAX_RESPONSE_BYTES", "3000000"))
+        handler = make_handler(
+            public_source, max_upstream=max_upstream,
+            max_response_bytes=max_response_bytes,
+        )
     except ValueError as exc:
-        raise SystemExit("Invalid BREEZZE_GATEWAY_MAX_UPSTREAM: " + str(exc)) from None
+        raise SystemExit("Invalid Breezze gateway limits: " + str(exc)) from None
     httpd = ThreadingHTTPServer((host, port), handler)
     print(f"Breezze ytmusicapi gateway listening at http://{host}:{port} (no media storage)")
     try:
