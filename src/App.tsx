@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
+import { SOURCES } from "./domain/sourceCapabilities";
 import { makeHomeMixes, quickPickTracks, speedDialTracks } from "./domain/homeCuration";
 import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
@@ -1075,12 +1076,38 @@ export function App() {
             <button type="button" className="action"
               onClick={()=>apply(l=>clearActivity(l))}><Glyph name="notifications"/> Clear activity</button></div>
         </section>
-        <section className="setting-group"><h3>Music & download capabilities</h3>
-          <p>Real songs and videos are discovered through ytmusicapi and played using permitted YouTube embeds.
-            Audio-only streams, offline song/video downloading and background playback are not yet verified.
-            Breezze does not host a music catalog or bypass provider playback restrictions.</p>
-          <div className="capability-pills"><span>Music videos</span><span>Real metadata</span>
-            <span>Metadata-only playlists</span><span>No Breezze ads or subscriptions</span></div>
+        <section className="setting-group">
+          <h3>Music sources & playback capabilities</h3>
+          <p>Each service grants its own playback and offline rights. A song found
+            in search does not automatically mean it can stream or download.
+            The sources below show implementation readiness, not account connection.</p>
+          <div className="source-capability-list" aria-label="Source readiness">
+            {Object.values(SOURCES).map(source=><div className="source-capability-row"
+              key={source.id}>
+              <div>
+                <strong>{({
+                  "ytmusic-public":"YouTube Music discovery",
+                  "youtube-embed":"Official YouTube video player",
+                  "spotify-sdk":"Spotify Playback SDK",
+                  "apple-musickit":"Apple MusicKit",
+                  "deezer-partner":"Deezer partner integration",
+                  "user-media":"Your authorized media",
+                } as const)[source.id]}</strong>
+                <small>{source.discovery?"Search / discovery":"No active discovery adapter"}
+                  {" · "}{source.transports.filter(t=>t!=="none").join(", ")||"No media transport"}
+                  {" · "}{source.offline?"Offline capability planned":"No offline downloads"}</small>
+              </div>
+              <span className={"source-ready"+(source.configured?" is-ready":"")}
+                aria-label={source.configured?"Basic integration available":"Not connected"}>
+                {source.configured?"Basic integration":"Not connected"}
+              </span>
+            </div>)}
+          </div>
+          <p className="source-privacy-note">These on-device profiles are not signed-in
+            Spotify, Apple or Google accounts. No provider's private login
+            or developer session is shared with other Breezze users.
+            Full-length audio, cross-device sync and licensed downloads
+            require separate provider integration and device verification.</p>
         </section>
       </section>}
     </main>
