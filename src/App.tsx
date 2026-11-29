@@ -7,6 +7,7 @@ import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
+import { nextQueueCursor, resolveQueueCursor } from "./domain/queueCursor";
 import { bindMediaSessionActions, getMediaSession, updateMediaSessionMetadata,
   updateMediaSessionPosition, type MediaTransportControls } from "./domain/mediaSession";
 import { nextCandidate, restoreQueue, transportCandidates,
@@ -206,6 +207,7 @@ export function App() {
   }>({forId:"",loading:false,results:[]});
   const [active, setActive] = useState<Track | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
+  const [queueCursorId,setQueueCursorId] = useState<string | null>(null);
   const [alternate, setAlternate] = useState<Track | null>(null);
   const [alternateType, setAlternateType] = useState<string | null>(null);
   const [sourceType, setSourceType] = useState<string | null>(null);
@@ -366,7 +368,7 @@ export function App() {
       return true;
     }).slice(0,16);
   }, [personalArtistsState, spotlight,profile.id]);
-  const activeIndex = active ? queue.findIndex(x => x.id === active.id) : -1;
+  const activeIndex = resolveQueueCursor(queue,active?.id??null,queueCursorId);
   const previous = activeIndex > 0 ? queue[activeIndex - 1] : null;
   const next = activeIndex >= 0 && activeIndex < queue.length - 1 ? queue[activeIndex + 1] : null;
   const unread = profile.notices.filter(n => !n.read).length;
@@ -506,6 +508,7 @@ export function App() {
     // Show the selected track even if a provider denies every playable format.
     // Player state still waits for real media events; no playback is fabricated.
     setActive(track);
+    setQueueCursorId(current=>nextQueueCursor(queue,track.id,current,preserveQueue));
     if (!preserveQueue) {
       setAlternate(null);
       setQueue(curatedQueue?.length
@@ -618,7 +621,7 @@ export function App() {
       if(repeatOne){
         setSession(previous=>advanceSession(previous,{type:"RESTART",requestId}));
         player.current?.seek(0);player.current?.play();
-      } else if(next)void play(next,0,false,curatedQueueRef.current??undefined,false);
+      } else if(next)void play(next,0,true,undefined,false);
     }
     if(signal.type==="ERROR"||signal.type==="BLOCKED"||signal.type==="AUTOPLAY_BLOCKED") {
       setError(signal.message);
@@ -636,11 +639,11 @@ export function App() {
     pause: () => player.current?.pause(),
     previous: () => {
       if(previous && !working)
-        void play(previous,0,false,curatedQueueRef.current??undefined,false);
+        void play(previous,0,true,undefined,false);
     },
     next: () => {
       if(next && !working)
-        void play(next,0,false,curatedQueueRef.current??undefined,false);
+        void play(next,0,true,undefined,false);
     },
     seekTo: seconds => {
       if(Number.isFinite(seconds)&&seconds>=0&&
@@ -661,7 +664,7 @@ export function App() {
     curatedQueueRef.current=null;
     playRecordedRef.current = -1;
     setPlayerId(null); setStreamInfo(null); setCandidates([]); setShowQueue(false);
-    setActive(null); setQueue([]); setAlternate(null);
+    setActive(null); setQueue([]); setQueueCursorId(null); setAlternate(null);
     setSession({ ...idleSession }); setExpandedPlayer(false); setSelectedPlaylist(null);
     // In addition to isolating storage, remove any last-profile ephemeral UI
     // content immediately. Public discovery shelves may remain visible.
@@ -1126,7 +1129,7 @@ export function App() {
             <Glyph name="account-switch"/>{p.name}{p.id===profile.id?" · Current":""}</button>)}</div>
           <form onSubmit={event=>{event.preventDefault();if(newProfileName.trim()) {
             apply(l=>addLocalProfile(l,newProfileName));setNewProfileName("");switchPage("home");
-            setPlayerId(null);setActive(null);setQueue([]);setAlternate(null);
+            setPlayerId(null);setActive(null);setQueue([]);setQueueCursorId(null);setAlternate(null);
             curatedQueueRef.current=null;++requestSeq.current;
           }}} className="create-inline">
             <label htmlFor="profile-create">New local profile (up to 5)</label>
@@ -1137,7 +1140,7 @@ export function App() {
           </form>
           {library.profiles.length>1&&<button className="danger-action" type="button"
             onClick={()=>{apply(l=>removeLocalProfile(l,profile.id));switchPage("home");
-              setPlayerId(null);setActive(null);setQueue([]);setAlternate(null);
+              setPlayerId(null);setActive(null);setQueue([]);setQueueCursorId(null);setAlternate(null);
               curatedQueueRef.current=null;++requestSeq.current;}}>
             Remove current local profile</button>}
         </section>
@@ -1196,8 +1199,8 @@ export function App() {
         <h3 className="queue-heading">Up Next</h3>
         <ol className="queue-list">{queue.map((t,i)=><li key={t.id+i}>
           <button type="button"
-            onClick={()=>void play(t,0,false,curatedQueueRef.current??undefined)}
-            aria-current={active.id===t.id?"true":undefined}>
+            onClick={()=>void play(t,0,true)}
+            aria-current={queueCursorId===t.id?"true":undefined}>
             <span className="queue-thumb"><Cover track={t}/></span>
             <span className="queue-text"><strong>{t.title}</strong><small>{t.artist}</small></span>
           </button></li>)}</ol>
@@ -1221,7 +1224,7 @@ export function App() {
       <div className="player-center">
         <div className="transport">
           <button type="button" aria-label="Previous track" disabled={!previous||working}
-            onClick={()=>{if(previous)void play(previous,0,false,curatedQueueRef.current??undefined,false);}}><img className="transport-glyph previous-glyph"
+            onClick={()=>{if(previous)void play(previous,0,true,undefined,false);}}><img className="transport-glyph previous-glyph"
               src="/icons/skip-previous.svg" alt=""/></button>
           <button type="button" className="play-toggle"
             aria-label={["error","blocked"].includes(session.phase)?"Retry playback":
@@ -1235,7 +1238,7 @@ export function App() {
             <img className="transport-glyph"
               src={iconUrl(session.phase==="playing"?"pause":"play")} alt=""/></button>
           <button type="button" aria-label="Next track" disabled={!next||working}
-            onClick={()=>{if(next)void play(next,0,false,curatedQueueRef.current??undefined,false);}}><img className="transport-glyph next-glyph"
+            onClick={()=>{if(next)void play(next,0,true,undefined,false);}}><img className="transport-glyph next-glyph"
               src="/icons/skip-next.svg" alt=""/></button>
           <button type="button" className="icon-plain loop-button" aria-label="Repeat this track"
             aria-pressed={repeatOne} onClick={()=>setRepeatOne(v=>!v)}><Glyph name="repeat-one"/></button>
@@ -1326,11 +1329,11 @@ export function App() {
             onClick={()=>setShowQueue(false)}><Glyph name="close"/></button>
         </div>
         {queue.length ? <ol className="drawer-list">{queue.map((track,index)=><li key={track.id+"-"+index}>
-          <button type="button" className="track-main" aria-current={active?.id===track.id?"true":undefined}
+          <button type="button" className="track-main" aria-current={queueCursorId===track.id?"true":undefined}
             onClick={()=>{setShowQueue(false);void play(track,0,true);}}>
             <span className="track-thumb"><Cover track={track}/></span>
             <span className="track-meta"><strong>{track.title}</strong><small>{track.artist}</small></span>
-            {active?.id===track.id&&<Glyph name="audio"/>}
+            {queueCursorId===track.id&&<Glyph name="audio"/>}
           </button>
         </li>)}</ol> : <p className="empty">Your queue is empty. Play any discovered song.</p>}
       </section>
