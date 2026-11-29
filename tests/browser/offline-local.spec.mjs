@@ -45,6 +45,11 @@ test("own audio file persists offline and plays only inside Breezze",async({page
   const row=page.locator(".offline-library-row");
   await expect(row).toHaveCount(1);
   await expect(row.getByText("My Original Recording")).toBeVisible();
+  // Export reproduces the USER'S imported bytes, not third-party songs.
+  const saving=page.waitForEvent("download");
+  await row.getByRole("button",{name:"Export local copy of My Original Recording"}).click();
+  const download=await saving;
+  expect(download.suggestedFilename()).toBe("My Original Recording.wav");
 
   await page.reload();
   await openOfflineLibrary(page);
