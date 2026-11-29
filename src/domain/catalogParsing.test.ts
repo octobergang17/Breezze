@@ -109,7 +109,7 @@ test("guest video fallback uses same gateway and reports unverified status", asy
   } finally {globalThis.fetch=previous;}
 });
 
-test("guest mode automatically activates when ytmusicapi playback returns LOGIN_REQUIRED upstream failure",async()=>{
+test("guest playback starts without requesting account-required get_song first",async()=>{
   const { getPlaybackOrGuest } = await import("../api/ytmusic.ts");
   const previous=globalThis.fetch;
   const calls:string[]=[];
@@ -128,7 +128,7 @@ test("guest mode automatically activates when ytmusicapi playback returns LOGIN_
     const result=await getPlaybackOrGuest(a);
     assert.equal(result.status,"GUEST_PUBLIC_UNVERIFIED");
     assert.equal(result.streamVerified,false);
-    assert.equal(calls.length,2,"must try native first and public guest second");
-    assert.ok(calls[1].endsWith("?guest=1"));
+    assert.equal(calls.length,1,"must avoid get_song LOGIN_REQUIRED on the default path");
+    assert.ok(calls[0].endsWith("?guest=1"));
   }finally{globalThis.fetch=previous;}
 });
