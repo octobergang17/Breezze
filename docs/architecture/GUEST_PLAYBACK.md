@@ -30,3 +30,13 @@ Already-returned provider statuses explicitly prohibiting embeds (`playableInEmb
 Security tests reject invalid video IDs and verify that guest calls do not invoke `get_song`. Frontend tests verify the guest URL and unverified state.
 
 This is the simplest initial **no-login** experience for public music videos, not a claim of a complete Spotify/Apple Music replacement.
+
+## Cached-ID recovery (29 November 2026)
+
+The client now creates the official public YouTube iframe URL directly from an
+already-discovered, validated 11-character `videoId` instead of waiting for a
+redundant `/v1/playback/:id?guest=1` HTTP request. This lets a user retry
+previously discovered playback when the metadata gateway is offline or slow.
+It never produces audio files or bypasses YouTube restrictions: only an actual
+embedded-player `PLAYING` event confirms playback. New music discovery still
+needs a working gateway.
