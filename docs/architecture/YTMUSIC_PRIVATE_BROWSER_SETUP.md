@@ -55,9 +55,12 @@ https://ytmusicapi.readthedocs.io/en/stable/setup/browser.html
    ```
 
    The check prints the configured auth mode, upstream playability status,
-   whether streamingData is present, the number of format entries and the
-   number of direct URL descriptors (not media). It does **not** verify
-   audio playback; a device-level audible-playback test is still required.
+   whether streamingData is present, the number of format entries, how many
+   entries have signature-cipher fields, and how many lack both URL and cipher.
+   The tool counts direct URL descriptors but **never prints URLs or ciphers**.
+   A provider status of `OK` with 16 adaptive formats and zero direct URLs
+   still does not prove any media is playable; a device-level audible-playback
+   test is still required.
 
 If you previously configured OAuth, remove
 `BREEZZE_YTMUSIC_OAUTH_FILE`, `BREEZZE_YTMUSIC_OAUTH_CLIENT_ID`, and
