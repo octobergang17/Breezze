@@ -1,6 +1,8 @@
 /** Runtime-checked models for the single-source Breezze discovery API. */
 export interface Track {
   id: string;
+  /** Only user-imported device files set this; provider IDs are unchanged. */
+  source?: "local";
   title: string;
   artist: string;
   artwork: string | null;
