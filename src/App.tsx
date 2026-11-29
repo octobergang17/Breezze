@@ -7,6 +7,8 @@ import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
+import { bindMediaSessionActions, getMediaSession, updateMediaSessionMetadata,
+  updateMediaSessionPosition, type MediaTransportControls } from "./domain/mediaSession";
 import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
@@ -225,6 +227,23 @@ export function App() {
   const [repeatOne, setRepeatOne] = useState(false);
   const player = useRef<YouTubePlayerHandle | null>(null);
   const requestSeq = useRef(0);
+  const mediaControlsRef = useRef<MediaTransportControls | null>(null);
+  useEffect(() => bindMediaSessionActions(getMediaSession(), {
+    play: () => mediaControlsRef.current?.play(),
+    pause: () => mediaControlsRef.current?.pause(),
+    previous: () => mediaControlsRef.current?.previous(),
+    next: () => mediaControlsRef.current?.next(),
+    seekTo: n => mediaControlsRef.current?.seekTo(n),
+    seekBackward: n => mediaControlsRef.current?.seekBackward(n),
+    seekForward: n => mediaControlsRef.current?.seekForward(n),
+  }), []);
+  useEffect(() => {
+    updateMediaSessionMetadata(getMediaSession(),active);
+  }, [active?.id,active?.title,active?.artist,active?.artwork]);
+  useEffect(() => {
+    updateMediaSessionPosition(getMediaSession(),session.phase,
+      session.positionSeconds,session.durationSeconds);
+  }, [session.phase,session.positionSeconds,session.durationSeconds]);
   useEffect(() => {
     if (!expandedPlayer) return;
     const onEscape=(event:KeyboardEvent)=>{
@@ -463,7 +482,7 @@ export function App() {
     apply(l=>toggleSpeedDialPin(l,track));
   }
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
-                      curatedQueue?: Track[]) {
+                      curatedQueue?: Track[], expandOnSelect = true) {
     const requestId = ++requestSeq.current;
     // Early manual selection is a weak negative signal, not a failed play.
     if (active && track.id !== active.id &&
@@ -472,7 +491,8 @@ export function App() {
       apply(l => recordListeningSignal(l, active.id, "skip"));
     }
     setWorking(true); setError(""); setFailedPlaybackVideoId(null);
-    setExpandedPlayer(true); // Keep the actual media surface visible inside Breezze.
+    if (expandOnSelect) setExpandedPlayer(true);
+    // Media-key and automatic next actions must not reopen fullscreen.
     if (!preserveQueue) curatedQueueRef.current = curatedQueue ?? null;
     playRecordedRef.current = -1;
     setPlayerId(null);
@@ -486,6 +506,12 @@ export function App() {
     // Show the selected track even if a provider denies every playable format.
     // Player state still waits for real media events; no playback is fabricated.
     setActive(track);
+    if (!preserveQueue) {
+      setAlternate(null);
+      setQueue(curatedQueue?.length
+        ? restoreQueue(track,curatedQueue,allTracks)
+        : restoreQueue(track,[],allTracks));
+    }
     setSession(previous => advanceSession(previous, { type:"SELECT", videoId: track.id, requestId }));
     try {
       // Prefer directly usable media where available. Otherwise the provider-
@@ -505,12 +531,6 @@ export function App() {
       attemptedCandidatesRef.current=new Set();
       setResumeAt(Math.max(0, Math.floor(atSeconds)));
       setActive(track); setPlayerId(track.id);
-      if (!preserveQueue) {
-        setAlternate(null);
-        setQueue(curatedQueue?.length
-          ? restoreQueue(track, curatedQueue, allTracks)
-          : restoreQueue(track, [], allTracks));
-      }
       try {
         const context: QueueContext = await getQueueContext(track.id);
         if (requestId !== requestSeq.current) return;
@@ -565,25 +585,27 @@ export function App() {
   }
   function handleMediaSignal(
     signal: import("./player/YouTubePlayer").YouTubePlayerSignal,
-    emittedCandidate: number,
+    emittedCandidate: number, emittedRequestId: number,
   ) {
-    // Prevent unmounted media and late errors from cancelling a new source.
-    if (emittedCandidate !== currentCandidateRef.current) return;
+    // Prevent late events from old songs, even if both use candidate 0.
+    if (emittedRequestId !== requestSeq.current ||
+        emittedCandidate !== currentCandidateRef.current) return;
     if (signal.type==="ERROR" || signal.type==="BLOCKED") {
       attemptedCandidatesRef.current.add(emittedCandidate);
-      const fallback = nextCandidate(candidates, attemptedCandidatesRef.current);
+      const fallback = nextCandidate(candidates, attemptedCandidatesRef.current,
+        emittedCandidate);
       if (fallback !== null) {
         selectCandidate(fallback);
         return;
       }
     }
-    const requestId = session.requestId;
+    const requestId = emittedRequestId;
     setSession(previous=>advanceSession(previous,{...signal,requestId}));
     if(signal.type==="PLAYING" && active) {
       setError(""); setFailedPlaybackVideoId(null);
       // Ignore duplicate PLAYING events after buffering/pause for this request.
-      if (playRecordedRef.current !== session.requestId) {
-        playRecordedRef.current = session.requestId;
+      if (playRecordedRef.current !== requestId) {
+        playRecordedRef.current = requestId;
         const playedBefore = profile.history.some(t=>t.id===active.id);
         apply(l => {
           const withHistory = recordPlay(l,active);
@@ -593,8 +615,10 @@ export function App() {
     }
     if(signal.type==="ENDED") {
       if (active) apply(l=>recordListeningSignal(l,active.id,"complete"));
-      if(repeatOne){player.current?.seek(0);player.current?.play();}
-      else if(next)void play(next,0,false,curatedQueueRef.current??undefined);
+      if(repeatOne){
+        setSession(previous=>advanceSession(previous,{type:"RESTART",requestId}));
+        player.current?.seek(0);player.current?.play();
+      } else if(next)void play(next,0,false,curatedQueueRef.current??undefined,false);
     }
     if(signal.type==="ERROR"||signal.type==="BLOCKED"||signal.type==="AUTOPLAY_BLOCKED") {
       setError(signal.message);
@@ -602,6 +626,36 @@ export function App() {
       if (signal.type!=="AUTOPLAY_BLOCKED") setFailedPlaybackVideoId(active?.id ?? null);
     }
   }
+  mediaControlsRef.current = {
+    play: () => {
+      if (!active) return;
+      if (session.phase==="blocked"||session.phase==="error")
+        void play(active,0,true,undefined,false);
+      else player.current?.play();
+    },
+    pause: () => player.current?.pause(),
+    previous: () => {
+      if(previous && !working)
+        void play(previous,0,false,curatedQueueRef.current??undefined,false);
+    },
+    next: () => {
+      if(next && !working)
+        void play(next,0,false,curatedQueueRef.current??undefined,false);
+    },
+    seekTo: seconds => {
+      if(Number.isFinite(seconds)&&seconds>=0&&
+         session.durationSeconds!==null&&session.durationSeconds>0)
+        player.current?.seek(Math.min(seconds,session.durationSeconds));
+    },
+    seekBackward: seconds => {
+      if(Number.isFinite(seconds)&&seconds>0)
+        mediaControlsRef.current?.seekTo(Math.max(0,session.positionSeconds-seconds));
+    },
+    seekForward: seconds => {
+      if(Number.isFinite(seconds)&&seconds>0)
+        mediaControlsRef.current?.seekTo(session.positionSeconds+seconds);
+    },
+  };
   function changeProfile(id: string) {
     ++requestSeq.current;
     curatedQueueRef.current=null;
@@ -1167,7 +1221,7 @@ export function App() {
       <div className="player-center">
         <div className="transport">
           <button type="button" aria-label="Previous track" disabled={!previous||working}
-            onClick={()=>{if(previous)void play(previous,0,false,curatedQueueRef.current??undefined);}}><img className="transport-glyph previous-glyph"
+            onClick={()=>{if(previous)void play(previous,0,false,curatedQueueRef.current??undefined,false);}}><img className="transport-glyph previous-glyph"
               src="/icons/skip-previous.svg" alt=""/></button>
           <button type="button" className="play-toggle"
             aria-label={["error","blocked"].includes(session.phase)?"Retry playback":
@@ -1181,7 +1235,7 @@ export function App() {
             <img className="transport-glyph"
               src={iconUrl(session.phase==="playing"?"pause":"play")} alt=""/></button>
           <button type="button" aria-label="Next track" disabled={!next||working}
-            onClick={()=>{if(next)void play(next,0,false,curatedQueueRef.current??undefined);}}><img className="transport-glyph next-glyph"
+            onClick={()=>{if(next)void play(next,0,false,curatedQueueRef.current??undefined,false);}}><img className="transport-glyph next-glyph"
               src="/icons/skip-next.svg" alt=""/></button>
           <button type="button" className="icon-plain loop-button" aria-label="Repeat this track"
             aria-pressed={repeatOne} onClick={()=>setRepeatOne(v=>!v)}><Glyph name="repeat-one"/></button>
@@ -1238,13 +1292,13 @@ export function App() {
           playerId && activeCandidate?.mode === "embed"
           ? <YouTubePlayer ref={player} key={playerId+"-"+session.requestId+"-embed"}
               videoId={playerId} startSeconds={resumeAt} onSignal={signal=>{
-                handleMediaSignal(signal,candidateIndex);
+                handleMediaSignal(signal,candidateIndex,session.requestId);
               }}/>
           : playerId && activeCandidate?.stream
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
                 stream={activeCandidate.stream}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} onSignal={signal=>{
-                  handleMediaSignal(signal,candidateIndex);
+                  handleMediaSignal(signal,candidateIndex,session.requestId);
                 }}/>
             : <div className="in-app-player-loading" role="status">
               <img src="/brand/breezze-symbol-white.svg" alt=""/>
