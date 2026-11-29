@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 BROWSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,160}$")
 FILTERS = frozenset({"songs", "videos", "albums", "artists", "playlists"})
+PLAYLIST_ID_RE = re.compile(r"^(?:VL)?(?:PL|OLAK5uy_|RD)[A-Za-z0-9_-]{8,180}$")
 
 
 class ProviderInputError(ValueError):
@@ -206,6 +207,12 @@ class YTMusicSource:
 
     def album(self, album: str):
         return self.client.get_album(browse_id(album))
+
+    def playlist(self, playlist: str):
+        if not isinstance(playlist, str) or PLAYLIST_ID_RE.fullmatch(playlist) is None:
+            raise ProviderInputError("Invalid playlist ID")
+        # Playlist entries are provider metadata; no media bytes are stored.
+        return self.client.get_playlist(playlistId=playlist, limit=40)
 
     def queue(self, video: str, limit: int = 25):
         video_id(video)
