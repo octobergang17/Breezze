@@ -476,9 +476,19 @@ export function App() {
     }
   }
   function changeProfile(id: string) {
-    ++requestSeq.current; setPlayerId(null); setStreamInfo(null); setCandidates([]); setShowQueue(false);
+    ++requestSeq.current;
+    playRecordedRef.current = -1;
+    setPlayerId(null); setStreamInfo(null); setCandidates([]); setShowQueue(false);
     setActive(null); setQueue([]); setAlternate(null);
     setSession({ ...idleSession }); setExpandedPlayer(false); setSelectedPlaylist(null);
+    // In addition to isolating storage, remove any last-profile ephemeral UI
+    // content immediately. Public discovery shelves may remain visible.
+    setRelatedShelves([]); setLyrics(null); setSourceType(null);
+    setSearchResults([]); setCatalogResults([]); setArtistResults([]);
+    setSearchText(""); setMoodTracks([]);
+    setArtistDetail(null); setAlbumDetail(null);
+    setTasteState({ profileId: "", tracks: [] });
+    setFailedPlaybackVideoId(null); setError("");
     apply(previous => switchLocalProfile(previous, id)); switchPage("home");
   }
   function openArtist(card: CatalogCard) {
