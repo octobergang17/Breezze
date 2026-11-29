@@ -123,6 +123,18 @@ class NativeGuestTests(unittest.TestCase):
         self.assertEqual(player["status"], "GUEST_PUBLIC_UNVERIFIED")
         self.assertFalse(player["streamVerified"])
 
+    def test_default_native_config_has_no_bootstrap_request(self):
+        from services.ytmusicapi_gateway.native_guest import PUBLIC_CLIENT_KEY
+        seen = []
+        def transport(endpoint, payload, key, version):
+            seen.append((endpoint, key, version))
+            return {"contents": [song_result()]}
+        guest = NativeGuestDiscovery(send_json=transport)
+        self.assertEqual(guest.search("music", filter="songs")[0]["videoId"], VID)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0][1], PUBLIC_CLIENT_KEY)
+        self.assertRegex(seen[0][2], r"^1\\.20[0-9]{6}\\.01\\.00$")
+
     def test_bootstrap_is_cached_and_does_not_need_login(self):
         counts = {"home": 0}
         def bootstrap():
