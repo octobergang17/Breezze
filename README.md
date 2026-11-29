@@ -67,3 +67,12 @@ The **default branch** is intended to show these files directly, and `run.sh`
 starts both local discovery and web UI after dependencies are installed.
 There is no `main.dart` because the agreed active framework is React.
 Native Android/iOS projects and signed desktop packages remain unfinished.
+
+## Official Breezze artwork (restored from user archive)
+
+The React UI now uses the original transparent pixel-B/Breezze wordmark and
+B-note assets supplied in `Breezze-main.zip`, not newly invented branding.
+Source attribution and the exact filename mapping are documented in
+[brand asset provenance](docs/design/BRAND_ASSET_PROVENANCE.md). The app icon
+is distinct from the transparent inline logo. Historical Flutter architecture,
+unused backends and media files were intentionally **not** imported.
