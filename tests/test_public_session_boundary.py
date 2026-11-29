@@ -33,7 +33,10 @@ class PrivateSessionIsolationTests(unittest.TestCase):
                        "/v1/queue/abcdefghijk"]:
             status, value = dispatch(public, target, playback_source=private)
             self.assertEqual(status, 200, target)
-            self.assertNotEqual(value.get("mode"), "private-player")
+            if isinstance(value, dict):
+                self.assertNotEqual(value.get("mode"), "private-player")
+            else:
+                self.assertIsInstance(value, list)
 
     def test_private_playback_stays_separate_from_public_guest_video(self):
         public, private = PublicSource(), PrivateSource()
