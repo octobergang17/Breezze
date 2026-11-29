@@ -672,3 +672,48 @@
   }
   .breezze-experience[data-shell="desktop"] .platform-explore-actions{grid-template-columns:1fr}
 }
+
+/* Visible, actionable source failures instead of empty search and
+ * indefinite detail-loading placeholders. Shared across both OS shells. */
+.breezze-experience .platform-search-failure,
+.breezze-experience .platform-detail-failure {
+  display:flex;align-items:flex-start;gap:15px;flex-wrap:wrap;
+  padding:19px 21px;margin:13px 0 24px;
+  border:1px solid #555560;border-radius:14px;
+  background:#161619;color:#ececf0;
+  font-size:13px;line-height:1.6;
+}
+.breezze-experience .platform-search-failure>span,
+.breezze-experience .platform-detail-failure>p {
+  flex:1;min-width:min(100%,220px);margin:0;
+  overflow-wrap:anywhere;
+}
+.breezze-experience .platform-search-failure button {
+  display:inline-flex;align-items:center;justify-content:center;gap:9px;
+  flex:none;min-height:44px;padding:10px 17px;border-radius:100px;
+  background:#fff;color:#000;border:1px solid #fff;font-size:12px;
+  font-weight:750;
+}
+.breezze-experience .platform-search-failure button .nav-symbol{
+  width:16px;height:16px;filter:invert(1);
+}
+.breezze-experience .platform-search-failure button:hover{background:#e9e9ed}
+.breezze-experience .platform-detail-failure{display:grid;grid-template-columns:1fr;gap:10px;max-width:640px}
+.breezze-experience .platform-detail-failure h2{
+  font-size:clamp(19px,2.5vw,24px);font-weight:760;
+  letter-spacing:-.035em;margin:0;
+}
+.breezze-experience .platform-detail-failure .primary-action{
+  justify-self:start;min-height:44px;
+}
+.breezze-experience .platform-detail-failure .primary-action .nav-symbol{
+  width:17px;height:17px;
+}
+@media(max-width:620px){
+  .breezze-experience .platform-search-failure,
+  .breezze-experience .platform-detail-failure{padding:16px;margin:10px 0 20px}
+  .breezze-experience .platform-search-failure{
+    flex-direction:column;align-items:stretch;
+  }
+  .breezze-experience .platform-search-failure button{align-self:flex-start}
+}
