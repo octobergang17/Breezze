@@ -101,3 +101,12 @@ every public method Breezze calls really exists. Browser acceptance follows
 Mood category → provider playlist → real track-list route.
 Fixture tests check the real method name and shape. A successful mock test
 is not evidence of public provider reachability or audible full-track playback.
+
+## Optional live provider smoke
+
+For this PR, the read-only GitHub Actions live smoke checks public search,
+one genre's real playlist entries and a sample playlist's song IDs.
+The smoke also reports `get_song` playability status without downloading
+any audio or video bytes. It is non-blocking because provider access can vary
+by geography or shared CI IP addresses. A successful metadata smoke **still
+does not verify full-length audible playback**.
