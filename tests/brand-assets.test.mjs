@@ -62,3 +62,23 @@ test("PWA manifest references restored app icons and OLED base", () => {
   assert.equal(meta.background_color, "#000000");
   assert.ok(meta.icons.every(icon => existsSync("public" + icon.src)));
 });
+
+test("B-note, monochrome and glossy variants share exact official pixel-B paths", () => {
+  const getPaths = (filename) => {
+    const markup = readFileSync("public/brand/" + filename + ".svg", "utf8");
+    return [...markup.matchAll(/<path d="([^"]+)"[^>]*\/>/g)].map((match) => match[1]);
+  };
+  const official = getPaths("breezze-symbol-white");
+  assert.equal(official.length, 2, "Official symbol must have exactly two pixel paths");
+  for (const variant of ["b-note-mark", "breezze-mark-monochrome-bnote", "breezze-icon-app-glossy"]) {
+    const paths = getPaths(variant);
+    for (const pixelPath of official) {
+      assert.ok(paths.includes(pixelPath), variant + " does not match official pixel-B geometry");
+    }
+  }
+  const plain = readFileSync("public/brand/b-note-mark.svg", "utf8");
+  const mono = readFileSync("public/brand/breezze-mark-monochrome-bnote.svg", "utf8");
+  assert.doesNotMatch(plain + mono, /<rect|stroke-width|<circle|<ellipse/);
+  assert.match(plain, /viewBox="0 0 512 512"/);
+  assert.match(mono, /viewBox="0 0 512 512"/);
+});
