@@ -21,10 +21,10 @@ const responses:{
     "For you":[{title:"Dance duplicate",params:PARAMS}],
     "Other":"not array",
   },
-  shelves:[{title:"A live provider shelf",contents:[
-    {videoId:NEXT,title:"Actual track",artists:[{name:"Artist"}]},
-    {browseId:"MPREb_Album1234",title:"A release",resultType:"album"},
-  ]}],
+  shelves:[
+    {playlistId:"PLaaaaaaaaaaa",title:"Real Dance playlist"},
+    {playlistId:"not-valid",title:"Non-provider card"},
+  ],
 };
 async function withMock<T>(callback:()=>Promise<T>):Promise<T>{
   const previous=globalThis.fetch;
@@ -58,13 +58,14 @@ test("ytmusicapi mood categories use actual opaque provider params",async()=>{
     assert.deepEqual(await getMoodCategories(),categories);
   });
 });
-test("mood category returns real tracks and album links, not fake media",async()=>{
+test("mood category returns provider playlist links, not fabricated track IDs",async()=>{
   await withMock(async()=>{
     const shelves=await getMoodShelves(PARAMS);
     assert.equal(shelves.length,1);
-    assert.deepEqual(shelves[0].tracks.map(t=>t.id),[NEXT]);
+    assert.deepEqual(shelves[0].tracks,[]);
     assert.equal(shelves[0].cards?.length,1);
-    assert.equal(shelves[0].cards?.[0].category,"albums");
+    assert.equal(shelves[0].cards?.[0].id,"PLaaaaaaaaaaa");
+    assert.equal(shelves[0].cards?.[0].category,"playlists");
     assert.equal(shelves[0].cards?.[0].playable,false);
   });
   await assert.rejects(getMoodShelves("../private"),/Invalid mood category/);
