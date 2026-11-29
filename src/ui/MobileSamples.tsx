@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { CatalogCard, Track } from "../api/ytmusic";
 import { iconUrl } from "./icons";
 
@@ -20,12 +20,16 @@ export function MobileSamples({cards,loading,error,onPlay,onLike,liked,onBrowse,
   liked:ReadonlySet<string>;onBrowse:()=>void;onRetry:()=>void;
 }) {
   const [position,setPosition]=useState(0);
+  const touchStartY=useRef<number|null>(null);
   const valid=cards.flatMap(card=>{
     const track=sampleToTrack(card);
     return track?[track]:[];
   });
   const index=Math.min(Math.max(0,position),Math.max(0,valid.length-1));
   const item=valid[index]??null;
+  function moveSample(direction: 1|-1){
+    setPosition(value=>Math.max(0,Math.min(valid.length-1,value+direction)));
+  }
   return <section className="mobile-samples" aria-labelledby="samples-heading">
     <div className="samples-topline">
       <div><span className="eyebrow">DISCOVER BY VIDEO</span>
@@ -42,7 +46,23 @@ export function MobileSamples({cards,loading,error,onPlay,onLike,liked,onBrowse,
         <p>Public music video results aren't available right now.</p>}
       <button type="button" onClick={onBrowse}>Explore music</button>
     </div> : <>
-      <div className="samples-viewport">
+      <div className="samples-viewport" role="region" tabIndex={0}
+        aria-label="Music video Samples. Swipe up or down to browse, or use arrow keys."
+        onTouchStart={event=>{touchStartY.current=event.touches[0]?.clientY??null}}
+        onTouchEnd={event=>{
+          const start=touchStartY.current;touchStartY.current=null;
+          const end=event.changedTouches[0]?.clientY;
+          if(start===null||end===undefined)return;
+          const distance=start-end;
+          if(Math.abs(distance)>=65)moveSample(distance>0?1:-1);
+        }}
+        onKeyDown={event=>{
+          if(event.key==="ArrowDown"||event.key==="PageDown"){
+            event.preventDefault();moveSample(1);
+          }else if(event.key==="ArrowUp"||event.key==="PageUp"){
+            event.preventDefault();moveSample(-1);
+          }
+        }}>
         <article className="sample-story" aria-live="polite" key={item.id}>
           <div className="sample-story-backdrop" aria-hidden="true">
             {item.artwork&&<img src={item.artwork} alt="" referrerPolicy="no-referrer"/>}
@@ -72,12 +92,12 @@ export function MobileSamples({cards,loading,error,onPlay,onLike,liked,onBrowse,
         </article>
       </div>
       <div className="samples-pager" role="group" aria-label="Sample navigation">
-        <button type="button" disabled={index===0} onClick={()=>setPosition(x=>Math.max(0,x-1))}>
+        <button type="button" disabled={index===0} onClick={()=>moveSample(-1)}>
           <img src={iconUrl("chevron-left")} alt=""/> Previous
         </button>
         <span aria-live="polite">{index+1} of {valid.length}</span>
         <button type="button" disabled={index===valid.length-1}
-          onClick={()=>setPosition(x=>Math.min(valid.length-1,x+1))}>
+          onClick={()=>moveSample(1)}>
           Next <img src={iconUrl("chevron-right")} alt=""/>
         </button>
       </div>
