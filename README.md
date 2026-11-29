@@ -108,3 +108,11 @@ codec fallback, working mobile queue, corrected live-provider response shapes, a
 platform-specific blockers. The native compile smoke is manual-only and makes no
 release. The React web build and Python mock contracts do **not** prove real
 provider audio/video playback, Cloudflare/Railway deployment, or all Linux distros.
+
+## Guest video playback (no Google login)
+
+The app can fall back to public YouTube video playback when unauthenticated
+`ytmusicapi.get_song()` cannot return media information. Users are **not**
+asked to set up OAuth credentials, cookies or personal Google login.
+See [guest playback boundaries](docs/architecture/GUEST_PLAYBACK.md).
+The provider's embedded player still decides which videos can actually play.
