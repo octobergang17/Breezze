@@ -4,11 +4,13 @@ import unittest
 from services.ytmusicapi_gateway.native_guest import (
     GuestDiscoveryUnavailable, NativeFirstPublicClient, NativeGuestDiscovery,
     parse_search, parse_suggestions, parse_home, parse_artist, parse_watch_queue,
+    parse_explore, parse_mood_categories, parse_mood_playlists,
 )
 from services.ytmusicapi_gateway.core import YTMusicSource
 from services.ytmusicapi_gateway.server import dispatch
 
 VID = "dQw4w9WgXcQ"
+NEXT_ID = "aBcDeFgHiJ0"
 BOOT = ('{"INNERTUBE_API_KEY":"AIzaSyExamplePublicKey1234567890",'
         '"INNERTUBE_CLIENT_VERSION":"1.20261120.00.00"}')
 
@@ -59,6 +61,15 @@ class Legacy:
     def get_home(self, limit):
         self.calls.append(("home", limit))
         return [{"title": "Fallback public Home", "contents": []}]
+    def get_explore(self):
+        self.calls.append(("explore",))
+        return {"new_videos": [], "new_releases": []}
+    def get_mood_categories(self):
+        self.calls.append(("moods",))
+        return {"Moods": [{"title": "Public mood", "params": "ABCDEF"}]}
+    def get_mood_playlists(self, params):
+        self.calls.append(("mood_playlists", params))
+        return [{"title": "Public playlist", "playlistId": "PL0123456789ABCDE"}]
     def get_artist(self, browseId):
         self.calls.append(("artist", browseId))
         return {"name": "Fallback public artist", "songs": {"results": []}}
@@ -259,7 +270,12 @@ class NativeGuestTests(unittest.TestCase):
                     "title": {"runs": [{"text": "Actual queue song"}]},
                     "videoId": VID,
                     "longBylineText": {"runs": [{"text": "Artist"}]},
-                }}
+                }},
+                {"playlistPanelVideoRenderer": {
+                    "title": {"runs": [{"text": "Actual next song"}]},
+                    "videoId": NEXT_ID,
+                    "longBylineText": {"runs": [{"text": "Other Artist"}]},
+                }},
             ]}}}}
         seen = []
         def exchange(endpoint, payload, key, version):
@@ -326,6 +342,76 @@ class NativeGuestTests(unittest.TestCase):
             parse_watch_queue(empty, VID)
         with self.assertRaises(GuestDiscoveryUnavailable):
             parse_artist(empty, "UCArtist987654321")
+
+    def test_partial_queue_is_never_claimed_as_full_radio(self):
+        bad = {"contents": [{"playlistPanelVideoRenderer": {
+            "title": {"runs": [{"text": "Current only"}]}, "videoId": VID,
+        }}]}
+        self.assertRaises(GuestDiscoveryUnavailable, parse_watch_queue, bad, VID)
+        legacy = Legacy()
+        native = NativeGuestDiscovery(
+            fetch_home=lambda: BOOT, send_json=lambda *args: bad)
+        client = NativeFirstPublicClient(native, legacy)
+        self.assertEqual(client.get_watch_playlist(VID, radio=True)["tracks"][0]["videoId"], VID)
+        self.assertEqual(legacy.calls[-1], ("queue", VID, 25, True))
+
+    def test_explore_only_labels_actual_provider_sections(self):
+        page = {"contents": [
+            {"musicCarouselShelfRenderer": {
+                "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {
+                    "runs": [{"text": "Top songs"}]}}},
+                "contents": [song_result()],
+            }},
+        ]}
+        explore = parse_explore(page)
+        self.assertEqual(explore["top_songs"]["items"][0]["videoId"], VID)
+        self.assertEqual(explore["new_releases"], [])
+        self.assertEqual(explore["new_videos"], [])
+        with self.assertRaises(GuestDiscoveryUnavailable):
+            parse_explore({"contents": []})
+
+    def test_native_moods_and_public_playlists(self):
+        mood = {"contents": [{"musicCarouselShelfRenderer": {
+            "header": {"musicCarouselShelfBasicHeaderRenderer": {
+                "title": {"runs": [{"text": "Energize"}]}}},
+            "contents": [{"musicNavigationButtonRenderer": {
+                "buttonText": {"runs": [{"text": "Workout"}]},
+                "clickCommand": {"browseEndpoint": {"params": "EgWKAQIIAWo"}}
+            }}],
+        }}]}
+        playlist = {"contents": [{"musicTwoRowItemRenderer": {
+            "title": {"runs": [{"text": "Real workout playlist",
+                               "navigationEndpoint": {"browseEndpoint": {
+                                   "browseId": "VLPL0123456789ABCDE"}}}]},
+        }}]}
+        self.assertEqual(parse_mood_categories(mood)["Energize"][0]["title"], "Workout")
+        self.assertEqual(parse_mood_playlists(playlist)[0]["playlistId"], "PL0123456789ABCDE")
+        reqs = []
+        def provider(endpoint, body, key, version):
+            reqs.append(body)
+            return playlist if body.get("params") else mood
+        native = NativeGuestDiscovery(fetch_home=lambda: BOOT, send_json=provider)
+        legacy = Legacy()
+        client = NativeFirstPublicClient(native, legacy)
+        self.assertEqual(client.get_mood_categories()["Energize"][0]["title"], "Workout")
+        self.assertEqual(client.get_mood_playlists("EgWKAQIIAWo")[0]["playlistId"],
+                         "PL0123456789ABCDE")
+        self.assertEqual(reqs[0]["browseId"], "FEmusic_moods_and_genres")
+        self.assertEqual(reqs[-1]["params"], "EgWKAQIIAWo")
+        self.assertEqual(legacy.calls, [])
+
+    def test_explore_and_moods_public_fallback(self):
+        guest = NativeGuestDiscovery(fetch_home=lambda: BOOT,
+                                     send_json=lambda *args: {"contents": []})
+        legacy = Legacy()
+        client = NativeFirstPublicClient(guest, legacy)
+        self.assertEqual(client.get_explore()["new_videos"], [])
+        self.assertTrue(client.get_mood_categories()["Moods"])
+        self.assertTrue(client.get_mood_playlists("EgWKAQIIAWo"))
+        self.assertEqual([item[0] for item in legacy.calls],
+                         ["explore", "moods", "mood_playlists"])
+        with self.assertRaises(ValueError):
+            guest.get_mood_playlists("../unsafe")
 
     def test_status_error_never_leaks_session_data(self):
         class BadLegacy(Legacy):
