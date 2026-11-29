@@ -118,6 +118,31 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
     signal?.removeEventListener("abort", stop);
   }
 }
+export interface GatewayReadiness {
+  ready: boolean;
+  source: "ytmusicapi" | "unknown";
+  providerVerified: boolean;
+  authentication: string | null;
+  mediaStored: boolean;
+}
+
+/** Capacity-only readiness endpoint, not a promise of available music or
+ * full-length playback. A saturated gateway responds 503 with Retry-After.
+ */
+export async function getGatewayReadiness(signal?: AbortSignal): Promise<GatewayReadiness> {
+  const value = object(await getJson("/ready", signal));
+  if (!value || value.ready !== true)
+    throw new Error("Breezze music backend is not ready.");
+  return {
+    ready: true,
+    source: value.source === "ytmusicapi" ? "ytmusicapi" : "unknown",
+    providerVerified: value.providerVerified === true,
+    authentication: typeof value.authentication === "string"
+      ? value.authentication : null,
+    mediaStored: value.mediaStored === true,
+  };
+}
+
 /** Preserve artist/album/playlist entries in upstream Home shelves.
  * A browseId is not a playable video ID. Only safe provider category IDs are
  * exposed; unsupported/home promotional objects are simply omitted.
