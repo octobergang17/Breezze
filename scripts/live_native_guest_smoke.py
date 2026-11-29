@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
-from services.ytmusicapi_gateway.native_guest import NativeGuestDiscovery
+from services.ytmusicapi_gateway.native_guest import NativeGuestDiscovery, _walk
 
 
 def _check(action: Callable[[], Any]) -> Any:
@@ -56,6 +56,23 @@ def run() -> None:
     mood_playlists = (_check(lambda: provider.get_mood_playlists(mood_tokens[0]))
                       if mood_tokens else None)
     queue_data = _check(lambda: provider.get_watch_playlist(video_id)) if video_id else None
+    # Shape-only diagnostics: renderer counts, never provider payloads,
+    # user queries, video IDs, browsing tokens or private session data.
+    mood_structure = {}
+    if mood_tokens and not mood_playlists:
+        page = _check(lambda: provider._request("browse", {
+            "browseId": "FEmusic_moods_and_genres_category",
+            "params": mood_tokens[0],
+        }))
+        if isinstance(page, dict):
+            kinds = ("musicTwoRowItemRenderer", "musicResponsiveListItemRenderer",
+                     "musicCarouselShelfRenderer", "musicGridRenderer", "gridRenderer",
+                     "musicNavigationButtonRenderer", "musicShelfRenderer",
+                     "musicPlaylistShelfRenderer")
+            mood_structure = {
+                kind: sum(kind in node for node in _walk(page))
+                for kind in kinds
+            }
 
     print(json.dumps({
         "engine": "breezze_native_guest",
@@ -75,6 +92,7 @@ def run() -> None:
                                    if isinstance(explore_data, dict) else 0,
         "nativeMoodCategoryTokens": len(mood_tokens),
         "nativeMoodPlaylists": len(mood_playlists) if isinstance(mood_playlists, list) else 0,
+        "nativeMoodRendererCounts": mood_structure,
         "nativeQueueTracks": len(queue_data.get("tracks", [])) if isinstance(queue_data, dict) else 0,
         "mediaDownloaded": False,
         "playbackVerified": False,
