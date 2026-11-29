@@ -14,7 +14,7 @@ import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, complet
   createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
   setMood, setPlaylistCover, setPreference, switchLocalProfile, toggleFavorite,
-  MOODS, type LocalLibrary, type LibraryPlaylist, type Mood } from "./domain/localLibrary";
+  toggleInterest, GENRES, MOODS, type LocalLibrary, type LibraryPlaylist, type Mood } from "./domain/localLibrary";
 
 type Page = "home" | "new" | "library" | "search" | "activity" | "profile" | "artist" | "album";
 type Navigation = { id: Page; label: string; icon: BreezzeIconName };
@@ -216,6 +216,7 @@ export function App() {
     ...profile.following,
     ...profile.favorites.map(t => t.artist),
     ...historyForRanking.map(t => t.artist),
+    ...profile.interests,
   ].map(x => x.trim()).filter(x => x && x.toLowerCase() !== "unknown artist")
     .filter((x,i,a) => a.findIndex(y=>y.toLowerCase()===x.toLowerCase())===i)
     .slice(0,2);
@@ -620,6 +621,9 @@ export function App() {
               setFeedRevision(revision=>revision+1);
             }}>Refresh music</button>
         </div>
+        {!!profile.interests.length && <p className="interests-caption">
+          Your genres: {profile.interests.join(" · ")} · Edit in Profile
+        </p>}
         <div className="mood-scroll" role="group" aria-label="Listening moods">
           {MOODS.map(mood => <button key={mood} type="button"
             aria-pressed={profile.mood===mood} onClick={() => moodSelect(mood)}>{mood}</button>)}
@@ -851,6 +855,16 @@ export function App() {
             its own likes, history, playlists and recommendation signals. Your Google
             Music cookies are never shared with these profiles or sent to the browser.
             Cloud login and cross-device sync are not implemented.</p>
+          <div className="interests-settings">
+            <h3>Favorite genres</h3>
+            <p>Pick up to four. Breezze searches real new releases and songs for your taste.</p>
+            <div className="interest-options" role="group" aria-label="Your music genres">
+              {GENRES.map(genre=><button type="button" key={genre}
+                aria-pressed={profile.interests.includes(genre)}
+                disabled={!profile.interests.includes(genre)&&profile.interests.length>=4}
+                onClick={()=>apply(l=>toggleInterest(l,genre))}>{genre}</button>)}
+            </div>
+          </div>
           <div className="profile-list">{library.profiles.map(p=><button type="button" key={p.id}
             className={p.id===profile.id?"active-profile":""} onClick={()=>changeProfile(p.id)}>
             <Glyph name="account-switch"/>{p.name}{p.id===profile.id?" · Current":""}</button>)}</div>
@@ -1061,7 +1075,15 @@ export function App() {
       <section className="onboarding-panel" role="dialog" aria-modal="true" aria-labelledby="onboard-title">
         <img className="onboarding-mark" src="/brand/breezze-symbol-white.svg" alt="Breezze"/>
         <h2 id="onboard-title">Make music yours.</h2>
-        <p>Select a mood to personalize discovery. You can change it any time.</p>
+        <p>Pick a few genres (optional), then choose a mood. Your feed begins with real public
+          YouTube Music results and learns from your likes and listening.</p>
+        <div className="interest-options" role="group" aria-label="Choose up to four music genres">
+          {GENRES.map(genre=><button type="button" key={genre}
+            aria-pressed={profile.interests.includes(genre)}
+            disabled={!profile.interests.includes(genre)&&profile.interests.length>=4}
+            onClick={()=>apply(l=>toggleInterest(l,genre))}>{genre}</button>)}
+        </div>
+        <h3>Choose a mood to continue</h3>
         <div className="onboarding-moods">{MOODS.filter(m=>m!=="All").map(m=>
           <button key={m} type="button" onClick={()=>apply(l=>completeOnboarding(l,m))}>{m}</button>)}</div>
         <button type="button" className="action onboarding-skip"
