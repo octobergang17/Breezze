@@ -623,7 +623,7 @@ class NativeFirstPublicClient:
             return shelves
         seen = {str(x.get("title", "")).casefold() for x in shelves
                 if isinstance(x, dict)}
-        for entry in old if isinstance(old, list) else []:
+        for entry in (old if isinstance(old, list) else []):
             if not isinstance(entry, dict):
                 continue
             title = str(entry.get("title", "")).casefold()
