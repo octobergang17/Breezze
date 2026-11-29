@@ -1,0 +1,47 @@
+/** Platform-size-aware information architecture for Breezze V8.
+ * Navigation changes by viewport, not by unreliable device user-agent.
+ * All entries resolve to existing app screens powered by the same source API.
+ */
+export type AppPage = "home" | "samples" | "new" | "library" | "search" |
+  "activity" | "profile" | "artist" | "album" | "providerPlaylist";
+export type LibraryView = "all" | "playlists" | "liked" | "history" | "artists";
+export type NavigationId = "home" | "samples" | "new" | "library" | "search";
+export type NavigationItem = {
+  id: NavigationId; label: string;
+  icon: "home" | "samples" | "new" | "library" | "search";
+};
+
+/** Desktop workspace: three-pane library / central content / now playing. */
+export const DESKTOP_PAGES: readonly NavigationItem[] = [
+  { id:"home",label:"Home",icon:"home" },
+  { id:"search",label:"Search",icon:"search" },
+  { id:"new",label:"Discover",icon:"new" },
+  { id:"library",label:"Your Library",icon:"library" },
+];
+
+/** Mobile 2026 bottom bar: Home / Samples / Search / Library.
+ * New Releases and Explore remain reachable as real sections under Search.
+ */
+export const MOBILE_PAGES: readonly NavigationItem[] = [
+  { id:"home",label:"Home",icon:"home" },
+  { id:"samples",label:"Samples",icon:"samples" },
+  { id:"search",label:"Search",icon:"search" },
+  { id:"library",label:"Library",icon:"library" },
+];
+
+export function activeMobileNavigation(page: AppPage): NavigationId {
+  if (page==="new" || page==="artist" || page==="album" ||
+      page==="providerPlaylist") return "search";
+  if (page==="samples") return "samples";
+  if (page==="library") return "library";
+  if (page==="search") return "search";
+  return "home";
+}
+
+export function libraryViewLabel(view: LibraryView): string {
+  const labels: Record<LibraryView,string> = {
+    all:"All", playlists:"Playlists", liked:"Liked songs",
+    history:"Recently played", artists:"Artists",
+  };
+  return labels[view];
+}
