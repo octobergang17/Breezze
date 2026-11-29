@@ -12,7 +12,7 @@ import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlaybackO
   type QueueContext, type ArtistDetail, type AlbumDetail, type Playback, type LyricSheet } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
-  recordPlay, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
+  recordPlay, recordListeningSignal, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
   setMood, setPlaylistCover, setPreference, switchLocalProfile, toggleFavorite,
   MOODS, type LocalLibrary, type LibraryPlaylist, type Mood } from "./domain/localLibrary";
 
@@ -135,6 +135,9 @@ export function App() {
   const [page, setPage] = useState<Page>("home");
   const [shelves, setShelves] = useState<Shelf[]>([]);
   const [newMusic, setNewMusic] = useState<Track[]>([]);
+  const [tasteTracks, setTasteTracks] = useState<Track[]>([]);
+  const [feedRevision, setFeedRevision] = useState(0);
+  const lastRefreshRef = useRef(Date.now());
   const [newAlbums, setNewAlbums] = useState<CatalogCard[]>([]);
   const [charts, setCharts] = useState<Track[]>([]);
   const [relatedShelves, setRelatedShelves] = useState<Shelf[]>([]);
@@ -171,6 +174,7 @@ export function App() {
   const [candidateIndex, setCandidateIndex] = useState(0);
   const currentCandidateRef = useRef(0);
   const attemptedCandidatesRef = useRef<Set<number>>(new Set());
+  const playRecordedRef = useRef<number>(-1);
   const activeCandidate = candidates[candidateIndex] || null;
   const streamMode = activeCandidate?.mode ?? "embed";
   const [resumeAt, setResumeAt] = useState(0);
@@ -199,6 +203,36 @@ export function App() {
       ...searchResults, ...queue].forEach(track => unique.set(track.id, track));
     return [...unique.values()];
   }, [profile.savedTracks, profile.history, profile.favorites, shelves, newMusic, moodTracks, searchResults, queue]);
+  // All profile signals stay on this device. Guest discovery is shared public
+  // metadata, but ordering and artist-seeded searches belong to this profile.
+  const historyForRanking = profile.preferences.historyEnabled ? profile.history : [];
+  const signalsForRanking = profile.preferences.historyEnabled ? profile.signals : [];
+  const rankOptions = {
+    history: historyForRanking, following: profile.following, maxPerArtist: 3,
+  };
+  const tasteSeeds = [
+    ...profile.following,
+    ...profile.favorites.map(t => t.artist),
+    ...historyForRanking.map(t => t.artist),
+  ].map(x => x.trim()).filter(x => x && x.toLowerCase() !== "unknown artist")
+    .filter((x,i,a) => a.findIndex(y=>y.toLowerCase()===x.toLowerCase())===i)
+    .slice(0,2);
+  const tasteKey = tasteSeeds.join("|");
+  const personalize = (tracks: readonly Track[], limit = 30): Track[] =>
+    rankRecommendations(tracks, profile.favorites, signalsForRanking,
+      { ...rankOptions, limit }).map(item => item.track);
+  const personalizedMix = useMemo(() => {
+    const known = new Set([...profile.favorites, ...historyForRanking].map(t=>t.id));
+    const pool = [...tasteTracks, ...charts, ...newMusic, ...shelves.flatMap(x=>x.tracks)]
+      .filter(track => !known.has(track.id));
+    return rankRecommendations(pool, profile.favorites, signalsForRanking,
+      { ...rankOptions, limit: 24 }).map(item=>item.track);
+  }, [tasteTracks, charts, newMusic, shelves, profile.favorites,
+      profile.following, historyForRanking, signalsForRanking]);
+  const trendingForProfile = useMemo(() =>
+    rankRecommendations([...charts,...newMusic], profile.favorites, signalsForRanking,
+      { ...rankOptions, limit: 24 }).map(item=>item.track),
+    [charts, newMusic, profile.favorites, profile.following, historyForRanking, signalsForRanking]);
   const selected = profile.playlists.find(x => x.id === selectedPlaylist) || null;
   const selectedTracks = selected ? selected.trackIds.flatMap(id =>
     allTracks.find(track => track.id === id) ? [allTracks.find(track => track.id === id)!] : []) : [];
@@ -236,7 +270,38 @@ export function App() {
       }
     });
     return () => cancel.abort();
+  }, [feedRevision]);
+
+  // Revalidate public discovery when someone returns to Breezze after 15 min.
+  useEffect(() => {
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastRefreshRef.current >= 15 * 60 * 1000) {
+        lastRefreshRef.current = now;
+        setFeedRevision(revision => revision + 1);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
+
+  // Artist-based candidate retrieval is generated from the CURRENT local
+  // profile, never the authenticated developer account or scripted tracks.
+  useEffect(() => {
+    const controller = new AbortController();
+    setTasteTracks([]);
+    if (!tasteKey) return () => controller.abort();
+    void Promise.allSettled(tasteSeeds.map(artist =>
+      searchSongs(artist, controller.signal))).then(results => {
+      if (controller.signal.aborted) return;
+      const unique = new Map<string,Track>();
+      for (const item of results) if (item.status === "fulfilled") {
+        for (const track of item.value) unique.set(track.id, track);
+      }
+      setTasteTracks([...unique.values()]);
+    });
+    return () => controller.abort();
+  }, [profile.id, tasteKey, feedRevision]);
 
   useEffect(() => {
     if (profile.mood === "All") { setMoodTracks([]); return; }
@@ -274,7 +339,14 @@ export function App() {
   }
   async function play(track: Track, atSeconds = 0, preserveQueue = false) {
     const requestId = ++requestSeq.current;
+    // Early manual selection is a weak negative signal, not a failed play.
+    if (active && track.id !== active.id &&
+        ["playing", "paused", "buffering"].includes(session.phase) &&
+        session.positionSeconds >= 1 && session.positionSeconds < 20) {
+      apply(l => recordListeningSignal(l, active.id, "skip"));
+    }
     setWorking(true); setError(""); setFailedPlaybackVideoId(null);
+    playRecordedRef.current = -1;
     setPlayerId(null);
     setStreamInfo(null);
     setCandidates([]);
@@ -379,9 +451,18 @@ export function App() {
     setSession(previous=>advanceSession(previous,{...signal,requestId}));
     if(signal.type==="PLAYING" && active) {
       setError(""); setFailedPlaybackVideoId(null);
-      apply(l=>recordPlay(l,active));
+      // Ignore duplicate PLAYING events after buffering/pause for this request.
+      if (playRecordedRef.current !== session.requestId) {
+        playRecordedRef.current = session.requestId;
+        const playedBefore = profile.history.some(t=>t.id===active.id);
+        apply(l => {
+          const withHistory = recordPlay(l,active);
+          return playedBefore ? recordListeningSignal(withHistory,active.id,"replay") : withHistory;
+        });
+      }
     }
     if(signal.type==="ENDED") {
+      if (active) apply(l=>recordListeningSignal(l,active.id,"complete"));
       if(repeatOne){player.current?.seek(0);player.current?.play();}
       else if(next)void play(next);
     }
