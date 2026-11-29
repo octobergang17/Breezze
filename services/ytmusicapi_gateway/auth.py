@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +17,7 @@ from typing import Any
 class OAuthConfig:
     token_file: Path
     client_id: str
-    client_secret: str
+    client_secret: str = field(repr=False)
 
 
 def oauth_config(env: Mapping[str, str] | None = None) -> OAuthConfig | None:
@@ -27,8 +27,11 @@ def oauth_config(env: Mapping[str, str] | None = None) -> OAuthConfig | None:
     secret = variables.get("BREEZZE_YTMUSIC_CLIENT_SECRET", "").strip()
     if not any((token_file, client_id, secret)):
         return None
-    if not all((token_file, client_id, secret)):
-        raise RuntimeError("Incomplete Breezze OAuth configuration (file, client ID, secret).")
+    if not client_id or not secret:
+        raise RuntimeError("Incomplete Breezze OAuth configuration (client ID and secret).")
+    # The one-time helper and gateway agree on an owner-only default path.
+    if not token_file:
+        token_file = str(Path.home() / ".config" / "breezze" / "ytmusic-oauth.json")
     path = Path(token_file).expanduser()
     if not path.is_absolute():
         raise RuntimeError("Breezze OAuth token file must use an absolute path.")
