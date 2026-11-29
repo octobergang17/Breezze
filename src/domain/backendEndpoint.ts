@@ -13,6 +13,10 @@ export function resolveGatewayBase(
   }
   // Named local route only for browser-hosted development.
   if (text==="/api" && !nativeRuntime) return "/api";
+  // Validate the raw path too: URL() normalizes ../ segments before
+  // url.pathname is checked and would otherwise conceal path traversal.
+  if(/\/(?:\.|%2e){1,2}(?:\/|$|\?|#)/i.test(text))
+    throw new Error("Breezze music gateway has an unsafe URL path.");
   let url:URL;
   try{url=new URL(text)}catch{throw new Error(
     "Invalid Breezze music gateway URL. An absolute HTTPS endpoint is required.");}
