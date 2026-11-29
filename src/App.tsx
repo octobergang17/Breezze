@@ -1171,8 +1171,9 @@ export function App() {
       </div>
       <div className="video">
         <div className="media-mode-toolbar">
-          <span><Glyph name="video"/> {streamInfo.status === "GUEST_PUBLIC_UNVERIFIED"
-            ? "Guest video · no Google login" : "sigma67/ytmusicapi playback"}</span>
+          <span><Glyph name="video"/> {streamMode === "embed"
+            ? "Public YouTube video · embedding subject to provider restrictions"
+            : "Experimental media stream · verified only after actual playback"}</span>
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
             {candidates.some(item=>item.mode==="audio")&&<button type="button" className="mode-switch"
               aria-pressed={streamMode==="audio"} onClick={()=>chooseStreamMode("audio")}>
