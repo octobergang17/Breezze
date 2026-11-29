@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
+import { makeHomeMixes, quickPickTracks, speedDialTracks } from "./domain/homeCuration";
+import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { youtubeMusicWatchUrl } from "./domain/youtubePlaybackAccess";
 import { nextCandidate, restoreQueue, transportCandidates,
@@ -14,6 +16,7 @@ import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, complet
   createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
   setMood, setPlaylistCover, setPreference, switchLocalProfile, toggleFavorite,
+  toggleSpeedDialPin,
   toggleInterest, GENRES, MOODS, type LocalLibrary, type LibraryPlaylist, type Mood } from "./domain/localLibrary";
 
 type Page = "home" | "new" | "library" | "search" | "activity" | "profile" | "artist" | "album";
@@ -177,6 +180,7 @@ export function App() {
   const currentCandidateRef = useRef(0);
   const attemptedCandidatesRef = useRef<Set<number>>(new Set());
   const playRecordedRef = useRef<number>(-1);
+  const curatedQueueRef = useRef<Track[] | null>(null);
   const activeCandidate = candidates[candidateIndex] || null;
   const streamMode = activeCandidate?.mode ?? "embed";
   const [resumeAt, setResumeAt] = useState(0);
@@ -198,6 +202,8 @@ export function App() {
   const apply = useCallback((fn: (previous: LocalLibrary) => LocalLibrary) => setLibrary(fn), []);
   useEffect(() => { setStorageWarning(!saveLibrary(library)); }, [library]);
   const likedIds = useMemo(() => new Set(profile.favorites.map(t => t.id)), [profile.favorites]);
+  const pinnedIds = useMemo(() => new Set(profile.pinnedTrackIds),
+    [profile.pinnedTrackIds]);
   const allTracks = useMemo(() => {
     const unique = new Map<string, Track>();
     [...profile.savedTracks, ...profile.history, ...profile.favorites,
@@ -242,6 +248,23 @@ export function App() {
     rankRecommendations([...charts,...newMusic], profile.favorites, signalsForRanking,
       { ...rankOptions, limit: 24 }).map(item=>item.track),
     [charts, newMusic, profile.favorites, profile.following, historyForRanking, signalsForRanking]);
+  const speedDial = useMemo(() => speedDialTracks(profile.pinnedTrackIds,
+    profile.savedTracks, profile.history, profile.favorites),
+    [profile.pinnedTrackIds,profile.savedTracks,profile.history,profile.favorites]);
+  const homeQuickPicks = useMemo(() => quickPickTracks(
+    [...tasteTracks,...shelves.flatMap(s=>s.tracks),...charts,...newMusic],
+    profile.favorites, historyForRanking, signalsForRanking, profile.following),
+    [tasteTracks,shelves,charts,newMusic,profile.favorites,historyForRanking,signalsForRanking,profile.following]);
+  const homeMixes = useMemo(() => makeHomeMixes({
+    favorites:profile.favorites,history:historyForRanking,
+    personalDiscovery:tasteTracks,fresh:newMusic,
+    publicDiscovery:[...shelves.flatMap(s=>s.tracks),...charts],
+    signals:signalsForRanking,following:profile.following,
+  }), [profile.favorites,historyForRanking,tasteTracks,newMusic,shelves,charts,
+    signalsForRanking,profile.following]);
+  const followedMusic = useMemo(() => tasteTracks.filter(track =>
+    profile.following.some(artist => track.artist.toLocaleLowerCase().includes(
+      artist.toLocaleLowerCase()))), [tasteTracks,profile.following]);
   const selected = profile.playlists.find(x => x.id === selectedPlaylist) || null;
   const selectedTracks = selected ? selected.trackIds.flatMap(id =>
     allTracks.find(track => track.id === id) ? [allTracks.find(track => track.id === id)!] : []) : [];
@@ -346,7 +369,15 @@ export function App() {
   function switchPage(destination: Page) {
     setPage(destination); setSelectedPlaylist(null); setError(""); setFailedPlaybackVideoId(null); setExpandedPlayer(false);
   }
-  async function play(track: Track, atSeconds = 0, preserveQueue = false) {
+  function playCollection(tracks: Track[]) {
+    if (!tracks.length) return;
+    void play(tracks[0],0,false,tracks);
+  }
+  function togglePin(track: Track) {
+    apply(l=>toggleSpeedDialPin(l,track));
+  }
+  async function play(track: Track, atSeconds = 0, preserveQueue = false,
+                      curatedQueue?: Track[]) {
     const requestId = ++requestSeq.current;
     // Early manual selection is a weak negative signal, not a failed play.
     if (active && track.id !== active.id &&
@@ -355,6 +386,7 @@ export function App() {
       apply(l => recordListeningSignal(l, active.id, "skip"));
     }
     setWorking(true); setError(""); setFailedPlaybackVideoId(null);
+    if (!preserveQueue) curatedQueueRef.current = curatedQueue ?? null;
     playRecordedRef.current = -1;
     setPlayerId(null);
     setStreamInfo(null);
@@ -388,12 +420,14 @@ export function App() {
       setActive(track); setPlayerId(track.id);
       if (!preserveQueue) {
         setAlternate(null);
-        setQueue(restoreQueue(track, [], allTracks));
+        setQueue(curatedQueue?.length
+          ? restoreQueue(track, curatedQueue, allTracks)
+          : restoreQueue(track, [], allTracks));
       }
       try {
         const context: QueueContext = await getQueueContext(track.id);
         if (requestId !== requestSeq.current) return;
-        if (!preserveQueue) {
+        if (!preserveQueue && !curatedQueue?.length) {
           setQueue(restoreQueue(track, context.tracks, allTracks));
         }
         setAlternate(context.counterpart);
@@ -473,7 +507,7 @@ export function App() {
     if(signal.type==="ENDED") {
       if (active) apply(l=>recordListeningSignal(l,active.id,"complete"));
       if(repeatOne){player.current?.seek(0);player.current?.play();}
-      else if(next)void play(next);
+      else if(next)void play(next,0,false,curatedQueueRef.current??undefined);
     }
     if(signal.type==="ERROR"||signal.type==="BLOCKED"||signal.type==="AUTOPLAY_BLOCKED") {
       setError(signal.message);
@@ -483,6 +517,7 @@ export function App() {
   }
   function changeProfile(id: string) {
     ++requestSeq.current;
+    curatedQueueRef.current=null;
     playRecordedRef.current = -1;
     setPlayerId(null); setStreamInfo(null); setCandidates([]); setShowQueue(false);
     setActive(null); setQueue([]); setAlternate(null);
@@ -532,7 +567,7 @@ export function App() {
     finally { if (fileInputRef.current) fileInputRef.current.value = ""; }
   }
   const moodSelect = (mood: Mood) => apply(l => setMood(l,mood));
-  const heroTrack = active || shelves.flatMap(s => s.tracks)[0] || newMusic[0] || null;
+  const heroTrack = active || personalizedMix[0] || shelves.flatMap(s => s.tracks)[0] || newMusic[0] || null;
 
   return <div className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
     <a className="skip-to-main" href="#main">Skip to main content</a>
