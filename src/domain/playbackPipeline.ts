@@ -17,6 +17,7 @@ export interface SessionState {
 }
 export type PlayerSignal =
   | { type: "SELECT"; videoId: string; requestId: number; mode?: MediaMode }
+  | { type: "SWITCH"; requestId: number; mode: MediaMode }
   | { type: "READY" | "PLAYING" | "PAUSED" | "BUFFERING" | "ENDED"; requestId: number }
   | { type: "POSITION"; requestId: number; seconds: number; durationSeconds?: number }
   | { type: "BLOCKED" | "ERROR" | "AUTOPLAY_BLOCKED"; requestId: number; message: string }
@@ -42,6 +43,10 @@ export function advanceSession(state: SessionState, signal: PlayerSignal): Sessi
   }
   // Late events from previous requests cannot control a newer player's UI.
   if (signal.requestId !== state.requestId || !state.videoId) return state;
+  if (signal.type === "SWITCH") {
+    return { ...state, phase: "resolving", mode: signal.mode,
+      durationSeconds: null, message: null };
+  }
   if (signal.type === "AUTOPLAY_BLOCKED") {
     return { ...state, phase: "ready", message: signal.message.slice(0, 180) };
   }
