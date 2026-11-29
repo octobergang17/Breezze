@@ -32,3 +32,9 @@ npm run test:gateway
 ```
 
 Native shell projects and packaging still require SDK setup and real device tests. No production build is verified. See [architecture decision](docs/architecture/ADR-001-web-core.md) and [platform matrix](docs/architecture/PLATFORM_MATRIX.md). The historical ZIP is preserved until its original code and brand assets can be inspected.
+
+## Product direction (November 2026)
+
+Breezze targets **both music audio and music video** with provider-correct playability. The **mobile interface follows current YouTube Music–inspired navigation** (Home, Search with Explore, Library), while **web and desktop follow the Spotify-style workspace hierarchy** (library sidebar, center discovery, right Now Playing, bottom player). Neither service is used as a music data source other than `sigma67/ytmusicapi`.
+
+The full product requirements are tracked in [Breezze V8 product contract](docs/product/BREEZZE_V8_PRODUCT_CONTRACT.md) and [74-capability registry](docs/product/FEATURE_REGISTRY.json); designs are in [mobile and desktop UI contract](docs/design/PLATFORM_DESIGN_CONTRACT.md). High-end requested features are tracked with feasibility gates; planned does not mean implemented.
