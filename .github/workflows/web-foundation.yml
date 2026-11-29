@@ -42,6 +42,8 @@ jobs:
         if: always()
         with:
           name: breezze-responsive-ui-evidence
-          path: test-results/
+          path: |
+            test-results/
+            playwright-report/
           if-no-files-found: ignore
           retention-days: 7
