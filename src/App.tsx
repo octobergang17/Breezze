@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
+import { nextCandidate, restoreQueue, transportCandidates,
+  type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
 import { getExplore, getHome, getCharts, getRelated, getLyrics, getPlayback, getQueueContext, getArtistDetail, getAlbumDetail,
@@ -21,7 +23,8 @@ const DESKTOP_NAV: Navigation[] = [
   { id: "search", label: "Search", icon: "search" },
   { id: "library", label: "Your Library", icon: "library" },
 ];
-const MOBILE_NAV = DESKTOP_NAV.filter(x => x.id !== "new");
+// All four primary sections must be reachable on phones, not desktop only.
+const MOBILE_NAV = DESKTOP_NAV;
 
 function Glyph({ name, cls = "" }: { name: BreezzeIconName; cls?: string }) {
   return <img className={"nav-symbol " + cls} src={iconUrl(name)} alt="" aria-hidden="true"/>;
@@ -161,7 +164,12 @@ export function App() {
   const [session, setSession] = useState({ ...idleSession });
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [streamInfo, setStreamInfo] = useState<Playback | null>(null);
-  const [streamMode, setStreamMode] = useState<"audio" | "video" | "embed">("embed");
+  const [candidates, setCandidates] = useState<TransportCandidate[]>([]);
+  const [candidateIndex, setCandidateIndex] = useState(0);
+  const currentCandidateRef = useRef(0);
+  const attemptedCandidatesRef = useRef<Set<number>>(new Set());
+  const activeCandidate = candidates[candidateIndex] || null;
+  const streamMode = activeCandidate?.mode ?? "embed";
   const [resumeAt, setResumeAt] = useState(0);
   const [working, setWorking] = useState(false);
   const [expandedPlayer, setExpandedPlayer] = useState(false);
@@ -169,6 +177,14 @@ export function App() {
   const [repeatOne, setRepeatOne] = useState(false);
   const player = useRef<YouTubePlayerHandle | null>(null);
   const requestSeq = useRef(0);
+  useEffect(() => {
+    if (!showQueue) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowQueue(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [showQueue]);
 
   const apply = useCallback((fn: (previous: LocalLibrary) => LocalLibrary) => setLibrary(fn), []);
   useEffect(() => { setStorageWarning(!saveLibrary(library)); }, [library]);
@@ -256,34 +272,38 @@ export function App() {
     setWorking(true); setError("");
     setPlayerId(null);
     setStreamInfo(null);
+    setCandidates([]);
+    setCandidateIndex(0);
+    currentCandidateRef.current=0;
+    attemptedCandidatesRef.current=new Set();
     setLyrics(null);
     setRelatedShelves([]);
     setSession(previous => advanceSession(previous, { type:"SELECT", videoId: track.id, requestId }));
     try {
       const info = await getPlayback(track.id);
       if (requestId !== requestSeq.current) return;
-      const supports = (kind: "audio" | "video", mime?: string) =>
-        !!mime && document.createElement(kind).canPlayType(mime) !== "";
-      const usableAudio = info.audio && supports("audio", info.audio.mimeType);
-      const usableVideo = info.video && supports("video", info.video.mimeType);
-      const selectedMode = usableAudio ? "audio" : usableVideo ? "video" :
-        info.embedUrl ? "embed" : null;
-      if (!selectedMode)
-        throw new Error("ytmusicapi returned no supported playable media format (" + info.status + ").");
-      // Direct audio/video is sourced from get_song(). An iframe is a fallback
-      // renderer, NOT YouTube Data API and requires no official API key.
+      const options = transportCandidates(info, (kind, mime) =>
+        document.createElement(kind).canPlayType(mime) !== "");
+      if (!options.length)
+        throw new Error("ytmusicapi returned no compatible playable media (" + info.status + ").");
+      // Codec alternatives are tried before the provider-restricted iframe
+      // renderer. No other data provider or YouTube API credentials are used.
       setStreamInfo(info);
-      setStreamMode(selectedMode);
+      setCandidates(options);
+      setCandidateIndex(0);
+      currentCandidateRef.current=0;
+      attemptedCandidatesRef.current=new Set();
       setResumeAt(Math.max(0, Math.floor(atSeconds)));
       setActive(track); setPlayerId(track.id);
-      if (!preserveQueue) setAlternate(null);
+      if (!preserveQueue) {
+        setAlternate(null);
+        setQueue(restoreQueue(track, [], allTracks));
+      }
       try {
         const context: QueueContext = await getQueueContext(track.id);
         if (requestId !== requestSeq.current) return;
         if (!preserveQueue) {
-          const tracks = context.tracks.some(t => t.id === track.id)
-            ? context.tracks : [track, ...context.tracks];
-          setQueue(tracks.length ? tracks : [track]);
+          setQueue(restoreQueue(track, context.tracks, allTracks));
         }
         setAlternate(context.counterpart);
         setAlternateType(context.counterpartType);
@@ -299,7 +319,7 @@ export function App() {
           }).catch(() => { /* no related rails for this source */ });
         }
       } catch {
-        if (requestId === requestSeq.current && !preserveQueue) setQueue([track]);
+        // Keep already-discovered track metadata as the functional queue.
       }
     } catch (failure) {
       if (requestId === requestSeq.current) {
@@ -309,18 +329,47 @@ export function App() {
       }
     } finally { if (requestId === requestSeq.current) setWorking(false); }
   }
-  function chooseStreamMode(mode: "audio" | "video" | "embed") {
-    if (!streamInfo) return;
-    if (mode === "audio" && !streamInfo.audio) return;
-    if (mode === "video" && !streamInfo.video) return;
-    if (mode === "embed" && !streamInfo.embedUrl) return;
+  function selectCandidate(index: number) {
+    if (!candidates[index] || index === currentCandidateRef.current) return;
+    currentCandidateRef.current = index;
     setResumeAt(session.positionSeconds);
-    setStreamMode(mode);
+    setCandidateIndex(index);
+    setSession(previous => advanceSession(previous, {
+      type:"SWITCH", requestId:previous.requestId,
+      mode:candidates[index].mode === "audio" ? "audio" : "video",
+    }));
+    setError("");
   }
-  function handleMediaSignal(signal: import("./player/YouTubePlayer").YouTubePlayerSignal) {
+  function chooseStreamMode(mode: TransportMode) {
+    const index = candidates.findIndex(candidate => candidate.mode === mode);
+    if (index < 0) return;
+    attemptedCandidatesRef.current = new Set();
+    if (index === currentCandidateRef.current) {
+      player.current?.play();
+      return;
+    }
+    selectCandidate(index);
+  }
+  function handleMediaSignal(
+    signal: import("./player/YouTubePlayer").YouTubePlayerSignal,
+    emittedCandidate: number,
+  ) {
+    // Prevent unmounted media and late errors from cancelling a new source.
+    if (emittedCandidate !== currentCandidateRef.current) return;
+    if (signal.type==="ERROR" || signal.type==="BLOCKED") {
+      attemptedCandidatesRef.current.add(emittedCandidate);
+      const fallback = nextCandidate(candidates, attemptedCandidatesRef.current);
+      if (fallback !== null) {
+        selectCandidate(fallback);
+        return;
+      }
+    }
     const requestId = session.requestId;
     setSession(previous=>advanceSession(previous,{...signal,requestId}));
-    if(signal.type==="PLAYING" && active) apply(l=>recordPlay(l,active));
+    if(signal.type==="PLAYING" && active) {
+      setError("");
+      apply(l=>recordPlay(l,active));
+    }
     if(signal.type==="ENDED") {
       if(repeatOne){player.current?.seek(0);player.current?.play();}
       else if(next)void play(next);
@@ -329,7 +378,8 @@ export function App() {
       setError(signal.message);
   }
   function changeProfile(id: string) {
-    ++requestSeq.current; setPlayerId(null); setStreamInfo(null); setActive(null); setQueue([]); setAlternate(null);
+    ++requestSeq.current; setPlayerId(null); setStreamInfo(null); setCandidates([]); setShowQueue(false);
+    setActive(null); setQueue([]); setAlternate(null);
     setSession({ ...idleSession }); setExpandedPlayer(false); setSelectedPlaylist(null);
     apply(previous => switchLocalProfile(previous, id)); switchPage("home");
   }
