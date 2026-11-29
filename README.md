@@ -100,3 +100,11 @@ Personal account-library methods may need **ytmusicapi browser authentication**,
 which is different from a YouTube Data API developer key. No credentials are
 configured or committed in this repository. Live no-auth testing found real
 search results but `get_song` returned `LOGIN_REQUIRED` on the sampled track.
+
+## Reliability fixes and native smoke checks
+
+[See the V8 reliability repair audit](docs/quality/V8_RELIABILITY_REPAIR.md). This documents
+codec fallback, working mobile queue, corrected live-provider response shapes, and
+platform-specific blockers. The native compile smoke is manual-only and makes no
+release. The React web build and Python mock contracts do **not** prove real
+provider audio/video playback, Cloudflare/Railway deployment, or all Linux distros.
