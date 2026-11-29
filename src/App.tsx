@@ -160,6 +160,9 @@ export function App() {
   const [lyrics, setLyrics] = useState<LyricSheet | null>(null);
   const [showLyrics, setShowLyrics] = useState(false);
   const [spotlight, setSpotlight] = useState<CatalogCard[]>([]);
+  const [personalArtistsState,setPersonalArtistsState] = useState<{
+    profileId:string; cards:CatalogCard[];
+  }>({profileId:"",cards:[]});
   const [moodTracks, setMoodTracks] = useState<Track[]>([]);
   const [searchText, setSearchText] = useState("");
   const [category, setCategory] = useState<CatalogCategory>("songs");
@@ -279,16 +282,19 @@ export function App() {
   const selected = profile.playlists.find(x => x.id === selectedPlaylist) || null;
   const selectedTracks = selected ? selected.trackIds.flatMap(id =>
     allTracks.find(track => track.id === id) ? [allTracks.find(track => track.id === id)!] : []) : [];
+  // Artist pictures must come from real artist entities, not song thumbnails.
   const featuredArtists = useMemo(() => {
     const unique = new Set<string>();
-    return [...spotlight, ...allTracks.filter(x => x.artwork).map(x => ({
-      id:x.id,title:x.artist,artwork:x.artwork,subtitle:"Artist",category:"artists" as const,playable:false,
-    }))].filter(x => {
-      const name = x.title.toLowerCase();
-      if (unique.has(name) || !x.title || x.title === "Unknown artist") return false;
-      unique.add(name); return true;
-    }).slice(0,12);
-  }, [spotlight, allTracks]);
+    const personal = personalArtistsState.profileId===profile.id
+      ? personalArtistsState.cards : [];
+    return [...personal,...spotlight].filter(card => {
+      if(card.category!=="artists" || !card.id || !card.title.trim()) return false;
+      const key=card.id.toLowerCase();
+      if(unique.has(key)) return false;
+      unique.add(key);
+      return true;
+    }).slice(0,16);
+  }, [personalArtistsState, spotlight,profile.id]);
   const activeIndex = active ? queue.findIndex(x => x.id === active.id) : -1;
   const previous = activeIndex > 0 ? queue[activeIndex - 1] : null;
   const next = activeIndex >= 0 && activeIndex < queue.length - 1 ? queue[activeIndex + 1] : null;
@@ -345,6 +351,23 @@ export function App() {
     });
     return () => controller.abort();
   }, [profile.id, tasteKey, feedRevision]);
+
+  useEffect(() => {
+    const controller=new AbortController();
+    setPersonalArtistsState({profileId:profile.id,cards:[]});
+    if(!tasteKey) return ()=>controller.abort();
+    void Promise.allSettled(tasteSeeds.map(artist =>
+      searchCatalog(artist,"artists",controller.signal))).then(results=>{
+      if(controller.signal.aborted) return;
+      const cards=new Map<string,CatalogCard>();
+      for(const result of results) if(result.status==="fulfilled") {
+        for(const card of result.value) if(card.category==="artists")
+          cards.set(card.id,card);
+      }
+      setPersonalArtistsState({profileId:profile.id,cards:[...cards.values()]});
+    });
+    return ()=>controller.abort();
+  },[profile.id,tasteKey,feedRevision]);
 
   useEffect(() => {
     if (profile.mood === "All") { setMoodTracks([]); return; }
@@ -540,6 +563,7 @@ export function App() {
     setSearchText(""); setMoodTracks([]);
     setArtistDetail(null); setAlbumDetail(null);
     setTasteState({ profileId: "", tracks: [] });
+    setPersonalArtistsState({profileId:"",cards:[]});
     setFailedPlaybackVideoId(null); setError("");
     apply(previous => switchLocalProfile(previous, id)); switchPage("home");
   }
@@ -767,7 +791,7 @@ export function App() {
         {!!featuredArtists.length && <section className="shelf artist-spotlight">
           <h2>Artists in your music</h2><p>Genuine provider artwork and artist names</p>
           <div className="artist-grid">{featuredArtists.map((card,i)=><button className="artist-card" type="button"
-            key={card.id+i} onClick={()=>{switchPage("search");setSearchText(card.title);setCategory("artists");}}>
+            key={card.id+i} onClick={()=>openArtist(card)}>
             <span className="artist-photo">{card.artwork?<img src={card.artwork} alt=""/>:
               <img src="/brand/breezze-symbol-white.svg" alt=""/>}</span>
             <strong>{card.title}</strong></button>)}</div>
@@ -799,7 +823,7 @@ export function App() {
         <Shelf title="YouTube Music charts" tracks={charts} onPlay={play} activeId={active?.id}/>
         {!!featuredArtists.length && <section className="shelf"><h2>Featured artists</h2>
           <div className="artist-grid">{featuredArtists.map((card,i)=><button className="artist-card" type="button" key={card.id+i}
-            onClick={()=>{switchPage("search");setSearchText(card.title);setCategory("artists");}}>
+            onClick={()=>openArtist(card)}>
             <span className="artist-photo">{card.artwork?<img src={card.artwork} alt=""/>:
               <img src="/brand/breezze-symbol-white.svg" alt=""/>}</span><strong>{card.title}</strong></button>)}
           </div></section>}
