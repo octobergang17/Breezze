@@ -128,7 +128,6 @@ test("guest playback starts without requesting account-required get_song first",
     const result=await getPlaybackOrGuest(a);
     assert.equal(result.status,"GUEST_PUBLIC_UNVERIFIED");
     assert.equal(result.streamVerified,false);
-    assert.equal(calls.length,1,"must avoid get_song LOGIN_REQUIRED on the default path");
-    assert.ok(calls[0].endsWith("?guest=1"));
+    assert.equal(calls.length,0,"known YouTube video IDs need no playback HTTP call");
   }finally{globalThis.fetch=previous;}
 });
