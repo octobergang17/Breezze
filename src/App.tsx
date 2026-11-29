@@ -711,7 +711,7 @@ export function App() {
         "audio/x-wav":".wav","audio/flac":".flac",
         "video/mp4":".mp4","video/webm":".webm",
       };
-      const name=saved.entry.title.replace(/[<>:"/\\|?*\\x00-\\x1f]/g,"_").slice(0,120) || "Breezze local media";
+      const name=saved.entry.title.replace(/[^\\p{L}\\p{N} ._()-]/gu,"_").slice(0,120) || "Breezze local media";
       const objectUrl=URL.createObjectURL(saved.blob);
       try {
         const link=document.createElement("a");
