@@ -32,6 +32,9 @@ KEY = re.compile(r'"INNERTUBE_API_KEY"\s*:\s*"([A-Za-z0-9_-]{20,90})"')
 VERSION = re.compile(r'"INNERTUBE_CLIENT_VERSION"\s*:\s*"([0-9.]{6,40})"')
 FILTERS = frozenset({"songs", "videos", "artists", "albums", "playlists"})
 MAX_BYTES = 2_000_000
+# Large public mood categories can contain hundreds of music cards.
+# Only this specific anonymous browse endpoint gets the larger bounded limit.
+MAX_MOOD_BYTES = 8_000_000
 
 
 class GuestDiscoveryUnavailable(RuntimeError):
@@ -521,10 +524,13 @@ class NativeGuestDiscovery:
             "X-YouTube-Client-Version": version,
             "User-Agent": WEB_USER_AGENT,
         }, method="POST")
+        limit = (MAX_MOOD_BYTES if endpoint == "browse" and
+                 payload.get("browseId") == "FEmusic_moods_and_genres_category"
+                 else MAX_BYTES)
         try:
             with urlopen(request, timeout=8) as response:
-                data = response.read(MAX_BYTES + 1)
-            if len(data) > MAX_BYTES:
+                data = response.read(limit + 1)
+            if len(data) > limit:
                 raise GuestDiscoveryUnavailable("Catalog response exceeded size limit")
             return json.loads(data)
         except HTTPError as error:
