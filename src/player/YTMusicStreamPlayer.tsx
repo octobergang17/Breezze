@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { MediaDescriptor } from "../api/ytmusic";
 import type { YouTubePlayerHandle, YouTubePlayerSignal } from "./YouTubePlayer";
+import { clampPlayerVolume } from "../domain/playerVolume";
 
 /** Native HTML media renderer for a direct format returned by ytmusicapi.get_song.
  * No YouTube Data API credentials, extraction, file storage, proxying or DRM work.
@@ -10,11 +11,15 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   stream: MediaDescriptor;
   kind: "audio" | "video";
   startSeconds?: number;
+  volume?: number;
   onSignal: (signal: YouTubePlayerSignal) => void;
-}>(function YTMusicStreamPlayer({ stream, kind, startSeconds = 0, onSignal }, ref) {
+}>(function YTMusicStreamPlayer({ stream, kind, startSeconds = 0, volume = 100, onSignal }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const notifyRef = useRef(onSignal);
   notifyRef.current = onSignal;
+  useEffect(() => {
+    if (mediaRef.current) mediaRef.current.volume = clampPlayerVolume(volume) / 100;
+  },[volume]);
 
   function playFailure(error: unknown): YouTubePlayerSignal {
     const type = error instanceof DOMException && error.name === "NotAllowedError"
@@ -34,11 +39,15 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
         catch { /* live stream may not allow seeking */ }
       }
     },
+    setVolume: value => {
+      if (mediaRef.current) mediaRef.current.volume = clampPlayerVolume(value)/100;
+    },
   }), []);
 
   useEffect(() => {
     const element = mediaRef.current;
     if (!element) return;
+    element.volume = clampPlayerVolume(volume)/100;
     let destroyed = false;
     const signal = (message: YouTubePlayerSignal) => {
       if (!destroyed) notifyRef.current(message);
