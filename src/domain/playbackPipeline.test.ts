@@ -1,0 +1,53 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { advanceSession, canSwitchMode, idleSession, nextMetadataIds } from "./playbackPipeline.ts";
+
+const A = "dQw4w9WgXcQ", B = "RgKAFK5djSk", C = "jNQXAC9IVRw";
+test("player is not marked playing when merely selected or ready", () => {
+  const resolving = advanceSession(idleSession, { type: "SELECT", videoId: A, requestId: 1 });
+  assert.equal(resolving.phase, "resolving");
+  const ready = advanceSession(resolving, { type: "READY", requestId: 1 });
+  assert.equal(ready.phase, "ready");
+  assert.equal(advanceSession(ready, { type: "PLAYING", requestId: 1 }).phase, "playing");
+});
+test("old player events cannot modify a new session", () => {
+  const a = advanceSession(idleSession, { type: "SELECT", videoId: A, requestId: 1 });
+  const b = advanceSession(a, { type: "SELECT", videoId: B, requestId: 2 });
+  assert.equal(advanceSession(b, { type: "PLAYING", requestId: 1 }), b);
+  assert.equal(advanceSession(b, { type: "READY", requestId: 2 }).phase, "ready");
+});
+test("invalid IDs and nonmonotonic requests do not create sessions", () => {
+  assert.equal(advanceSession(idleSession, { type: "SELECT", videoId: "../../etc", requestId: 1 }), idleSession);
+  const a = advanceSession(idleSession, { type: "SELECT", videoId: A, requestId: 1 });
+  assert.equal(advanceSession(a, { type: "SELECT", videoId: B, requestId: 1 }), a);
+});
+test("buffer, pause, seek and end have explicit transitions", () => {
+  let s = advanceSession(idleSession, { type: "SELECT", videoId: A, requestId: 1 });
+  s = advanceSession(s, { type: "READY", requestId: 1 });
+  s = advanceSession(s, { type: "PLAYING", requestId: 1 });
+  s = advanceSession(s, { type: "BUFFERING", requestId: 1 });
+  assert.equal(s.phase, "buffering");
+  s = advanceSession(s, { type: "PAUSED", requestId: 1 });
+  assert.equal(s.phase, "paused");
+  s = advanceSession(s, { type: "POSITION", requestId: 1, seconds: 140, durationSeconds: 90 });
+  assert.equal(s.positionSeconds, 90);
+  s = advanceSession(s, { type: "ENDED", requestId: 1 });
+  assert.equal(s.phase, "ended");
+});
+test("restriction is blocked rather than silently playing", () => {
+  const a = advanceSession(idleSession, { type: "SELECT", videoId: A, requestId: 1 });
+  const b = advanceSession(a, { type: "BLOCKED", requestId: 1, message: "Region restriction" });
+  assert.equal(b.phase, "blocked");
+  assert.equal(advanceSession(b, { type: "PLAYING", requestId: 1 }).phase, "blocked");
+});
+test("look-ahead is metadata IDs only with no media URLs", () => {
+  assert.deepEqual(nextMetadataIds([A, B, B, C], A, 3), [B, C]);
+  assert.deepEqual(nextMetadataIds([A, B], C), []);
+  assert.deepEqual(nextMetadataIds([A, B], A, 0), []);
+});
+test("audio mode requires verified native audio not just format descriptors", () => {
+  const caps = { embeddedVideo: true, verifiedNativeAudio: false };
+  assert.equal(canSwitchMode("video", caps), true);
+  assert.equal(canSwitchMode("audio", caps), false);
+  assert.equal(canSwitchMode("audio", { ...caps, verifiedNativeAudio: true }), true);
+});
