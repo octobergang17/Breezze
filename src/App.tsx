@@ -1789,6 +1789,10 @@ export function App() {
             in search does not automatically mean it can stream or download.
             The sources below show implementation readiness, not account connection.</p>
           <div className="source-capability-list" aria-label="Source readiness">
+            <div className="source-capability-row">
+              <div><strong>On-device music and video</strong><small>Imported files · In-app playback · Offline available</small></div>
+              <span className="source-ready is-ready">Local integration</span>
+            </div>
             {Object.values(SOURCES).map(source=><div className="source-capability-row"
               key={source.id}>
               <div>
