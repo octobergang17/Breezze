@@ -266,7 +266,7 @@ export function App() {
     return ()=>controller.abort();
   },[active?.id,session.phase]);
 
-  const apply = useCallback((fn: (previous: LocalLibrary) => LocalLibrary) => setLibrary(fn);
+  const apply = useCallback((fn: (previous: LocalLibrary) => LocalLibrary) => setLibrary(fn), []);
   useEffect(() => { setStorageWarning(!saveLibrary(library)); }, [library]);
   const likedIds = useMemo(() => new Set(profile.favorites.map(t => t.id)), [profile.favorites]);
   const pinnedIds = useMemo(() => new Set(profile.pinnedTrackIds),
