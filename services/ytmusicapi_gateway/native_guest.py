@@ -1,0 +1,311 @@
+"""Breezze-owned, anonymous YouTube Music catalog discovery.
+
+Public metadata only. No account credentials, sessions, media extraction,
+player decoding, cookies, proxying, media bytes, or download support.
+
+This intentionally reimplements a small read-only public discovery surface,
+rather than copying ytmusicapi's parser or requiring Google sign-in.
+The upstream web protocol is unofficial and may change.
+"""
+from __future__ import annotations
+
+from collections import deque
+import json
+import re
+from threading import Lock
+from time import monotonic
+from typing import Any, Callable
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+BASE_URL = "https://music.youtube.com"
+VIDEO = re.compile(r"^[A-Za-z0-9_-]{11}$")
+BROWSE = re.compile(r"^[A-Za-z0-9_-]{4,180}$")
+KEY = re.compile(r'"INNERTUBE_API_KEY"\s*:\s*"([A-Za-z0-9_-]{20,90})"')
+VERSION = re.compile(r'"INNERTUBE_CLIENT_VERSION"\s*:\s*"([0-9.]{6,40})"')
+FILTERS = frozenset({"songs", "videos", "artists", "albums", "playlists"})
+MAX_BYTES = 2_000_000
+
+
+class GuestDiscoveryUnavailable(RuntimeError):
+    """Anonymous public discovery failed; never imply credentials are needed."""
+
+
+def _path(value: Any, *keys: Any) -> Any:
+    for key in keys:
+        if isinstance(value, dict) and isinstance(key, str):
+            value = value.get(key)
+        elif isinstance(value, list) and isinstance(key, int) and 0 <= key < len(value):
+            value = value[key]
+        else:
+            return None
+    return value
+
+
+def _walk(value: Any, limit: int = 2500):
+    """Iterative and bounded: hostile/unexpected upstream nesting cannot recurse forever."""
+    nodes = deque([(value, 0)])
+    count = 0
+    while nodes and count < limit:
+        node, depth = nodes.popleft()
+        count += 1
+        if isinstance(node, dict):
+            yield node
+            if depth < 22:
+                for child in node.values():
+                    if isinstance(child, (dict, list)):
+                        nodes.append((child, depth + 1))
+        elif isinstance(node, list) and depth < 22:
+            for child in node[:160]:
+                if isinstance(child, (dict, list)):
+                    nodes.append((child, depth + 1))
+
+
+def _text(runs: Any) -> str:
+    if not isinstance(runs, list):
+        return ""
+    return "".join(str(run.get("text", "")) for run in runs[:20]
+                   if isinstance(run, dict))[:250].strip()
+
+
+def _endpoint(node: Any, name: str) -> dict[str, Any] | None:
+    for obj in _walk(node, limit=100):
+        value = obj.get(name)
+        if isinstance(value, dict):
+            return value
+    return None
+
+
+def _thumbnail(node: Any) -> list[dict[str, str]]:
+    for obj in _walk(node, limit=100):
+        options = obj.get("thumbnails")
+        if not isinstance(options, list):
+            continue
+        found = []
+        for item in options[-4:]:
+            url = item.get("url") if isinstance(item, dict) else None
+            if isinstance(url, str) and url.startswith("https://") and len(url) < 2048:
+                found.append({"url": url})
+        if found:
+            return found
+    return []
+
+
+def _parse_result(item: dict[str, Any]) -> dict[str, Any] | None:
+    columns = item.get("flexColumns")
+    main = _path(columns, 0, "musicResponsiveListItemFlexColumnRenderer", "text", "runs")
+    subtitle = _path(columns, 1, "musicResponsiveListItemFlexColumnRenderer", "text", "runs")
+    main = main if isinstance(main, list) else _path(item, "title", "runs")
+    subtitle = subtitle if isinstance(subtitle, list) else _path(item, "subtitle", "runs")
+    title = _text(main)
+    if not title:
+        return None
+    # A browse endpoint on the TITLE, not the subtitle's artist link.
+    nav = _path(main, 0, "navigationEndpoint")
+    if not isinstance(nav, dict):
+        nav = item.get("navigationEndpoint") or {}
+    watch = _path(nav, "watchEndpoint") or _endpoint(item, "watchEndpoint")
+    browse = _path(nav, "browseEndpoint")
+    if not isinstance(browse, dict):
+        browse = _endpoint(item, "browseEndpoint")
+    video_id = watch.get("videoId") if isinstance(watch, dict) else None
+    browse_id = browse.get("browseId") if isinstance(browse, dict) else None
+    video_id = video_id if isinstance(video_id, str) and VIDEO.fullmatch(video_id) else None
+    browse_id = browse_id if isinstance(browse_id, str) and BROWSE.fullmatch(browse_id) else None
+    if not video_id and not browse_id:
+        return None
+    page_type = _path(browse, "browseEndpointContextSupportedConfigs",
+                      "browseEndpointContextMusicConfig", "pageType") or ""
+    if video_id:
+        music_type = _path(watch, "watchEndpointMusicSupportedConfigs",
+                           "watchEndpointMusicConfig", "musicVideoType") or ""
+        result_type = "video" if music_type == "MUSIC_VIDEO_TYPE_OMV" else "song"
+    elif page_type == "MUSIC_PAGE_TYPE_ARTIST" or browse_id.startswith("UC"):
+        result_type = "artist"
+    elif page_type == "MUSIC_PAGE_TYPE_ALBUM" or browse_id.startswith("MPRE"):
+        result_type = "album"
+    else:
+        result_type = "playlist"
+    # Use provider-linked artist names only, not duration/album names.
+    artists = []
+    if isinstance(subtitle, list):
+        for run in subtitle[:24]:
+            if not isinstance(run, dict):
+                continue
+            artist = _text([run])
+            endpoint = _path(run, "navigationEndpoint", "browseEndpoint")
+            artist_id = endpoint.get("browseId") if isinstance(endpoint, dict) else None
+            if artist and isinstance(artist_id, str) and artist_id.startswith("UC"):
+                if artist not in artists:
+                    artists.append(artist)
+    result: dict[str, Any] = {
+        "title": title, "resultType": result_type, "thumbnails": _thumbnail(item),
+    }
+    if artists:
+        result["artists"] = [{"name": name} for name in artists[:6]]
+    if video_id:
+        result["videoId"] = video_id
+    if browse_id and not video_id:
+        result["browseId"] = browse_id
+    return result
+
+
+def parse_search(response: Any, category: str | None = None) -> list[dict[str, Any]]:
+    """Emit the existing Breezze catalog contract from genuine provider IDs."""
+    if not isinstance(response, dict) or isinstance(response.get("error"), dict):
+        raise GuestDiscoveryUnavailable("Public catalog response unavailable")
+    target = category.rstrip("s") if category else None
+    if category == "playlists":
+        target = "playlist"
+    results, seen = [], set()
+    for node in _walk(response):
+        renderer = (node.get("musicResponsiveListItemRenderer")
+                    or node.get("musicTwoRowItemRenderer"))
+        if not isinstance(renderer, dict):
+            continue
+        parsed = _parse_result(renderer)
+        if parsed is None or (target and parsed["resultType"] != target):
+            continue
+        key = parsed.get("videoId") or parsed.get("browseId")
+        if key in seen:
+            continue
+        seen.add(key)
+        results.append(parsed)
+        if len(results) >= 60:
+            break
+    return results
+
+
+def parse_suggestions(response: Any) -> list[str]:
+    if not isinstance(response, dict) or isinstance(response.get("error"), dict):
+        raise GuestDiscoveryUnavailable("Public suggestions unavailable")
+    found, seen = [], set()
+    for node in _walk(response):
+        suggestion = node.get("searchSuggestionRenderer")
+        if not isinstance(suggestion, dict):
+            continue
+        value = _text(_path(suggestion, "suggestion", "runs"))
+        if 0 < len(value) <= 160 and value.casefold() not in seen:
+            found.append(value)
+            seen.add(value.casefold())
+        if len(found) >= 12:
+            break
+    return found
+
+
+class NativeGuestDiscovery:
+    """Small independent InnerTube client with no per-user Google login.
+
+    Transports can be injected for deterministic, offline contract testing.
+    Only a hardcoded upstream hostname is reachable; inputs cannot form URLs.
+    """
+
+    def __init__(self, *, fetch_home: Callable[[], str] | None = None,
+                 send_json: Callable[[str, dict[str, Any], str, str], Any] | None = None):
+        self._fetch_home = fetch_home or self._download_home
+        self._send_json = send_json or self._post_json
+        self._lock = Lock()
+        self._config: tuple[str, str] | None = None
+        self._expires = 0.0
+
+    @staticmethod
+    def _download_home() -> str:
+        request = Request(BASE_URL + "/", headers={
+            "User-Agent": "Mozilla/5.0 (compatible; BreezzePublicCatalog/1.0)",
+            "Accept": "text/html",
+        })
+        try:
+            with urlopen(request, timeout=8) as response:
+                data = response.read(500_001)
+            if len(data) > 500_000:
+                raise GuestDiscoveryUnavailable("Catalog bootstrap exceeded size limit")
+            return data.decode("utf-8", errors="replace")
+        except (OSError, HTTPError, URLError, TimeoutError) as exc:
+            raise GuestDiscoveryUnavailable("Public catalog bootstrap unavailable") from None
+
+    @staticmethod
+    def _post_json(endpoint: str, payload: dict[str, Any], key: str, version: str) -> Any:
+        # The URL is never influenced by a user query, token, or track metadata.
+        assert endpoint in ("search", "music/get_search_suggestions")
+        url = BASE_URL + "/youtubei/v1/" + endpoint + "?" + urlencode({
+            "key": key, "prettyPrint": "false",
+        })
+        request = Request(url, data=json.dumps(payload).encode("utf-8"), headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Origin": BASE_URL,
+            "Referer": BASE_URL + "/",
+            "X-YouTube-Client-Name": "67",
+            "X-YouTube-Client-Version": version,
+            "User-Agent": "Mozilla/5.0 (compatible; BreezzePublicCatalog/1.0)",
+        }, method="POST")
+        try:
+            with urlopen(request, timeout=8) as response:
+                data = response.read(MAX_BYTES + 1)
+            if len(data) > MAX_BYTES:
+                raise GuestDiscoveryUnavailable("Catalog response exceeded size limit")
+            return json.loads(data)
+        except (OSError, HTTPError, URLError, TimeoutError, ValueError):
+            raise GuestDiscoveryUnavailable("Public catalog temporarily unavailable") from None
+
+    def _client_config(self) -> tuple[str, str]:
+        with self._lock:
+            if self._config and monotonic() < self._expires:
+                return self._config
+            html = self._fetch_home()
+            if not isinstance(html, str):
+                raise GuestDiscoveryUnavailable("Unexpected catalog bootstrap response")
+            key, version = KEY.search(html), VERSION.search(html)
+            if key is None or version is None:
+                raise GuestDiscoveryUnavailable("Public catalog configuration changed")
+            self._config = (key.group(1), version.group(1))
+            self._expires = monotonic() + 1800
+            return self._config
+
+    def _request(self, endpoint: str, fields: dict[str, Any]) -> Any:
+        key, version = self._client_config()
+        payload = {"context": {"client": {
+            "clientName": "WEB_REMIX",
+            "clientVersion": version,
+            "hl": "en", "gl": "US",
+        }}, **fields}
+        return self._send_json(endpoint, payload, key, version)
+
+    def search(self, query: str, *, filter: str | None = None) -> list[dict[str, Any]]:
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 160 or filter not in (None, *FILTERS):
+            raise ValueError("Invalid public music search request")
+        return parse_search(self._request("search", {"query": query.strip()}), filter)
+
+    def get_search_suggestions(self, query: str) -> list[str]:
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 160:
+            raise ValueError("Invalid public music suggestion query")
+        return parse_suggestions(self._request("music/get_search_suggestions", {
+            "input": query.strip(),
+        }))
+
+
+class NativeFirstPublicClient:
+    """Native anonymous search first; existing public client covers unported routes.
+
+    No authenticated OAuth/browser client may be passed as the legacy backend.
+    The server constructor makes its legacy instance with YTMusic() only.
+    """
+
+    def __init__(self, native: NativeGuestDiscovery, public_legacy: Any):
+        self.native, self.legacy = native, public_legacy
+
+    def search(self, query: str, **options):
+        try:
+            return self.native.search(query, filter=options.get("filter"))
+        except GuestDiscoveryUnavailable:
+            return self.legacy.search(query, **options)
+
+    def get_search_suggestions(self, query: str):
+        try:
+            return self.native.get_search_suggestions(query)
+        except GuestDiscoveryUnavailable:
+            return self.legacy.get_search_suggestions(query)
+
+    def __getattr__(self, method: str) -> Any:
+        return getattr(self.legacy, method)
