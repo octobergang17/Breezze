@@ -12,7 +12,14 @@ from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
 
 
-def dispatch(source: YTMusicSource, target: str) -> tuple[int, object]:
+def dispatch(source: YTMusicSource, target: str, *,
+             playback_source: YTMusicSource | None = None) -> tuple[int, object]:
+    """Always serve discovery from a PUBLIC client, never a personal session.
+
+    A private, locally authenticated ytmusicapi client may be used for playback
+    diagnostics on the developer's machine only. It must not influence Home,
+    search, charts, mood, artist, album, playlist or related feeds.
+    """
     uri = urlsplit(target)
     q = parse_qs(uri.query, keep_blank_values=True)
     one = lambda key, default="": q.get(key, [default])[0]
@@ -31,11 +38,12 @@ def dispatch(source: YTMusicSource, target: str) -> tuple[int, object]:
             return 200, source.charts(one("country", "ZZ"))
         if uri.path == "/v1/moods":
             return 200, source.moods()
-        # When ytmusicapi.get_song is unavailable without account auth,
-        # the caller can request a *public* iframe attempt without any
-        # Google login. The embedded player enforces its own restrictions.
+        # This public-video option never accesses any private session.
         if uri.path.startswith("/v1/playback/") and one("guest") == "1":
             return 200, source.guest_playback(uri.path[len("/v1/playback/"):])
+        if uri.path.startswith("/v1/playback/"):
+            handler = playback_source if playback_source is not None else source
+            return 200, handler.playback(uri.path[len("/v1/playback/"):])
         for prefix, action in (
             ("/v1/artist/", source.artist),
             ("/v1/album/", source.album),
@@ -44,7 +52,6 @@ def dispatch(source: YTMusicSource, target: str) -> tuple[int, object]:
             ("/v1/related/", source.related),
             ("/v1/credits/", source.credits),
             ("/v1/queue/", source.queue),
-            ("/v1/playback/", source.playback),
         ):
             if uri.path.startswith(prefix):
                 return 200, action(uri.path[len(prefix):])
@@ -64,13 +71,14 @@ def _json_default(item):
     raise TypeError("Not JSON serializable")
 
 
-def make_handler(source: YTMusicSource):
+def make_handler(source: YTMusicSource, *,
+                 playback_source: YTMusicSource | None = None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             if len(self.path) > 1200:
                 status, result = 414, {"error": "Request URL too long"}
             else:
-                status, result = dispatch(source, self.path)
+                status, result = dispatch(source, self.path, playback_source=playback_source)
             try:
                 raw = json.dumps(result, default=_json_default, ensure_ascii=False).encode()
             except (ValueError, TypeError):
@@ -103,10 +111,24 @@ def main():
     # Direct descriptors are available in loopback development; no media is relayed.
     # Disable with BREEZZE_EXPERIMENTAL_DIRECT_AUDIO=0 for pure iframe testing.
     direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "1") == "1"
-    # Guest mode remains the default; private OAuth is enabled only when all
-    # explicit server-side settings are provided. Never log session contents.
-    source = YTMusicSource(make_ytmusic_client(), direct_audio=direct)
-    httpd = ThreadingHTTPServer((host, port), make_handler(source))
+    # CRITICAL privacy boundary: no personal session is ever used to populate
+    # Home, search, charts, artists, albums, lyrics, playlists or queue.
+    # These public routes never reveal a developer's private listening profile.
+    from ytmusicapi import YTMusic
+    public_client = YTMusic()
+    public_source = YTMusicSource(public_client, direct_audio=False)
+
+    # An OPTIONAL private authentication session is accepted only on this
+    # loopback development gateway for playback diagnostics. Never deploy this
+    # session as a shared production service or expose its media descriptors.
+    has_private_session = any(os.getenv(key, "").strip() for key in (
+        "BREEZZE_YTMUSIC_BROWSER_FILE", "BREEZZE_YTMUSIC_OAUTH_FILE",
+        "BREEZZE_YTMUSIC_OAUTH_CLIENT_ID", "BREEZZE_YTMUSIC_OAUTH_CLIENT_SECRET",
+    ))
+    playback_source = (YTMusicSource(make_ytmusic_client(), direct_audio=direct)
+                       if has_private_session else public_source)
+    httpd = ThreadingHTTPServer(
+        (host, port), make_handler(public_source, playback_source=playback_source))
     print(f"Breezze ytmusicapi gateway listening at http://{host}:{port} (no media storage)")
     try:
         httpd.serve_forever()
