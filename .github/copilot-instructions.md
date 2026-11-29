@@ -20,3 +20,5 @@ Do **not** revert to Flutter. One React/TypeScript frontend, Capacitor Android/i
 **Implementation:** Source files must be real, use strongly typed contracts and real UI actions, unit tests, error handling, accessibility, privacy and performance. Keep plans and evidence in GitHub. Work on a reviewable development branch, draft PR, no automatic merge and **no release** until full acceptance.
 
 If existing archive contains Flutter or original Breezze marks, inspect and migrate legitimate source/assets before deleting anything. Do not claim the ZIP has been inspected without access to its bytes.
+
+**Distributed playback and intelligence:** Implement according to `docs/architecture/DISTRIBUTED_STREAMING_V8.md` and `docs/architecture/RECOMMENDATION_ENGINE_V8.md`. Do not propose Breezze-run audio CDN/DRM/large microservice or transcoding infrastructure without a revised, authorized product scope. The client owns playback UI state; real provider/player events own playback truth. Preload next metadata, not media chunks. Recommendations must rank only real ytmusicapi candidates based on consented/local interactions; no fake ML claims. Tests: `npm run test:domain`.

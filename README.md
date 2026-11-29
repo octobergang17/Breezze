@@ -38,3 +38,7 @@ Native shell projects and packaging still require SDK setup and real device test
 Breezze targets **both music audio and music video** with provider-correct playability. The **mobile interface follows current YouTube Music–inspired navigation** (Home, Search with Explore, Library), while **web and desktop follow the Spotify-style workspace hierarchy** (library sidebar, center discovery, right Now Playing, bottom player). Neither service is used as a music data source other than `sigma67/ytmusicapi`.
 
 The full product requirements are tracked in [Breezze V8 product contract](docs/product/BREEZZE_V8_PRODUCT_CONTRACT.md) and [74-capability registry](docs/product/FEATURE_REGISTRY.json); designs are in [mobile and desktop UI contract](docs/design/PLATFORM_DESIGN_CONTRACT.md). High-end requested features are tracked with feasibility gates; planned does not mean implemented.
+
+## Distributed media and recommendations
+
+Breezze does **not** operate a commercial media CDN/DRM service; provider-controlled players deliver playable content. The app resolves **ytmusicapi** metadata and playability, then reacts to actual player state while persisting history/playlist metadata only. The next-track pipeline warms metadata, **never media chunks**. See [distributed streaming](docs/architecture/DISTRIBUTED_STREAMING_V8.md) and [local recommendations](docs/architecture/RECOMMENDATION_ENGINE_V8.md). Run the TypeScript state/recommendation unit tests with `npm run test:domain`.

@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "desktop": "tauri dev",
-    "test:gateway": "python -m unittest discover -s tests -p 'test_*.py'"
+    "test:gateway": "python -m unittest discover -s tests -p 'test_*.py'",
+    "test:domain": "node --experimental-strip-types --test src/domain/*.test.ts"
   },
   "dependencies": {
     "@capacitor/core": "8.6.3",
