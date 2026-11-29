@@ -623,3 +623,52 @@
     outline:2px solid Highlight;outline-offset:2px;
   }
 }
+
+/* Native Tauri windows can be resized below the Web mobile breakpoint while
+ * retaining desktop IA. Collapse the left rail instead of switching OS shell. */
+@media(max-width:920px){
+  .app.breezze-experience[data-shell="desktop"]{
+    --b-desktop-side:220px;
+    grid-template-columns:220px minmax(0,1fr);min-width:0;
+  }
+  .breezze-experience[data-shell="desktop"] .sidebar{padding:10px 6px}
+  .breezze-experience[data-shell="desktop"] .main{
+    min-width:0;padding:18px 16px 58px;
+  }
+  .breezze-experience[data-shell="desktop"] .player:not(.expanded){left:220px}
+}
+@media(max-width:610px){
+  .app.breezze-experience[data-shell="desktop"]{
+    --b-desktop-side:72px;
+    grid-template-columns:72px minmax(0,1fr);
+  }
+  .breezze-experience[data-shell="desktop"] .sidebar{
+    padding:11px 6px;gap:9px;align-items:stretch;
+  }
+  .breezze-experience[data-shell="desktop"] .sidebar .brand-lockup{
+    width:47px;max-width:47px;object-fit:cover;object-position:left center;
+  }
+  .breezze-experience[data-shell="desktop"] .wordmark{padding:8px 4px}
+  .breezze-experience[data-shell="desktop"] .nav-items{padding:3px}
+  .breezze-experience[data-shell="desktop"] .nav-items button{
+    display:flex;justify-content:center;align-items:center;min-height:48px;
+    padding:8px;font-size:0;
+  }
+  .breezze-experience[data-shell="desktop"] .nav-items button span{display:none}
+  .breezze-experience[data-shell="desktop"] .nav-items button .nav-symbol{
+    width:22px;height:22px;
+  }
+  .breezze-experience[data-shell="desktop"] .desktop-library-panel,
+  .breezze-experience[data-shell="desktop"] .sidebar-foot{
+    display:none;
+  }
+  .breezze-experience[data-shell="desktop"] .main{padding:15px 12px 60px}
+  .breezze-experience[data-shell="desktop"] .top-bar h1{font-size:26px}
+  .breezze-experience[data-shell="desktop"] .player:not(.expanded){
+    left:72px;grid-template-columns:minmax(0,1fr) auto;
+  }
+  .breezze-experience[data-shell="desktop"] .player:not(.expanded) .video{
+    grid-column:1/-1;max-width:100%;
+  }
+  .breezze-experience[data-shell="desktop"] .platform-explore-actions{grid-template-columns:1fr}
+}
