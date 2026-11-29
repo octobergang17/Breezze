@@ -717,3 +717,36 @@
   }
   .breezze-experience .platform-search-failure button{align-self:flex-start}
 }
+
+/* Real, accessible Up Next queue management on desktop and mobile. */
+.breezze-experience .drawer-list>li {
+  display:flex;align-items:center;gap:6px;
+  min-width:0;padding:7px 0;border-bottom:1px solid #303036;
+}
+.breezze-experience .drawer-list>li>.track-main {
+  min-width:0;flex:1;padding:6px 3px;border:0;background:transparent;
+}
+.breezze-experience .queue-item-actions {
+  display:flex;gap:3px;align-items:center;flex:none;padding-left:5px;
+}
+.breezze-experience .queue-item-actions button {
+  display:grid;place-items:center;min-width:38px;min-height:44px;
+  padding:5px;background:#222227;color:#f8f8f8;
+  border:1px solid #3d3d45;border-radius:9px;
+  font-size:20px;font-weight:700;line-height:1;
+}
+.breezze-experience .queue-item-actions button:hover:not(:disabled) {
+  background:#35353c;border-color:#a0a0a8;
+}
+.breezze-experience .queue-item-actions button:disabled {
+  cursor:not-allowed;opacity:.32;
+}
+.breezze-experience .queue-item-actions .nav-symbol {
+  height:17px;width:17px;
+}
+@media(max-width:420px){
+  .breezze-experience .drawer-list>li{gap:3px}
+  .breezze-experience .queue-item-actions button{
+    min-width:32px;min-height:44px;padding:4px;
+  }
+}
