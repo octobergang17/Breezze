@@ -19,7 +19,7 @@ replacement for YouTube Music Premium or playback entitlements.
 | Artist detail | Yes | Anonymous ytmusicapi when native parser fails | Public sections observed |
 | Explore | Yes | Anonymous ytmusicapi when native parser fails | Four recognized categories |
 | Mood categories | Yes | Anonymous ytmusicapi on unrecognized page | 40 category tokens |
-| Mood playlists | Partial (parser) | Anonymous ytmusicapi | 0 native / existing provider reports 366 |
+| Mood playlists | Native-first category browse | Anonymous ytmusicapi if unsupported | 60 native playlist cards in live smoke |
 | Up Next / song radio | Native-first with conservative shape validation | Anonymous ytmusicapi if fewer than 2 distinct songs | 25 live native queue track IDs (not playback verified) |
 | Charts (region-aware), related shelves, artist extra releases | Native attempt | Anonymous ytmusicapi on unsupported renderer | 12 native chart playlist IDs for TZ; related/release variants need live QA |
 | Lyrics and song credits | Not migrated | Existing anonymous ytmusicapi | Retained API routes |
@@ -68,6 +68,11 @@ catalog for a safe rollback. Keep experimental direct playback off.
 
 The original `public_page_optimizer.py` adds:
 
+- **Category size isolation:** ordinary search/browse upstream JSON remains
+  capped at 2 MB. Large public mood-category pages have a separate
+  maximum of 8 MB, never unlimited. Regression tests ensure the limit
+  applies only to this specific endpoint.
+
 - **TTL metadata cache:** 45-second, 12-entry limit for fixed public
   `FEmusic_home`, `FEmusic_explore`, `FEmusic_charts` and
   `FEmusic_moods_and_genres` directories only. Each item is bounded
@@ -113,8 +118,9 @@ There is no attempted account restriction or ad bypass.
 - [x] Live metadata CI for category IDs, Home shelves and public details
 - [x] Correct public multi-item radio payload and preserve lyrics/related
       navigation pointers when the provider returns them
-- [ ] Complete native mood-playlist parsing; the anonymous provider currently
-      supplies the verified public playlist fallback
+- [x] Fix category-page request and apply an endpoint-specific 8 MB limit;
+      60 native public mood playlists verified in live metadata smoke
+- [ ] Validate additional mood categories and large-page variations
 - [x] Add first-party parsers for regional charts, related shelves and artist
       extra album releases, with anonymous fallback when upstream changes
 - [ ] Validate these expanded browse parsers live and complete lyrics / credits
