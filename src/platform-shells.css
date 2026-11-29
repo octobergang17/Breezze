@@ -918,3 +918,56 @@
   width:25px;height:25px;
 }
 .breezze-experience .offline-playback-failure button{min-height:44px}
+
+/* Gateway diagnostics: distinguish process readiness from commercial
+ * playback capability; available on phones and desktops alike. */
+.breezze-experience .backend-diagnostics{
+  margin:18px 0;border:1px solid #34343c;border-radius:17px;
+  background:#111115;padding:clamp(16px,2vw,24px);
+}
+.breezze-experience .backend-diagnostics-heading{
+  display:flex;justify-content:space-between;align-items:flex-start;
+  gap:16px;flex-wrap:wrap;
+}
+.breezze-experience .backend-diagnostics-heading>div{
+  flex:1;min-width:min(100%,240px);
+}
+.breezze-experience .backend-diagnostics-heading h3{
+  font-size:clamp(19px,2vw,23px);letter-spacing:-.035em;
+  margin:0 0 8px;
+}
+.breezze-experience .backend-diagnostics-heading p,
+.breezze-experience .backend-help{
+  font-size:12px;line-height:1.6;color:#bcbcc4;margin:0;
+}
+.breezze-experience .backend-diagnostics-heading button{
+  min-height:44px;border-radius:100px;padding:10px 18px;font-size:12px;
+}
+.breezze-experience .backend-status{
+  display:flex;align-items:center;gap:13px;
+  min-height:73px;margin:17px 0 0;padding:15px;
+  border:1px solid #414148;border-radius:12px;background:#202026;
+}
+.breezze-experience .backend-status-light{
+  flex:none;width:12px;height:12px;border-radius:50%;
+  background:#92929a;border:2px solid #c8c8cd;
+}
+.breezze-experience .backend-status-light.is-ready{
+  background:#9ad4a3;border-color:#9ad4a3;
+}
+.breezze-experience .backend-status-light.is-error{
+  background:#ff8e93;border-color:#ff8e93;
+}
+.breezze-experience .backend-status>div{display:grid;gap:5px;min-width:0}
+.breezze-experience .backend-status strong{font-size:13px;color:white}
+.breezze-experience .backend-status small{
+  font-size:11px;line-height:1.5;color:#c5c5cd;
+  overflow-wrap:anywhere;
+}
+.breezze-experience .backend-help{margin-top:14px}
+@media(max-width:540px){
+  .breezze-experience .backend-diagnostics-heading{
+    flex-direction:column;align-items:stretch;
+  }
+  .breezze-experience .backend-diagnostics-heading button{align-self:flex-start}
+}
