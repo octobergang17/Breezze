@@ -35,11 +35,11 @@ jobs:
           node-version: '22'
       - run: npm install --no-audit --no-fund
       - run: npm run build
-      - run: npx cap add ios
+      - run: npx cap add ios --packagemanager SPM
       - run: npx cap sync ios
       - name: Compile unsigned iOS simulator app (not a release)
         run: |
-          xcodebuild -workspace ios/App/App.xcworkspace -scheme App \
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
             -configuration Debug -sdk iphonesimulator \
             CODE_SIGNING_ALLOWED=NO build
   tauri-desktops:
