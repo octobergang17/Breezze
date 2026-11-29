@@ -133,7 +133,7 @@ class NativeGuestTests(unittest.TestCase):
         self.assertEqual(guest.search("music", filter="songs")[0]["videoId"], VID)
         self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0][1], PUBLIC_CLIENT_KEY)
-        self.assertRegex(seen[0][2], r"^1\\.20[0-9]{6}\\.01\\.00$")
+        self.assertRegex(seen[0][2], r"^1\.20[0-9]{6}\.01\.00$")
 
     def test_bootstrap_is_cached_and_does_not_need_login(self):
         counts = {"home": 0}
