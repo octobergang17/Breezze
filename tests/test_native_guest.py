@@ -4,7 +4,7 @@ import unittest
 from services.ytmusicapi_gateway.native_guest import (
     GuestDiscoveryUnavailable, NativeFirstPublicClient, NativeGuestDiscovery,
     parse_search, parse_suggestions, parse_home, parse_artist, parse_watch_queue,
-    parse_explore, parse_mood_categories, parse_mood_playlists,
+    parse_explore, parse_mood_categories, parse_mood_playlists, parse_charts,
 )
 from services.ytmusicapi_gateway.core import YTMusicSource
 from services.ytmusicapi_gateway.server import dispatch
@@ -70,6 +70,15 @@ class Legacy:
     def get_mood_playlists(self, params):
         self.calls.append(("mood_playlists", params))
         return [{"title": "Public playlist", "playlistId": "PL0123456789ABCDE"}]
+    def get_charts(self, country="ZZ"):
+        self.calls.append(("charts", country))
+        return {"daily": [{"playlistId": "PL0123456789ABCDE", "title": "Public chart"}]}
+    def get_song_related(self, browseId):
+        self.calls.append(("related", browseId))
+        return [{"title": "Public related", "contents": []}]
+    def get_artist_albums(self, channelId, params, limit):
+        self.calls.append(("artist_albums", channelId, params, limit))
+        return [{"title": "Public release", "browseId": "MPREb_album123456"}]
     def get_artist(self, browseId):
         self.calls.append(("artist", browseId))
         return {"name": "Fallback public artist", "songs": {"results": []}}
@@ -428,6 +437,69 @@ class NativeGuestTests(unittest.TestCase):
         self.assertEqual([x["title"] for x in shelves],
                          ["New music", "Fallback public Home"])
         self.assertEqual(legacy.calls, [("home", 10)])
+
+    def test_native_charts_related_and_artist_releases(self):
+        playlist_card = {"musicTwoRowItemRenderer": {
+            "title": {"runs": [{"text": "Daily Top Playlist",
+                               "navigationEndpoint": {"browseEndpoint": {
+                                   "browseId": "VLPL0123456789ABCDE"}}}]},
+        }}
+        release_card = {"musicTwoRowItemRenderer": {
+            "title": {"runs": [{"text": "Actual release",
+                               "navigationEndpoint": {"browseEndpoint": {
+                                   "browseId": "MPREb_album123456",
+                                   "browseEndpointContextSupportedConfigs": {
+                                       "browseEndpointContextMusicConfig": {
+                                           "pageType": "MUSIC_PAGE_TYPE_ALBUM"}}}}}]},
+        }}
+        chart_page = {"contents": [{"musicCarouselShelfRenderer": {
+            "header": {"musicCarouselShelfBasicHeaderRenderer": {
+                "title": {"runs": [{"text": "Daily Charts"}]}}},
+            "contents": [playlist_card],
+        }}]}
+        related_page = {"contents": [{"musicCarouselShelfRenderer": {
+            "header": {"musicCarouselShelfBasicHeaderRenderer": {
+                "title": {"runs": [{"text": "Similar songs"}]}}},
+            "contents": [song_result()],
+        }}]}
+        releases_page = {"contents": [release_card]}
+        assert parse_charts(chart_page)["daily"][0]["playlistId"] == "PL0123456789ABCDE"
+        seen = []
+        def exchange(endpoint, payload, key, version):
+            seen.append(payload)
+            if payload.get("browseId") == "FEmusic_charts":
+                return chart_page
+            if payload.get("browseId") == "MPSRelated":
+                return related_page
+            return releases_page
+        guest = NativeGuestDiscovery(fetch_home=lambda: BOOT, send_json=exchange)
+        legacy = Legacy()
+        source = NativeFirstPublicClient(guest, legacy)
+        self.assertEqual(source.get_charts("TZ")["daily"][0]["playlistId"],
+                         "PL0123456789ABCDE")
+        self.assertEqual(seen[0]["context"]["client"]["gl"], "TZ")
+        self.assertEqual(source.get_song_related("MPSRelated")[0]["title"],
+                         "Similar songs")
+        releases = source.get_artist_albums("UCArtist987654321", "ABC_DEF", limit=20)
+        self.assertEqual(releases[0]["browseId"], "MPREb_album123456")
+        self.assertEqual(seen[-1]["params"], "ABC_DEF")
+        self.assertEqual(legacy.calls, [])
+
+    def test_charts_related_and_releases_fallback(self):
+        guest = NativeGuestDiscovery(fetch_home=lambda: BOOT,
+                                     send_json=lambda *args: {"contents": []})
+        legacy = Legacy()
+        client = NativeFirstPublicClient(guest, legacy)
+        self.assertEqual(client.get_charts("TZ")["daily"][0]["title"], "Public chart")
+        self.assertEqual(client.get_song_related("MPSRelated")[0]["title"], "Public related")
+        self.assertEqual(client.get_artist_albums("UCArtist987654321", "ABC_DEF")[0]["title"],
+                         "Public release")
+        self.assertEqual([x[0] for x in legacy.calls],
+                         ["charts", "related", "artist_albums"])
+        with self.assertRaises(ValueError):
+            guest.get_charts("Tz")
+        with self.assertRaises(ValueError):
+            guest.get_artist_albums("UCArtist987654321", "?bad")
 
     def test_status_error_never_leaks_session_data(self):
         class BadLegacy(Legacy):
