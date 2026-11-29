@@ -609,9 +609,31 @@ class NativeFirstPublicClient:
 
     def get_home(self, limit: int = 5):
         try:
-            return self.native.get_home(limit=limit)
+            shelves = self.native.get_home(limit=limit)
         except GuestDiscoveryUnavailable:
             return self.legacy.get_home(limit=limit)
+        # The app asks for ten Home sections. Serving just one or two decoded
+        # rows would be a user-visible regression. Add only genuine public
+        # shelves from the existing guest catalog when native parsing is thin.
+        if limit < 8 or len(shelves) >= min(limit, 5):
+            return shelves
+        try:
+            old = self.legacy.get_home(limit=limit)
+        except Exception:
+            return shelves
+        seen = {str(x.get("title", "")).casefold() for x in shelves
+                if isinstance(x, dict)}
+        for entry in old if isinstance(old, list) else []:
+            if not isinstance(entry, dict):
+                continue
+            title = str(entry.get("title", "")).casefold()
+            if not title or title in seen:
+                continue
+            shelves.append(entry)
+            seen.add(title)
+            if len(shelves) >= limit:
+                break
+        return shelves
 
     def get_artist(self, browseId: str):
         try:
