@@ -90,8 +90,11 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       destroyed = true;
       handlers.forEach(([event, fn]) => element.removeEventListener(event, fn));
       element.pause();
-      element.removeAttribute("src");
-      element.load();
+      // React owns src. Manually removing it breaks the dev StrictMode
+      // mount/cleanup/remount cycle because React won't rewrite an unchanged
+      // prop. React removes the keyed media node on source change; object URL
+      // cleanup belongs to the parent after switching media.
+
     };
   }, [stream.url, kind, startSeconds]);
 
