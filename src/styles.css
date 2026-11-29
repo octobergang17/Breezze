@@ -596,3 +596,27 @@
   .breezze-experience .feed-controls{align-items:flex-start}
   .breezze-experience .feed-controls .action{width:100%}
 }
+
+
+/* Profile-controlled discovery genres; touch, keyboard and screen-reader usable. */
+.breezze-experience .interests-caption{
+  color:#c6c6c6;font-size:13px;line-height:1.5;margin:0 0 16px;
+}
+.breezze-experience .interest-options{
+  display:flex;flex-wrap:wrap;gap:9px;margin:12px 0 18px;
+}
+.breezze-experience .interest-options button{
+  padding:10px 15px;border:1px solid #626262;border-radius:999px;
+  background:#151515;color:#fff;min-height:44px;line-height:1.2;
+}
+.breezze-experience .interest-options button[aria-pressed="true"]{
+  background:#f7f7f7;color:#000;border-color:#f7f7f7;font-weight:700;
+}
+.breezze-experience .interest-options button:disabled{opacity:.45}
+.breezze-experience .interests-settings{
+  margin:16px 0;padding:16px;background:#101010;border-radius:14px;border:1px solid #353535;
+}
+.breezze-experience .interests-settings p{color:#c5c5c5;line-height:1.6}
+.breezze-experience .onboarding-panel .interest-options{
+  max-height:180px;overflow-y:auto;
+}
