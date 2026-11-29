@@ -88,11 +88,23 @@ class SourceContract(unittest.TestCase):
         self.assertEqual(dispatch(source, "/v1/playback/foo?guest=1")[0], 400)
         self.assertEqual(dispatch(source, "/v1/playback/..%2Fbad?guest=1")[0], 400)
 
-    def test_normal_login_block_remains_reported_without_guest_opt_in(self):
+    def test_normal_playback_does_not_require_google_login(self):
         class AuthBlocked(Client):
             def get_song(self, v):
                 raise PermissionError("LOGIN_REQUIRED")
-        source = YTMusicSource(AuthBlocked())
+        client = AuthBlocked()
+        status, data = dispatch(YTMusicSource(client), f"/v1/playback/{ID}")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["status"], "GUEST_PUBLIC_UNVERIFIED")
+        self.assertEqual(data["mode"], "embedded_video_attempt")
+        self.assertFalse(data["streamVerified"])
+        self.assertEqual(client.calls, [])
+
+    def test_explicit_direct_experiment_keeps_login_failure_visible(self):
+        class AuthBlocked(Client):
+            def get_song(self, v):
+                raise PermissionError("LOGIN_REQUIRED")
+        source = YTMusicSource(AuthBlocked(), direct_audio=True)
         self.assertEqual(dispatch(source, f"/v1/playback/{ID}")[0], 502)
 
     def test_login_required_uses_official_player_only_as_unverified_attempt(self):
@@ -170,7 +182,7 @@ class SourceContract(unittest.TestCase):
         class Broken(Client):
             def get_song(self, v):
                 raise RuntimeError("token=should-not-expose")
-        status, data = dispatch(YTMusicSource(Broken()), f"/v1/playback/{ID}")
+        status, data = dispatch(YTMusicSource(Broken(), direct_audio=True), f"/v1/playback/{ID}")
         self.assertEqual(status, 502)
         self.assertNotIn("token", str(data))
 
