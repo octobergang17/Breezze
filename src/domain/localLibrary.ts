@@ -25,6 +25,10 @@ export type Mood = "All" | "Energize" | "Workout" | "Relax" | "Focus" |
   "Commute" | "Feel Good" | "Sad" | "Romance" | "Sleep" | "Party";
 export const MOODS: readonly Mood[] = ["All","Energize","Workout","Relax","Focus",
   "Commute","Feel Good","Sad","Romance","Sleep","Party"];
+/** Genre SEARCH seeds, never preselected tracks or hardcoded charts. */
+export const GENRES = ["Afrobeats","Bongo Flava","Amapiano","Hip-Hop","Pop",
+  "R&B","Gospel","Jazz","Dancehall","Electronic","Classical","Rock"] as const;
+export type Genre = typeof GENRES[number];
 export interface UserPreferences {
   historyEnabled: boolean;
   ambientEffects: boolean;
@@ -35,6 +39,7 @@ export interface LocalProfile {
   id: string;
   name: string;
   mood: Mood;
+  interests: Genre[];
   onboarded: boolean;
   favorites: LibraryTrack[];
   history: LibraryTrack[];
@@ -64,7 +69,7 @@ const generateId = () =>
 export const validVideoId = (id: string) => TRACK_ID.test(id);
 
 export function createProfile(name: string = "Guest", id: string = generateId()): LocalProfile {
-  return { id, name: max(name, 40) || "Guest", mood: "All", onboarded: false,
+  return { id, name: max(name, 40) || "Guest", mood: "All", interests: [], onboarded: false,
     favorites: [], history: [], signals: [], savedTracks: [], playlists: [], following: [], notices: [],
     preferences: { ...DEFAULT_SETTINGS } };
 }
@@ -99,6 +104,15 @@ export function completeOnboarding(library: LocalLibrary, mood: Mood): LocalLibr
 export function setMood(library: LocalLibrary, mood: Mood): LocalLibrary {
   if (!MOODS.includes(mood)) return library;
   return updateActive(library, p => ({ ...p, mood }));
+}
+export function toggleInterest(library: LocalLibrary, genre: Genre): LocalLibrary {
+  if (!GENRES.includes(genre)) return library;
+  return updateActive(library, p => ({
+    ...p,
+    interests: p.interests.includes(genre)
+      ? p.interests.filter(item=>item!==genre)
+      : p.interests.length >= 4 ? p.interests : [...p.interests, genre],
+  }));
 }
 export function setPreference(library: LocalLibrary, key: keyof UserPreferences, enabled: boolean): LocalLibrary {
   return updateActive(library, p => ({ ...p,
@@ -222,6 +236,9 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
     !!p && typeof p.id === "string" && typeof p.name === "string").map(p => ({
     ...createProfile(p.name, p.id),
     mood: MOODS.includes(p.mood) ? p.mood : "All",
+    interests: Array.isArray(p.interests)
+      ? [...new Set(p.interests.filter((genre): genre is Genre => GENRES.includes(genre as Genre)))].slice(0,4)
+      : [],
     onboarded: p.onboarded === true,
     favorites: Array.isArray(p.favorites) ? p.favorites.filter(allowedTrack).slice(0, 400) : [],
     history: Array.isArray(p.history) ? p.history.filter(allowedTrack).slice(0, 200) : [],
