@@ -77,12 +77,10 @@ class PublicPageOptimizerTests(unittest.TestCase):
     def test_no_private_keys_and_oversized_page_not_cached(self):
         cache = PublicPageOptimizer(max_item_bytes=1024)
         for key in ("search:music", "private:user-123", "public:" + "x" * 200,
-                    "public:/v1/playback/song"):
-            # The upstream caller never supplies arbitrary keys. Assert at
-            # least the non-public and oversized selectors are rejected.
-            if key.startswith("public:") and len(key) < 150:
-                continue
-            with self.assertRaises(ValueError):
+                    "public:/v1/playback/song", "public:TZ:search", "public:US:users"):
+            # Never allow search text, user identities or media descriptors
+            # into the public anonymous fixed-directory cache.
+            with self.subTest(key=key), self.assertRaises(ValueError):
                 cache.run(key, lambda: {"ok": True})
         calls = []
         def large():
