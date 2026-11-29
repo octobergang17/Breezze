@@ -9,6 +9,7 @@ import json
 import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import BoundedSemaphore
 from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
 
@@ -84,21 +85,38 @@ _ALLOWED_ORIGINS = {
 
 
 def make_handler(source: YTMusicSource, *,
-                 playback_source: YTMusicSource | None = None):
-    # The old keyword is intentionally accepted but NEVER consumed.
+                 playback_source: YTMusicSource | None = None,
+                 max_upstream: int = 8):
+    """Bound simultaneous upstream calls; the dev gateway is not an
+    unlimited proxy. Reject excess immediately rather than growing queues.
+    """
+    if type(max_upstream) is not int or not 1 <= max_upstream <= 32:
+        raise ValueError("max_upstream must be between 1 and 32")
+    slots = BoundedSemaphore(max_upstream)
+    # The old playback_source keyword is accepted but NEVER consumed.
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             host = self.headers.get("Host", "")
             origin = self.headers.get("Origin")
             fetch_site = self.headers.get("Sec-Fetch-Site", "").lower()
+            busy = False
             if not _LOOPBACK_HOST.fullmatch(host) or (
                 origin is not None and origin not in _ALLOWED_ORIGINS
             ) or fetch_site == "cross-site":
                 status, result = 403, {"error": "Loopback-only request denied"}
             elif len(self.path) > 1200:
                 status, result = 414, {"error": "Request URL too long"}
-            else:
+            elif urlsplit(self.path).path == "/health":
+                # Local liveness check does not call the external music source.
                 status, result = dispatch(source, self.path)
+            elif not slots.acquire(blocking=False):
+                busy = True
+                status, result = 503, {"error": "Music gateway is busy. Retry shortly."}
+            else:
+                try:
+                    status, result = dispatch(source, self.path)
+                finally:
+                    slots.release()
             try:
                 raw = json.dumps(result, default=_json_default, ensure_ascii=False).encode()
             except (ValueError, TypeError):
@@ -107,6 +125,9 @@ def make_handler(source: YTMusicSource, *,
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            if busy:
+                self.send_header("Retry-After", "1")
             # Explicitly omit wildcard CORS and never expose the loopback
             # unauthenticated API to other web origins.
             self.send_header("Content-Length", str(len(raw)))
@@ -135,7 +156,12 @@ def main():
     public_source = YTMusicSource(YTMusic(), direct_audio=direct)
     # Private browser/OAuth authentication is ONLY supported in the
     # developer's separate auth_probe.py CLI. Never read it into an HTTP server.
-    httpd = ThreadingHTTPServer((host, port), make_handler(public_source))
+    try:
+        max_upstream = int(os.getenv("BREEZZE_GATEWAY_MAX_UPSTREAM", "8"))
+        handler = make_handler(public_source, max_upstream=max_upstream)
+    except ValueError as exc:
+        raise SystemExit("Invalid BREEZZE_GATEWAY_MAX_UPSTREAM: " + str(exc)) from None
+    httpd = ThreadingHTTPServer((host, port), handler)
     print(f"Breezze ytmusicapi gateway listening at http://{host}:{port} (no media storage)")
     try:
         httpd.serve_forever()
