@@ -41,6 +41,8 @@ def dispatch(source: YTMusicSource, target: str, *,
         uri = urlsplit(target)
         if uri.scheme or uri.netloc or uri.fragment:
             raise ProviderInputError("Relative paths only")
+        if re.search(r"%(?![0-9A-Fa-f]{2})", uri.path + "?" + uri.query):
+            raise ProviderInputError("Malformed URL encoding")
         # Reject duplicate/overlong query fields and invalid UTF-8 instead of
         # silently selecting the first value of an ambiguous provider request.
         q = parse_qs(uri.query, keep_blank_values=True,
