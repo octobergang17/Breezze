@@ -393,6 +393,54 @@ def parse_mood_playlists(response: Any) -> list[dict[str, Any]]:
     return playlists[:60]
 
 
+def _public_playlist_card(row: dict[str, Any]) -> dict[str, Any] | None:
+    if row.get("resultType") != "playlist":
+        return None
+    browse = row.get("browseId")
+    if isinstance(browse, str) and browse.startswith("VL"):
+        browse = browse[2:]
+    if not isinstance(browse, str) or not re.fullmatch(
+            r"(?:PL|OLAK5uy_|RD)[A-Za-z0-9_-]{8,180}", browse):
+        return None
+    return {"playlistId": browse, "title": row["title"],
+            "thumbnails": row.get("thumbnails", [])}
+
+
+def parse_charts(response: Any) -> dict[str, list[dict[str, Any]]]:
+    """Group only explicit upstream chart headings, never fabricated rankings."""
+    if not isinstance(response, dict) or isinstance(response.get("error"), dict):
+        raise GuestDiscoveryUnavailable("Public charts unavailable")
+    groups: dict[str, list[dict[str, Any]]] = {
+        "daily": [], "weekly": [], "videos": [], "genres": [], "languages": [],
+    }
+    for node in _walk(response):
+        shelf = node.get("musicCarouselShelfRenderer") or node.get("musicShelfRenderer")
+        if not isinstance(shelf, dict):
+            continue
+        heading = (_text(_path(shelf, "header", "musicCarouselShelfBasicHeaderRenderer",
+                               "title", "runs")) or _text(_path(shelf, "title", "runs"))).casefold()
+        if "daily" in heading or "today" in heading:
+            key = "daily"
+        elif "week" in heading:
+            key = "weekly"
+        elif "video" in heading:
+            key = "videos"
+        elif "genre" in heading:
+            key = "genres"
+        elif "language" in heading:
+            key = "languages"
+        else:
+            continue
+        for row in parse_search({"contents": shelf.get("contents", [])}):
+            item = _public_playlist_card(row)
+            if item and not any(x["playlistId"] == item["playlistId"] for x in groups[key]):
+                groups[key].append(item)
+        groups[key] = groups[key][:30]
+    if not any(groups.values()):
+        raise GuestDiscoveryUnavailable("Public chart shelves unavailable")
+    return groups
+
+
 class NativeGuestDiscovery:
     """Small independent InnerTube client with no per-user Google login.
 
@@ -468,12 +516,15 @@ class NativeGuestDiscovery:
             self._expires = monotonic() + 1800
             return self._config
 
-    def _request(self, endpoint: str, fields: dict[str, Any]) -> Any:
+    def _request(self, endpoint: str, fields: dict[str, Any], *,
+                 region: str = "US") -> Any:
+        if not isinstance(region, str) or not re.fullmatch(r"[A-Z]{2}", region):
+            raise ValueError("Invalid public catalog region")
         key, version = self._client_config()
         payload = {"context": {"client": {
             "clientName": "WEB_REMIX",
             "clientVersion": version,
-            "hl": "en", "gl": "US",
+            "hl": "en", "gl": region,
         }}, **fields}
         return self._send_json(endpoint, payload, key, version)
 
@@ -513,6 +564,33 @@ class NativeGuestDiscovery:
         title, thumbnails = _page_metadata(page, "Album")
         return {"title": title, "thumbnails": thumbnails, "tracks": tracks}
 
+
+    def get_charts(self, country: str = "ZZ"):
+        if not isinstance(country, str) or not re.fullmatch(r"[A-Z]{2}", country):
+            raise ValueError("Invalid charts country")
+        return parse_charts(
+            self._request("browse", {"browseId": "FEmusic_charts"},
+                          region=country if country != "ZZ" else "US"))
+
+    def get_song_related(self, browseId: str):
+        if not isinstance(browseId, str) or not BROWSE.fullmatch(browseId):
+            raise ValueError("Invalid related browse ID")
+        return parse_home(self._request("browse", {"browseId": browseId}), limit=10)
+
+    def get_artist_albums(self, channelId: str, params: str, limit: int = 100):
+        if not isinstance(channelId, str) or not BROWSE.fullmatch(channelId):
+            raise ValueError("Invalid artist release browse ID")
+        if not isinstance(params, str) or not re.fullmatch(r"[A-Za-z0-9_=-]{4,512}", params):
+            raise ValueError("Invalid artist release params")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Invalid artist release limit")
+        results = parse_search(self._request("browse", {
+            "browseId": channelId, "params": params,
+        }))
+        albums = [x for x in results if x.get("resultType") == "album"]
+        if not albums:
+            raise GuestDiscoveryUnavailable("No public artist release cards decoded")
+        return albums[:limit]
 
     def get_explore(self):
         return parse_explore(self._request("browse", {"browseId": "FEmusic_explore"}))
@@ -588,6 +666,24 @@ class NativeFirstPublicClient:
             return self.native.get_album(browseId)
         except GuestDiscoveryUnavailable:
             return self.legacy.get_album(browseId)
+
+    def get_charts(self, country: str = "ZZ"):
+        try:
+            return self.native.get_charts(country)
+        except GuestDiscoveryUnavailable:
+            return self.legacy.get_charts(country=country)
+
+    def get_song_related(self, browseId: str):
+        try:
+            return self.native.get_song_related(browseId)
+        except GuestDiscoveryUnavailable:
+            return self.legacy.get_song_related(browseId)
+
+    def get_artist_albums(self, channelId: str, params: str, limit: int = 100):
+        try:
+            return self.native.get_artist_albums(channelId, params, limit=limit)
+        except GuestDiscoveryUnavailable:
+            return self.legacy.get_artist_albums(channelId, params, limit=limit)
 
     def get_explore(self):
         try:
