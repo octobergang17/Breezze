@@ -1,4 +1,5 @@
 /** Breezze local-first user metadata. No audio/video/catalog media is stored. */
+import type { ListeningKind, ListeningSignal } from "./recommendations";
 export interface LibraryTrack {
   id: string;
   title: string;
@@ -37,6 +38,8 @@ export interface LocalProfile {
   onboarded: boolean;
   favorites: LibraryTrack[];
   history: LibraryTrack[];
+  /** Profile-specific, bounded preference events (no media bytes). */
+  signals: ListeningSignal[];
   /** Minimal metadata for user-curated playlists; not a music catalog. */
   savedTracks: LibraryTrack[];
   playlists: LibraryPlaylist[];
@@ -62,7 +65,7 @@ export const validVideoId = (id: string) => TRACK_ID.test(id);
 
 export function createProfile(name: string = "Guest", id: string = generateId()): LocalProfile {
   return { id, name: max(name, 40) || "Guest", mood: "All", onboarded: false,
-    favorites: [], history: [], savedTracks: [], playlists: [], following: [], notices: [],
+    favorites: [], history: [], signals: [], savedTracks: [], playlists: [], following: [], notices: [],
     preferences: { ...DEFAULT_SETTINGS } };
 }
 export function emptyLibrary(): LocalLibrary {
@@ -118,6 +121,29 @@ export function toggleFavorite(library: LocalLibrary, track: LibraryTrack): Loca
         [notice("Added " + track.title + " to Liked Songs"), ...p.notices].slice(0, 100) };
   });
 }
+const SIGNAL_TYPES: readonly ListeningKind[] = [
+  "like", "skip", "replay", "complete", "add_to_playlist",
+];
+const MAX_SIGNALS = 300;
+const SIGNAL_TTL_MS = 12 * 7 * 24 * 60 * 60 * 1000;
+
+/** Record only metadata in the ACTIVE local profile, respecting history opt-out. */
+export function recordListeningSignal(
+  library: LocalLibrary, videoId: string, kind: ListeningKind,
+  at: number = Date.now(),
+): LocalLibrary {
+  if (!validVideoId(videoId) || !SIGNAL_TYPES.includes(kind) ||
+      !Number.isFinite(at) || at < 0 || at > Date.now() + 60_000) return library;
+  return updateActive(library, p => {
+    if (!p.preferences.historyEnabled) return p;
+    return { ...p, signals: [
+      ...p.signals.filter(e => Number.isFinite(e.timestampMs) &&
+        e.timestampMs <= at && at - e.timestampMs <= SIGNAL_TTL_MS),
+      { videoId, kind, timestampMs: at },
+    ].slice(-MAX_SIGNALS) };
+  });
+}
+
 export function recordPlay(library: LocalLibrary, track: LibraryTrack): LocalLibrary {
   if (!allowedTrack(track)) return library;
   return updateActive(library, p => !p.preferences.historyEnabled ? p : {
@@ -197,6 +223,11 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
     onboarded: p.onboarded === true,
     favorites: Array.isArray(p.favorites) ? p.favorites.filter(allowedTrack).slice(0, 400) : [],
     history: Array.isArray(p.history) ? p.history.filter(allowedTrack).slice(0, 200) : [],
+    signals: Array.isArray(p.signals) ? p.signals.filter((e): e is ListeningSignal =>
+      !!e && typeof e.videoId === "string" && validVideoId(e.videoId) &&
+      SIGNAL_TYPES.includes(e.kind) && Number.isFinite(e.timestampMs) &&
+      e.timestampMs > 0 && e.timestampMs <= Date.now()
+      && Date.now() - e.timestampMs <= SIGNAL_TTL_MS).slice(-MAX_SIGNALS) : [],
     savedTracks: Array.isArray(p.savedTracks) ? p.savedTracks.filter(allowedTrack).slice(0, 1000) : [],
     playlists: Array.isArray(p.playlists) ? p.playlists.filter(x => x && typeof x.id === "string" &&
       typeof x.name === "string" && Array.isArray(x.trackIds)).slice(0, 150).map(x => ({
