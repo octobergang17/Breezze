@@ -20,6 +20,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from .public_page_optimizer import PublicPageOptimizer, PublicPageUnavailable
+
 BASE_URL = "https://music.youtube.com"
 # Public web-client protocol identifier, NOT a user credential or secret.
 PUBLIC_CLIENT_KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
@@ -469,6 +471,7 @@ class NativeGuestDiscovery:
         self._lock = Lock()
         self._config: tuple[str, str] | None = None
         self._expires = 0.0
+        self._public_pages = PublicPageOptimizer()
 
     @staticmethod
     def _download_home() -> str:
@@ -540,7 +543,28 @@ class NativeGuestDiscovery:
             "clientVersion": version,
             "hl": "en", "gl": region,
         }}, **fields}
+        # Cache ONLY fixed public directory pages. Never cache searches,
+        # playlist/artist IDs (which may be unlisted), mood params, private
+        # sessions, audio descriptors, next queues or any request payload.
+        stable_public = (
+            endpoint == "browse"
+            and fields.get("browseId") in {
+                "FEmusic_home", "FEmusic_explore", "FEmusic_charts",
+                "FEmusic_moods_and_genres",
+            }
+            and set(fields) == {"browseId"}
+        )
+        if stable_public:
+            page_key = "public:" + region + ":" + fields["browseId"]
+            try:
+                return self._public_pages.run(
+                    page_key, lambda: self._send_json(endpoint, payload, key, version))
+            except PublicPageUnavailable as exc:
+                raise GuestDiscoveryUnavailable("Public music page temporarily unavailable") from None
         return self._send_json(endpoint, payload, key, version)
+
+    def public_page_stats(self) -> dict[str, int]:
+        return self._public_pages.snapshot()
 
     def search(self, query: str, *, filter: str | None = None) -> list[dict[str, Any]]:
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 160 or filter not in (None, *FILTERS):
