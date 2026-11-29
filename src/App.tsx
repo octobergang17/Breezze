@@ -6,7 +6,7 @@ import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExplore, getHome, getCharts, getRelated, getLyrics, getPlayback, getQueueContext, getArtistDetail, getAlbumDetail,
+import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlayback, getQueueContext, getArtistDetail, getAlbumDetail,
   searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type Playback, type LyricSheet } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
@@ -134,6 +134,7 @@ export function App() {
   const [page, setPage] = useState<Page>("home");
   const [shelves, setShelves] = useState<Shelf[]>([]);
   const [newMusic, setNewMusic] = useState<Track[]>([]);
+  const [newAlbums, setNewAlbums] = useState<CatalogCard[]>([]);
   const [charts, setCharts] = useState<Track[]>([]);
   const [relatedShelves, setRelatedShelves] = useState<Shelf[]>([]);
   const [lyrics, setLyrics] = useState<LyricSheet | null>(null);
@@ -220,7 +221,9 @@ export function App() {
     setLoading(true);
     void Promise.allSettled([
       getHome(cancel.signal).then(setShelves),
-      getExplore(cancel.signal).then(setNewMusic),
+      getExploreFeed(cancel.signal).then(feed => {
+        setNewMusic(feed.tracks); setNewAlbums(feed.albums);
+      }),
       getCharts("ZZ", cancel.signal).then(setCharts),
       searchCatalog("music", "artists", cancel.signal).then(setSpotlight),
     ]).then(results => {
@@ -499,7 +502,16 @@ export function App() {
           tracks={charts} onPlay={play} activeId={active?.id}/>
         {relatedShelves.map((s,i)=><Shelf key={"related"+i+s.title} title={s.title}
           tracks={s.tracks} onPlay={play} activeId={active?.id}/>)}
-        <Shelf title="Explore music videos & releases" tracks={newMusic} onPlay={play} activeId={active?.id}/>
+        {!!newAlbums.length&&<section className="shelf" aria-label="New albums and singles">
+          <h2>New albums & singles</h2>
+          <div className="catalog-grid">{newAlbums.slice(0,12).map(item=><button
+            className="catalog-card" key={item.id} type="button" onClick={()=>openAlbum(item)}>
+            <span className="catalog-art">{item.artwork?<img src={item.artwork} alt=""/>:
+              <Glyph name="albums"/>}</span>
+            <strong>{item.title}</strong><small>{item.subtitle}</small>
+          </button>)}</div>
+        </section>}
+        <Shelf title="Trending music videos & discoveries" tracks={newMusic} onPlay={play} activeId={active?.id}/>
         {!!featuredArtists.length && <section className="shelf artist-spotlight">
           <h2>Artists in your music</h2><p>Genuine provider artwork and artist names</p>
           <div className="artist-grid">{featuredArtists.map((card,i)=><button className="artist-card" type="button"
@@ -522,7 +534,16 @@ export function App() {
           </div>
         </div>
         {loading&&!newMusic.length&&<LoadingShelves/>}
-        <Shelf title="New releases & video discoveries" tracks={newMusic} onPlay={play} activeId={active?.id}/>
+        {!!newAlbums.length&&<section className="shelf" aria-label="Fresh album releases">
+          <h2>Fresh albums & singles</h2>
+          <div className="catalog-grid">{newAlbums.map(item=><button
+            className="catalog-card" key={item.id} type="button" onClick={()=>openAlbum(item)}>
+            <span className="catalog-art">{item.artwork?<img src={item.artwork} alt=""/>:
+              <Glyph name="albums"/>}</span>
+            <strong>{item.title}</strong><small>{item.subtitle}</small>
+          </button>)}</div>
+        </section>}
+        <Shelf title="Trending tracks & new music videos" tracks={newMusic} onPlay={play} activeId={active?.id}/>
         <Shelf title="YouTube Music charts" tracks={charts} onPlay={play} activeId={active?.id}/>
         {!!featuredArtists.length && <section className="shelf"><h2>Featured artists</h2>
           <div className="artist-grid">{featuredArtists.map((card,i)=><button className="artist-card" type="button" key={card.id+i}
