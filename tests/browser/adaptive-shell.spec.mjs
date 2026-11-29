@@ -72,7 +72,7 @@ async function installMockCatalog(page){
 async function capture(page,testInfo,name){
   const output=testInfo.outputPath(name+".png");
   mkdirSync(dirname(output),{recursive:true});
-  await page.screenshot({path:output,fullPage:true,animations:"disabled"});
+  await page.screenshot({path:output,fullPage:false,animations:"disabled"});
   await testInfo.attach(name,{path:output,contentType:"image/png"});
 }
 async function assertNoDocumentOverflow(page){
@@ -118,7 +118,7 @@ for(const width of [320,375,768,1024,1600]){
     await capture(page,testInfo,`explore-${width}`);
 
     await page.locator(".platform-samples-tile").click();
-    await expect(page.getByRole("heading",{name:"Samples"})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Samples",level:2})).toBeVisible();
     await expect(page.locator(".sample-story")).toBeVisible();
     await capture(page,testInfo,`samples-${width}`);
     await assertNoDocumentOverflow(page);
