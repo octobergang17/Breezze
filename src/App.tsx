@@ -4,6 +4,7 @@ import { rankRecommendations } from "./domain/recommendations";
 import { SOURCES, SOURCE_LABELS } from "./domain/sourceCapabilities";
 import { makeHomeMixes, quickPickTracks, speedDialTracks } from "./domain/homeCuration";
 import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
+import { FeaturedHero } from "./ui/FeaturedHero";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
@@ -721,7 +722,10 @@ export function App() {
     finally { if (fileInputRef.current) fileInputRef.current.value = ""; }
   }
   const moodSelect = (mood: Mood) => apply(l => setMood(l,mood));
-  const heroTrack = active || personalizedMix[0] || shelves.flatMap(s => s.tracks)[0] || newMusic[0] || null;
+  // A recent, followed or provider-discovered recording is the featured
+  // visual. Never show cover art for one track alongside another track's title.
+  const heroTrack = profile.history[0] || personalizedMix[0] ||
+    homeQuickPicks[0] || newMusic[0] || shelves.flatMap(s => s.tracks)[0] || null;
 
   return <div className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
     <a className="skip-to-main" href="#main">Skip to main content</a>
@@ -775,6 +779,10 @@ export function App() {
           type="button" onClick={() => setExpandedPlayer(true)}>
           Find another version inside Breezze
         </button>}
+        {page==="home"&&<button type="button" onClick={()=>{
+          setError(""); lastRefreshRef.current=Date.now();
+          setFeedRevision(value=>value+1);
+        }}>Retry Home discovery</button>}
         <button type="button" onClick={() => {
           setError(""); setFailedPlaybackVideoId(null);
           if(page==="search") setSearchText(s=>s+" ");
@@ -782,18 +790,9 @@ export function App() {
       </div>}
 
       {page==="home" && <>
-        <div className="hero">
-          <div className="hero-content">
-            <span className="eyebrow">GOOD MUSIC. YOUR WAY.</span>
-            <h2>Your music, your way.</h2>
-            <p>Discover real songs, live performances and music videos from YouTube Music.</p>
-            <button type="button" className="primary-action" onClick={() => {
-              const first=profile.history[0]||shelves[0]?.tracks[0];if(first)void play(first);
-              else switchPage("search");
-            }}><Glyph name="play"/>{profile.history.length?"Listen again":"Find music"}</button>
-          </div>
-          <div className="hero-art">{heroTrack && <Cover track={heroTrack}/>}</div>
-        </div>
+        <FeaturedHero track={heroTrack} recent={profile.history.some(t=>t.id===heroTrack?.id)}
+          onPlay={track=>void play(track)}
+          onDiscover={()=>switchPage("search")}/>
         <div className="feed-controls">
           <p aria-live="polite">
             {loading ? "Refreshing public music discovery…" :
