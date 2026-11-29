@@ -3,7 +3,7 @@ import unittest
 
 from services.ytmusicapi_gateway.native_guest import (
     GuestDiscoveryUnavailable, NativeFirstPublicClient, NativeGuestDiscovery,
-    parse_search, parse_suggestions,
+    parse_search, parse_suggestions, parse_home, parse_artist, parse_watch_queue,
 )
 from services.ytmusicapi_gateway.core import YTMusicSource
 from services.ytmusicapi_gateway.server import dispatch
@@ -56,6 +56,15 @@ class Legacy:
     def get_album(self, browseId):
         self.calls.append(("album", browseId))
         return {"title": "Public fallback album", "tracks": []}
+    def get_home(self, limit):
+        self.calls.append(("home", limit))
+        return [{"title": "Fallback public Home", "contents": []}]
+    def get_artist(self, browseId):
+        self.calls.append(("artist", browseId))
+        return {"name": "Fallback public artist", "songs": {"results": []}}
+    def get_watch_playlist(self, videoId, limit, radio=False):
+        self.calls.append(("queue", videoId, limit, radio))
+        return {"tracks": [{"videoId": videoId, "title": "Fallback next track"}]}
     def get_song(self, video):
         raise AssertionError("Never request player streams for public guest search")
 
@@ -221,6 +230,102 @@ class NativeGuestTests(unittest.TestCase):
                 guest.get_playlist(bad)
         with self.assertRaises(ValueError):
             guest.get_album("../../private")
+
+    def test_native_public_home_artist_and_radio(self):
+        home = {"contents": {"sectionListRenderer": {"contents": [
+            {"musicCarouselShelfRenderer": {
+                "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {
+                    "runs": [{"text": "Recommended tracks"}]}}},
+                "contents": [song_result(), artist_result()],
+            }}
+        ]}}}
+        artist = {"header": {"musicImmersiveHeaderRenderer": {
+            "title": {"runs": [{"text": "Real public artist"}]},
+            "thumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/artist.jpg"}]},
+        }}, "contents": [
+            {"musicShelfRenderer": {
+                "title": {"runs": [{"text": "Popular songs"}]},
+                "contents": [song_result()],
+            }},
+            {"musicCarouselShelfRenderer": {
+                "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {
+                    "runs": [{"text": "Albums"}]}}},
+                "contents": [artist_result()],
+            }},
+        ]}
+        queue = {"contents": {"singleColumnMusicWatchNextResultsRenderer": {
+            "tabbedRenderer": {"contents": [
+                {"playlistPanelVideoRenderer": {
+                    "title": {"runs": [{"text": "Actual queue song"}]},
+                    "videoId": VID,
+                    "longBylineText": {"runs": [{"text": "Artist"}]},
+                }}
+            ]}}}}
+        seen = []
+        def exchange(endpoint, payload, key, version):
+            seen.append((endpoint, payload))
+            if endpoint == "browse":
+                return home if payload["browseId"] == "FEmusic_home" else artist
+            if endpoint == "next":
+                return queue
+            raise AssertionError("Unexpected upstream route")
+        guest = NativeGuestDiscovery(fetch_home=lambda: BOOT, send_json=exchange)
+        legacy = Legacy()
+        client = NativeFirstPublicClient(guest, legacy)
+        shelves = client.get_home(limit=5)
+        self.assertEqual(shelves[0]["title"], "Recommended tracks")
+        self.assertEqual(shelves[0]["contents"][0]["videoId"], VID)
+        profile = client.get_artist("UCArtist987654321")
+        self.assertEqual(profile["name"], "Real public artist")
+        self.assertEqual(profile["songs"]["results"][0]["videoId"], VID)
+        self.assertEqual(client.get_watch_playlist(VID)["tracks"][0]["videoId"], VID)
+        self.assertEqual(client.get_watch_playlist(VID, limit=50, radio=True)["tracks"][0]["videoId"], VID)
+        self.assertEqual(seen[-1][1]["playlistId"], "RDAMVM" + VID)
+        self.assertEqual(legacy.calls, [])
+
+    def test_native_public_home_artist_queue_fallback_and_validation(self):
+        guest = NativeGuestDiscovery(fetch_home=lambda: BOOT,
+                                     send_json=lambda *args: {"contents": []})
+        legacy = Legacy()
+        client = NativeFirstPublicClient(guest, legacy)
+        self.assertEqual(client.get_home(limit=5)[0]["title"], "Fallback public Home")
+        self.assertEqual(client.get_artist("UCArtist987654321")["name"],
+                         "Fallback public artist")
+        self.assertEqual(client.get_watch_playlist(VID)["tracks"][0]["videoId"], VID)
+        self.assertEqual(client.get_watch_playlist(VID, radio=True)["tracks"][0]["videoId"], VID)
+        self.assertEqual([x[0] for x in legacy.calls],
+                         ["home", "artist", "queue", "queue"])
+        for bad in ("bad", "../../z", ""):
+            with self.assertRaises(ValueError):
+                guest.get_watch_playlist(bad)
+        with self.assertRaises(ValueError):
+            guest.get_home(limit=1000)
+        with self.assertRaises(ValueError):
+            guest.get_artist("../../secret")
+
+    def test_filtered_search_empty_native_retries_existing_public_adapter(self):
+        guest = NativeGuestDiscovery(fetch_home=lambda: BOOT,
+                                     send_json=lambda *args: {"contents": [song_result()]})
+        legacy = Legacy()
+        client = NativeFirstPublicClient(guest, legacy)
+        self.assertEqual(client.search("Some artist", filter="artists")[0]["title"],
+                         "Legacy anonymous")
+        self.assertEqual(legacy.calls, [("search", "Some artist", {"filter": "artists"})])
+
+    def test_native_renders_do_not_invent_missing_ids(self):
+        empty = {"contents": [{"musicShelfRenderer": {
+            "title": {"runs": [{"text": "Tracks"}]},
+            "contents": [{"musicResponsiveListItemRenderer": {
+                "flexColumns": [{"musicResponsiveListItemFlexColumnRenderer": {
+                    "text": {"runs": [{"text": "Fake Song"}]}}}]
+            }}],
+        }}]}
+        with self.assertRaises(GuestDiscoveryUnavailable):
+            parse_home(empty)
+        with self.assertRaises(GuestDiscoveryUnavailable):
+            parse_watch_queue(empty, VID)
+        with self.assertRaises(GuestDiscoveryUnavailable):
+            parse_artist(empty, "UCArtist987654321")
 
     def test_status_error_never_leaks_session_data(self):
         class BadLegacy(Legacy):
