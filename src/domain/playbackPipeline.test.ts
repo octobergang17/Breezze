@@ -71,3 +71,19 @@ test("failed direct stream may switch transport and recover without misreporting
   assert.equal(advanceSession(switched,{type:"READY",requestId:1}).phase,"ready");
   assert.equal(advanceSession(switched,{type:"PLAYING",requestId:0}),switched);
 });
+
+test("repeat-one restarts the current media without inventing actual playback",()=>{
+  let state=advanceSession(idleSession,{
+    type:"SELECT",videoId:A,requestId:50,
+  });
+  state=advanceSession(state,{type:"READY",requestId:50});
+  state=advanceSession(state,{type:"PLAYING",requestId:50});
+  state=advanceSession(state,{type:"ENDED",requestId:50});
+  assert.equal(state.phase,"ended");
+  const ready=advanceSession(state,{type:"RESTART",requestId:50});
+  assert.equal(ready.phase,"ready");
+  assert.equal(ready.positionSeconds,0);
+  assert.equal(advanceSession(ready,{type:"PLAYING",requestId:49}),ready);
+  assert.equal(advanceSession(ready,{type:"PLAYING",requestId:50}).phase,"playing");
+  assert.equal(advanceSession(ready,{type:"RESTART",requestId:50}),ready);
+});
