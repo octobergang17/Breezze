@@ -53,3 +53,15 @@ Now Playing player, OS media controls, queue and responsive surfaces.
 
 This is not a claim that commercial full-track download entitlement or native
 background audio is implemented.
+
+## Local file export and song-start reliability repair
+
+- Offline files include **Save copy** for media the user already imported.
+  On supported web browsers this exports the original stored Blob through a
+  browser download. No YouTube Music/provider media is fetched or converted.
+  Native webviews still need device-specific export validation.
+- Online playback no longer blocks its manual Play/Pause controls while
+  optional `get_watch_playlist` queue metadata is pending. A slow queue must
+  not prevent the user from tapping Play after an autoplay restriction.
+- Test coverage includes the original file's local export filename and a
+  deliberately delayed queue response with the Play control enabled.
