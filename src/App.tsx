@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
-import { SOURCES } from "./domain/sourceCapabilities";
+import { SOURCES, SOURCE_LABELS } from "./domain/sourceCapabilities";
 import { makeHomeMixes, quickPickTracks, speedDialTracks } from "./domain/homeCuration";
 import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
@@ -1085,14 +1085,7 @@ export function App() {
             {Object.values(SOURCES).map(source=><div className="source-capability-row"
               key={source.id}>
               <div>
-                <strong>{({
-                  "ytmusic-public":"YouTube Music discovery",
-                  "youtube-embed":"Official YouTube video player",
-                  "spotify-sdk":"Spotify Playback SDK",
-                  "apple-musickit":"Apple MusicKit",
-                  "deezer-partner":"Deezer partner integration",
-                  "user-media":"Your authorized media",
-                } as const)[source.id]}</strong>
+                <strong>{SOURCE_LABELS[source.id]}</strong>
                 <small>{source.discovery?"Search / discovery":"No active discovery adapter"}
                   {" · "}{source.transports.filter(t=>t!=="none").join(", ")||"No media transport"}
                   {" · "}{source.offline?"Offline capability planned":"No offline downloads"}</small>
