@@ -56,3 +56,9 @@
 - Supabase Auth React https://supabase.com/docs/guides/auth/quickstarts/react
 
 No merged PR or passing build should ever be described as proof that all user requirements work.
+
+## Unauthenticated player responses — public iframe fallback
+
+The optional live provider metadata smoke on November 29, 2026 returned **20 real search entries**, but the unofficial `get_song` endpoint reported `LOGIN_REQUIRED` for the first returned video ID. To avoid treating unofficial response failure as proof that a public YouTube video cannot play, the gateway now permits a **strictly unverified official iframe attempt** when `status=LOGIN_REQUIRED` and `playableInEmbed` is not explicitly false. This does NOT retrieve any direct media URL, defeat an access gate, or claim actual sound. The official YouTube player enforces its own login/region/embed policy and its `PLAYING` event is the only success signal. For `UNPLAYABLE` and explicit `playableInEmbed=false`, the fallback remains blocked.
+
+This change must be verified on actual browser/WebView devices. No claim of full-track or background audio completion is made.

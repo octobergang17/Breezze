@@ -251,7 +251,7 @@ export function App() {
     try {
       const info = await getPlayback(track.id);
       if (requestId !== requestSeq.current) return;
-      if (info.mode !== "embedded_video" || !info.embedUrl)
+      if (!["embedded_video","embedded_video_attempt"].includes(info.mode) || !info.embedUrl)
         throw new Error("This track is not available for supported embedded playback (" + info.status + ").");
       setResumeAt(Math.max(0, Math.floor(atSeconds)));
       setActive(track); setPlayerId(track.id);

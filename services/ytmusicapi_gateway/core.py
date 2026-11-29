@@ -70,6 +70,17 @@ def normalize_playback(video: str, response: Mapping[str, Any], *,
         status_info = {}
     status = str(status_info.get("status", "UNKNOWN"))
     base = {"provider": "ytmusicapi", "videoId": video, "streamVerified": False}
+    # Some unauthenticated unofficial player calls report LOGIN_REQUIRED even
+    # for public videos. The OFFICIAL iframe may still play a public video.
+    # Never bypass authentication: let the real YouTube player enforce its
+    # restrictions and report PLAYING or ERROR. No media URLs are extracted.
+    if status == "LOGIN_REQUIRED" and status_info.get("playableInEmbed") is not False:
+        return {
+            **base, "mode": "embedded_video_attempt", "status": status,
+            "embedUrl": f"https://www.youtube.com/embed/{video}?enablejsapi=1",
+            "requiresPlayerConfirmation": True,
+            "directAudioAvailable": False,
+        }
     if status != "OK":
         return {**base, "mode": "unavailable", "status": status}
 

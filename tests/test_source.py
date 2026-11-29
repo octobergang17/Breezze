@@ -59,8 +59,21 @@ class SourceContract(unittest.TestCase):
                 status, _ = dispatch(g, path)
                 self.assertEqual(status, 200)
 
-    def test_unavailable_is_not_a_playback_success(self):
+    def test_login_required_uses_official_player_only_as_unverified_attempt(self):
         r = normalize_playback(ID, {"playabilityStatus": {"status": "LOGIN_REQUIRED"}})
+        self.assertEqual(r["mode"], "embedded_video_attempt")
+        self.assertTrue(r["requiresPlayerConfirmation"])
+        self.assertEqual(r["embedUrl"], f"https://www.youtube.com/embed/{ID}?enablejsapi=1")
+        self.assertFalse(r["streamVerified"])
+        self.assertNotIn("audio", r)
+
+    def test_explicit_embed_restriction_still_blocks_fallback(self):
+        r = normalize_playback(ID, {"playabilityStatus": {
+            "status": "LOGIN_REQUIRED", "playableInEmbed": False}})
+        self.assertEqual(r["mode"], "unavailable")
+
+    def test_unplayable_status_never_gets_embed_fallback(self):
+        r = normalize_playback(ID, {"playabilityStatus": {"status": "UNPLAYABLE"}})
         self.assertEqual(r["mode"], "unavailable")
         self.assertFalse(r["streamVerified"])
 
