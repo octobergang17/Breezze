@@ -215,6 +215,34 @@ class YTMusicSource:
     def artist(self, artist: str):
         return self.client.get_artist(browse_id(artist))
 
+    def artist_releases(self, artist: str, kind: str):
+        """Get real, provider-linked expanded artist discography.
+
+        get_artist returns only top songs/albums and the browseId/params
+        pointers needed to fetch their actual full provider collections.
+        """
+        artist = browse_id(artist)
+        if kind not in ("songs", "videos", "albums", "singles"):
+            raise ProviderInputError("Unsupported artist release category")
+        data = self.client.get_artist(artist)
+        section = data.get(kind) if isinstance(data, Mapping) else None
+        if not isinstance(section, Mapping):
+            return {"kind": kind, "results": []}
+        section_id = section.get("browseId")
+        if not isinstance(section_id, str) or not BROWSE_ID_RE.fullmatch(section_id):
+            return {"kind": kind, "results": []}
+        if kind in ("songs", "videos"):
+            if not PLAYLIST_ID_RE.fullmatch(section_id):
+                return {"kind": kind, "results": []}
+            details = self.client.get_playlist(playlistId=section_id, limit=100)
+            tracks = details.get("tracks", []) if isinstance(details, Mapping) else []
+            return {"kind": kind, "results": tracks if isinstance(tracks, list) else []}
+        params = section.get("params")
+        if not isinstance(params, str) or not re.fullmatch(r"[A-Za-z0-9_=-]{4,512}", params):
+            return {"kind": kind, "results": []}
+        releases = self.client.get_artist_albums(section_id, params, limit=100)
+        return {"kind": kind, "results": releases if isinstance(releases, list) else []}
+
     def album(self, album: str):
         return self.client.get_album(browse_id(album))
 
