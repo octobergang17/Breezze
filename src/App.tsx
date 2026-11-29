@@ -800,12 +800,13 @@ export function App() {
     setLyrics(null);
     setRelatedShelves([]);
     setSourceType(null);
+    setAlternate(null);
+    setAlternateType(null);
     // Show the selected track even if a provider denies every playable format.
     // Player state still waits for real media events; no playback is fabricated.
     setActive(track);
     setQueueCursorId(current=>nextQueueCursor(queue,track.id,current,preserveQueue));
     if (!preserveQueue) {
-      setAlternate(null);
       setQueue(curatedQueue?.length
         ? restoreQueue(track,curatedQueue,allTracks)
         : restoreQueue(track,[],allTracks));

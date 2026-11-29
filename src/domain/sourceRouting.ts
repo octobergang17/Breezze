@@ -36,10 +36,14 @@ export async function resolveAuthorizedSource(
   for(const id of preference){
     const mediaId=track.sourceIds[id];
     const adapter=adapters.get(id);
-    if(!mediaId || !adapter || !adapter.capabilities.configured) continue;
+    if(!mediaId || !adapter || adapter.capabilities.id !== id || !adapter.capabilities.configured) continue;
     if(adapter.capabilities.requiresUserSession && !userId) continue;
     try {
       const grant=await adapter.requestPlayback(mediaId,userId);
+      if(grant.mediaId !== mediaId) {
+        last={kind:"unavailable",provider:id,reason:"The provider returned a different recording."};
+        continue;
+      }
       const decision=canStartPlayback(adapter.capabilities,grant,userId,now);
       if(decision.allowed) return {kind:"ready",provider:id,grant};
       last={kind:"unavailable",provider:id,reason:decision.reason};
@@ -59,6 +63,8 @@ export async function requestAuthorizedOffline(
     return {allowed:false,reason:"Offline downloads are unavailable for this source."};
   try{
     const grant=await adapter.requestOffline(mediaId,userId);
+    if(grant.mediaId !== mediaId)
+      return {allowed:false,reason:"The offline grant is for a different recording."};
     const decision=canSaveOffline(adapter.capabilities,grant,userId,now);
     if(!decision.allowed) return {allowed:false,reason:decision.reason};
     return {allowed:true,reason:decision.reason,grant};
