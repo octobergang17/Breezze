@@ -110,3 +110,11 @@ The smoke also reports `get_song` playability status without downloading
 any audio or video bytes. It is non-blocking because provider access can vary
 by geography or shared CI IP addresses. A successful metadata smoke **still
 does not verify full-length audible playback**.
+
+## Playback latency fix
+
+Guest playback for an already-discovered valid provider song ID no longer
+requires another metadata gateway request just to build an official YouTube
+iframe URL. This is a browser/client latency fix, **not** evidence of usable
+provider-native audio. The provider iframe can block embeds or autoplay.
+Optional queue metadata loads independently of Play/Pause readiness.
