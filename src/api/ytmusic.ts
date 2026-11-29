@@ -1,6 +1,6 @@
 /** Runtime-checked models for the single-source Breezze discovery API. */
 import { Capacitor } from "@capacitor/core";
-import { resolveGatewayBase } from "../domain/backendEndpoint";
+import { resolveGatewayBase } from "../domain/backendEndpoint.ts";
 export interface Track {
   id: string;
   /** Only user-imported device files set this; provider IDs are unchanged. */
