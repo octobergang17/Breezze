@@ -6,12 +6,13 @@ export interface Track {
   id: string;
   /** Only user-imported device files set this; provider IDs are unchanged. */
   source?: "local";
+  recordingKind?: "song" | "video" | "episode";
   title: string;
   artist: string;
   artwork: string | null;
   duration?: string;
 }
-export interface Shelf { title: string; tracks: Track[]; cards?: CatalogCard[] }
+export interface Shelf { title: string; tracks: Track[]; videos?: Track[]; cards?: CatalogCard[] }
 export interface MediaDescriptor { url: string; mimeType: string; bitrate: number }
 export type Playback = {
   mode: string; status: string; videoId: string; embedUrl?: string;
@@ -44,7 +45,10 @@ function firstArtwork(item: RecordLike): string | null {
     const data = item[field];
     const list = Array.isArray(data) ? data : object(data)?.thumbnails;
     if (!Array.isArray(list)) continue;
-    for (const candidate of [...list].reverse()) {
+    // Older responses omit dimensions and list their best thumbnail last.
+    const ranked=[...list].reverse().sort((a,b)=>
+      Number(object(b)?.width || 0)-Number(object(a)?.width || 0));
+    for (const candidate of ranked) {
       const src = safeArtwork(object(candidate)?.url);
       if (src) return src;
     }
@@ -59,6 +63,9 @@ export function toTrack(value: unknown): Track | null {
   const names = artists.map(a => object(a)?.name).filter((x): x is string => typeof x === "string" && !!x.trim());
   return {
     id: item.videoId,
+    recordingKind: item.videoType === "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" ? "episode" :
+      item.resultType === "video" || ["MUSIC_VIDEO_TYPE_OMV","MUSIC_VIDEO_TYPE_UGC"].includes(String(item.videoType)) ? "video" :
+      item.resultType === "song" || item.videoType === "MUSIC_VIDEO_TYPE_ATV" ? "song" : undefined,
     title: item.title.trim(),
     artist: names.join(", ") || (typeof item.artist === "string" ? item.artist : "Unknown artist"),
     artwork: firstArtwork(item),
@@ -84,7 +91,9 @@ function tracksFrom(data: unknown, limit = 120): Track[] {
   return results;
 }
 async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
-  const apiBase=gatewayBase();
+  let apiBase: string;
+  try { apiBase = gatewayBase(); }
+  catch { throw new Error("Online music is unavailable in this build. Your offline library is available."); }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   const stop = () => controller.abort();
@@ -100,8 +109,8 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
     } catch (error) {
       if (signal?.aborted) throw error;
       if (controller.signal.aborted)
-        throw new Error("Breezze music gateway timed out. Please try again.");
-      throw new Error("Cannot reach the Breezze music gateway. A secure stateless API endpoint must be configured for mobile and desktop.");
+        throw new Error("The music request timed out. Try again.");
+      throw new Error("Couldn’t connect to music. Check your connection and try again.");
     }
     if (!res.ok) {
       // The error class determines a safe user-facing status. Never echo
@@ -117,7 +126,7 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
     }
     const contentType = res.headers.get("content-type") || "";
     if (!/\b(?:application\/json|[a-z-]+\/[^;]+\+json)\b/i.test(contentType))
-      throw new Error("The music API returned a web page rather than JSON. Check the gateway URL and reverse proxy.");
+      throw new Error("Music couldn’t load. Please try again.");
     return await res.json();
   } finally {
     clearTimeout(timer);
@@ -138,7 +147,7 @@ export interface GatewayReadiness {
 export async function getGatewayReadiness(signal?: AbortSignal): Promise<GatewayReadiness> {
   const value = object(await getJson("/ready", signal));
   if (!value || value.ready !== true)
-    throw new Error("Breezze music backend is not ready.");
+    throw new Error("Music is temporarily unavailable.");
   return {
     ready: true,
     source: value.source === "ytmusicapi" ? "ytmusicapi" : "unknown",
@@ -184,6 +193,7 @@ export function extractHomeCatalogCards(raw: unknown): CatalogCard[] {
   }).slice(0,45);
 }
 
+const isSong = (track: Track) => track.recordingKind!=="video" && track.recordingKind!=="episode";
 export async function getHome(signal?: AbortSignal): Promise<Shelf[]> {
   // Retain all available upstream Home shelf types, up to gateway-supported 10.
   const data = await getJson("/v1/home?limit=10", signal);
@@ -191,11 +201,12 @@ export async function getHome(signal?: AbortSignal): Promise<Shelf[]> {
   return data.map((value, i) => {
     const row = object(value);
     const title = typeof row?.title === "string" ? row.title : "For you " + (i + 1);
-    return { title, tracks: tracksFrom(row?.contents),
+    const records = tracksFrom(row?.contents);
+    return { title, tracks: records.filter(isSong),videos:records.filter(t=>t.recordingKind==="video"),
       cards:extractHomeCatalogCards(row?.contents) };
-  }).filter(shelf => shelf.tracks.length > 0 || shelf.cards.length > 0);
+  }).filter(shelf => shelf.tracks.length > 0 || shelf.videos.length > 0 || shelf.cards.length > 0);
 }
-export interface ExploreFeed { tracks: Track[]; albums: CatalogCard[] }
+export interface ExploreFeed { tracks: Track[]; songs: Track[]; videos: Track[]; albums: CatalogCard[] }
 /** Exact upstream get_explore fields: top_songs.items, trending.items, new_videos,
  * and new_releases albums (browseIds, NOT playable video IDs).
  */
@@ -224,10 +235,14 @@ export function extractExploreAlbums(raw: unknown): CatalogCard[] {
 }
 export async function getExploreFeed(signal?: AbortSignal): Promise<ExploreFeed> {
   const raw = await getJson("/v1/explore", signal);
-  return { tracks:extractExploreTracks(raw), albums:extractExploreAlbums(raw) };
+  const data = object(raw);
+  const trending=tracksFrom([object(data?.top_songs)?.items,object(data?.trending)?.items]);
+  const videos=new Map([...tracksFrom(data?.new_videos),...trending.filter(t=>t.recordingKind==="video")].map(t=>[t.id,t]));
+  return {tracks:extractExploreTracks(raw),songs:trending.filter(isSong),videos:[...videos.values()],albums:extractExploreAlbums(raw)};
 }
 export async function getExplore(signal?: AbortSignal): Promise<Track[]> {
-  return (await getExploreFeed(signal)).tracks;
+  const raw = await getJson("/v1/explore", signal);
+  return extractExploreTracks(raw);
 }
 export async function searchSongs(query: string, signal?: AbortSignal): Promise<Track[]> {
   if (!query.trim()) return [];
@@ -479,12 +494,12 @@ export interface ProviderPlaylistDetail {
 /** Read public YouTube Music playlist tracks, never import private user data. */
 export async function getProviderPlaylistDetail(id:string, signal?: AbortSignal):Promise<ProviderPlaylistDetail> {
   if (!/^(?:VL)?(?:PL|OLAK5uy_|RD)[A-Za-z0-9_-]{8,180}$/.test(id))
-    throw new Error("Invalid provider playlist");
+    throw new Error("This playlist is unavailable");
   const data = object(await getJson("/v1/playlist/"+encodeURIComponent(id), signal));
   return {
     title:typeof data?.title==="string" ? data.title : "Playlist",
     artwork:data ? firstArtwork(data) : null,
-    creator:typeof data?.author==="string" ? data.author : "YouTube Music",
+    creator:typeof data?.author==="string" ? data.author : "",
     tracks:tracksFrom(data?.tracks),
   };
 }
@@ -517,21 +532,30 @@ export function extractChartPlaylistIds(raw: unknown): string[] {
   return result;
 }
 export async function getCharts(country = "ZZ", signal?: AbortSignal): Promise<Track[]> {
+  return (await getChartFeed(country,signal)).tracks;
+}
+export async function getChartFeed(country = "ZZ", signal?: AbortSignal): Promise<{tracks:Track[];artists:CatalogCard[]}> {
   if (!/^[A-Z]{2}$/.test(country)) throw new Error("Invalid charts region");
   // get_charts yields playlist IDs and artist browse IDs, not video IDs.
   // Resolve up to three public chart playlists through ytmusicapi.get_playlist.
   const raw=await getJson("/v1/charts?country=" + country, signal);
+  const chart=object(raw);
+  const videoPlaylists=new Set(Array.isArray(chart?.videos) ? chart.videos.map(entry=>object(entry)?.playlistId) : []);
+  const rawArtists=chart?.artists;
+  const artists=extractHomeCatalogCards(Array.isArray(rawArtists)?rawArtists:object(rawArtists)?.items)
+    .filter(card=>card.category==="artists");
   for (const playlist of extractChartPlaylistIds(raw).slice(0,3)) {
     if (signal?.aborted) break;
     try {
       const content=await getJson("/v1/playlist/" + encodeURIComponent(playlist), signal);
-      const tracks=tracksFrom(object(content)?.tracks);
-      if (tracks.length) return tracks;
+      const tracks=tracksFrom(object(content)?.tracks).filter(t=>t.recordingKind!=="episode").map(t=>
+        videoPlaylists.has(playlist) && !t.recordingKind ? {...t,recordingKind:"video" as const} : t);
+      if (tracks.length) return {tracks,artists};
     } catch (error) {
       if (signal?.aborted) throw error;
     }
   }
-  return [];
+  return {tracks:[],artists};
 }
 export interface MusicMoodCategory {
   title: string;
@@ -577,7 +601,7 @@ export async function getMoodShelves(params: string, signal?: AbortSignal): Prom
   });
   const cards = extractHomeCatalogCards(validPlaylists)
     .filter(card => card.category === "playlists");
-  return cards.length ? [{title: "YouTube Music playlists", tracks: [], cards}] : [];
+  return cards.length ? [{title: "Playlists", tracks: [], cards}] : [];
 }
 /** Backwards-compatible titles used by older home sections. */
 export async function getMoods(signal?: AbortSignal): Promise<string[]> {

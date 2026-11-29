@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="17132" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" colorMatched="YES" initialViewController="bz-controller">
+  <dependencies><deployment identifier="iOS"/><plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="17105"/></dependencies>
+  <scenes><scene sceneID="bz-scene"><objects>
+    <viewController id="bz-controller" sceneMemberID="viewController">
+      <view key="view" contentMode="scaleToFill" id="bz-root">
+        <rect key="frame" x="0" y="0" width="390" height="844"/>
+        <subviews>
+          <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="BreezzeLaunchMark" translatesAutoresizingMaskIntoConstraints="NO" id="bz-mark">
+            <rect key="frame" x="174" y="387.5" width="42" height="69"/>
+            <constraints>
+              <constraint firstAttribute="width" constant="42" id="bz-width"/>
+              <constraint firstAttribute="height" constant="69" id="bz-height"/>
+            </constraints>
+          </imageView>
+        </subviews>
+        <color key="backgroundColor" white="0" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+        <constraints>
+          <constraint firstItem="bz-mark" firstAttribute="centerX" secondItem="bz-root" secondAttribute="centerX" id="bz-x"/>
+          <constraint firstItem="bz-mark" firstAttribute="centerY" secondItem="bz-root" secondAttribute="centerY" id="bz-y"/>
+        </constraints>
+      </view>
+    </viewController>
+    <placeholder placeholderIdentifier="IBFirstResponder" id="bz-responder" sceneMemberID="firstResponder"/>
+  </objects></scene></scenes>
+  <resources><image name="BreezzeLaunchMark" width="42" height="69"/></resources>
+</document>

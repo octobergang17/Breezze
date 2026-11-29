@@ -1,3 +1,4 @@
+import { ArtworkImage } from "../ui/ArtworkImage";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { MediaDescriptor } from "../api/ytmusic";
 import type { YouTubePlayerHandle, YouTubePlayerSignal } from "./YouTubePlayer";
@@ -12,10 +13,10 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   kind: "audio" | "video";
   startSeconds?: number;
   volume?: number;
-  sourceName?: "YTMusic" | "Local offline";
+  artwork?: string | null;
   onSignal: (signal: YouTubePlayerSignal) => void;
 }>(function YTMusicStreamPlayer({
-  stream, kind, startSeconds = 0, volume = 100, sourceName = "YTMusic", onSignal,
+  stream, kind, startSeconds = 0, volume = 100, artwork, onSignal,
 }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const notifyRef = useRef(onSignal);
@@ -108,15 +109,14 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   }, [stream.url, kind, startSeconds]);
 
   return <div className={"breezze-native-surface " + (kind === "audio" ? "audio-only" : "video-mode")}
-    aria-label={sourceName+(kind === "audio" ? " audio playback" : " video playback")}>
+    aria-label={kind === "audio" ? "Song playback" : "Video playback"}>
     {kind === "video"
       ? <video key={stream.url} ref={el => { mediaRef.current = el; }}
           src={stream.url} controls playsInline preload="metadata"/>
       : <audio key={stream.url} ref={el => { mediaRef.current = el; }}
           src={stream.url} preload="metadata"/>}
     {kind === "audio" && <div className="audio-visualization" aria-hidden="true">
-      <img src="/brand/breezze-symbol-white.svg" alt=""/>
-      <span>{sourceName} Audio</span>
+      <ArtworkImage sizes="(max-width:800px) 86vw, 620px" className={artwork?"now-cover":"now-mark"} src={artwork || "/brand/breezze-symbol-white.svg"} alt="" referrerPolicy="no-referrer"/>
     </div>}
   </div>;
 });

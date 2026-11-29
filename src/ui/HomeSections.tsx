@@ -20,9 +20,9 @@ export function HomeSpeedDial({tracks,pinned,onPlay,onPin,onDiscover}:{
   const visible=tracks.slice(page*9,(page+1)*9);
   return <section className="home-speed-dial" aria-labelledby="speed-dial-title">
     <div className="home-section-head">
-      <div><span className="home-eyebrow">PICK UP WHERE YOU LEFT OFF</span>
+      <div>
         <h2 id="speed-dial-title">Speed Dial</h2>
-        <p>Your recent music and pinned songs, private to this profile</p></div>
+        <p>Your pinned songs and recent plays</p></div>
       {tracks.length>9 && <div className="home-pager" role="group" aria-label="Speed Dial pages">
         <button type="button" aria-label="Previous Speed Dial page" disabled={page===0}
           onClick={()=>setPage(v=>Math.max(0,v-1))}>
@@ -66,16 +66,16 @@ export function HomeQuickPicks({tracks,pinned,onPlay,onPin,onPlayAll}:{
   const visible=tracks.slice(0,expanded?18:9);
   return <section className="home-quick-picks" aria-labelledby="quick-picks-title">
     <div className="home-section-head">
-      <div><span className="home-eyebrow">START RADIO FROM A SONG</span>
+      <div>
         <h2 id="quick-picks-title">Quick Picks</h2>
-        <p>Tap a track to start its provider queue</p></div>
+</div>
       <button type="button" className="home-heading-action" onClick={()=>onPlayAll(tracks)}
         aria-label="Play all Quick Picks in this order">Play all</button>
     </div>
     <div className="quick-picks-grid">
       {visible.map(track=><div className="quick-pick" key={track.id}>
         <button className="quick-pick-main" type="button" onClick={()=>onPlay(track)}
-          aria-label={"Start radio from "+track.title+" by "+track.artist}>
+          aria-label={"Play "+track.title+" by "+track.artist}>
           <span className="quick-pick-art"><TileArtwork track={track}/></span>
           <span className="quick-pick-info"><strong>{track.title}</strong><small>{track.artist}</small></span>
           <img className="quick-pick-play" src={iconUrl("play")} alt=""/>
@@ -101,9 +101,7 @@ export function HomeMixRail({mixes,onPlayMix}:{
   if(!mixes.length) return null;
   return <section className="home-mix-rail" aria-labelledby="home-mix-title">
     <div className="home-section-head"><div>
-      <span className="home-eyebrow">CURATED ON THIS DEVICE</span>
       <h2 id="home-mix-title">Mixed for you</h2>
-      <p>Original Breezze mixes from real provider results</p>
     </div></div>
     <div className="home-mix-scroll">
       {mixes.map(mix=><button type="button" className={"home-mix-card mix-"+mix.id}

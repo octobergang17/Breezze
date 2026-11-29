@@ -141,12 +141,16 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
       if (abandoned || didReady) return;
       latestSignal.current({
         type: "ERROR",
-        message: "The YouTube player did not become ready. Retry or try another version.",
+        message: "The video didn’t load. Retry or choose another version.",
       });
     }, 18000);
     void obtainPlayerAPI().then(api => {
       if (abandoned) return;
-      const instance = new api.Player(element, {
+      // The SDK replaces its mount node with an iframe. Keep React's
+      // container intact across retries, track changes and StrictMode cleanup.
+      const mount = document.createElement("div");
+      element.replaceChildren(mount);
+      const instance = new api.Player(mount, {
         videoId, width: "100%", height: "100%",
         playerVars: {
           autoplay: 1, controls: 1, playsinline: 1,
@@ -233,10 +237,11 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
       if (timer) clearInterval(timer);
       try { player.current?.destroy(); } catch { /* Native WebView may have stopped */ }
       player.current = null;
+      element.replaceChildren();
     };
   }, [videoId, startSeconds]);
 
-  return <div className="breezze-youtube-surface" aria-label="YouTube video playback surface">
+  return <div className="breezze-youtube-surface" aria-label="Music video player">
     <div ref={container} />
   </div>;
 });

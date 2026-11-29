@@ -9,15 +9,15 @@ test("desktop information architecture has four distinct working destinations",(
   assert.deepEqual(DESKTOP_PAGES.map(x=>x.id),["home","search","new","library"]);
   assert.equal(new Set(DESKTOP_PAGES.map(x=>x.id)).size,4);
 });
-test("mobile retains the four Breezze Home Explore Library Search destinations",()=>{
-  assert.deepEqual(MOBILE_PAGES.map(x=>x.id),["home","new","library","search"]);
+test("mobile retains the four Breezze Home Samples Explore Library destinations",()=>{
+  assert.deepEqual(MOBILE_PAGES.map(x=>x.id),["home","samples","new","library"]);
   const pages:AppPage[]=["artist","album","providerPlaylist"];
-  for(const page of pages) assert.equal(activeMobileNavigation(page),"search");
-  assert.equal(activeMobileNavigation("samples"),"new");
+  for(const page of pages) assert.equal(activeMobileNavigation(page),undefined);
+  assert.equal(activeMobileNavigation("samples"),"samples");
   assert.equal(activeMobileNavigation("new"),"new");
   assert.equal(activeMobileNavigation("library"),"library");
   assert.equal(activeMobileNavigation("home"),"home");
-  assert.equal(activeMobileNavigation("profile"),"home");
+  assert.equal(activeMobileNavigation("profile"),undefined);
 });
 test("library subsections use explicit labels and no imaginary downloads feed",()=>{
   assert.deepEqual(["all","playlists","liked","history","artists","downloads"].map(

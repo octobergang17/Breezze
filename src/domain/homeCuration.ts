@@ -75,7 +75,7 @@ export function makeHomeMixes<T extends HomeTrack>(args: {
     tracks:discover,
   });
   if (freshRated.length) mixes.push({
-    id:"fresh",title:"Fresh Picks",description:"New discoveries from the public music feed",
+    id:"fresh",title:"Fresh Picks",description:"New releases and current favorites",
     tracks:freshRated,
   });
   if (favorites.length) mixes.push({

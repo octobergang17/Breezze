@@ -3,6 +3,7 @@ import { iconUrl } from "./icons";
 
 interface Props {
   track: Track;
+  mode: "audio" | "video";
   loading: boolean;
   alternatives: CatalogCard[];
   onChoose: (card: CatalogCard) => void;
@@ -13,15 +14,13 @@ interface Props {
  * candidate: the provider's actual embedded player decides playability.
  */
 export function InAppPlaybackRecovery({
-  track, loading, alternatives, onChoose, onRetry,
+  track, mode, loading, alternatives, onChoose, onRetry,
 }: Props) {
   return <section className="in-app-recovery" aria-label="In-app playback recovery">
     <div className="in-app-recovery-header">
       <span className="eyebrow">BREEZZE NOW PLAYING</span>
       <h2>Try another version here</h2>
-      <p>This recording may be restricted by its provider. Choose a different
-        public video without leaving Breezze. Playback is confirmed only after
-        the embedded player actually starts.</p>
+      <p>Choose another {mode==="audio"?"recording":"video"} or try this one again.</p>
       <button className="action" type="button" onClick={onRetry}>
         <img src={iconUrl("refresh")} alt=""/> Retry this track
       </button>
@@ -29,7 +28,7 @@ export function InAppPlaybackRecovery({
     {loading ? <p role="status" className="in-app-recovery-loading">
       Searching for other public versions of {track.title}…
     </p> : alternatives.length ? <>
-      <h3>Other video versions</h3>
+      <h3>Other {mode==="audio"?"recordings":"video versions"}</h3>
       <div className="in-app-recovery-results" role="list">
         {alternatives.map(card=><div role="listitem" key={card.id}>
           <button type="button" className="in-app-recovery-result"
@@ -47,7 +46,7 @@ export function InAppPlaybackRecovery({
         </div>)}
       </div>
     </>:<p role="status" className="in-app-recovery-empty">
-      No alternate public videos were found. Try a different song in Breezze Search.
+      No other versions were found. Try a different song in Breezze Search.
     </p>}
   </section>;
 }

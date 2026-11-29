@@ -17,4 +17,6 @@ test("browser web responds to actual available width without UA sniffing",()=>{
   assert.equal(selectPlatformShell("web",false,920),"mobile");
   assert.equal(selectPlatformShell("web",false,921),"desktop");
   assert.equal(selectPlatformShell("web",false,1440),"desktop");
+  assert.equal(selectPlatformShell("web",false,1180,true),"mobile");
+  assert.equal(selectPlatformShell("web",true,1180,true),"desktop");
 });

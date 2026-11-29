@@ -8,13 +8,13 @@ test("gateway overload is visible and never silently becomes an empty Home feed"
     error:"Music gateway is busy. Retry shortly.",
   }),{status:503,headers:{"Content-Type":"application/json","Retry-After":"1"}});
   try {
-    await assert.rejects(getHome(),/gateway is busy/i);
+    await assert.rejects(getHome(),/music is busy/i);
   } finally { globalThis.fetch=original; }
 });
 test("provider throttling and timeouts are actionable user errors",async()=>{
   const original=globalThis.fetch;
   try {
-    for(const [code,expected] of [[429,/rate-limited/i],[504,/timed out/i]] as const) {
+    for(const [code,expected] of [[429,/too many requests/i],[504,/timed out/i]] as const) {
       globalThis.fetch=async()=>new Response("{}",{status:code,
         headers:{"Content-Type":"application/json"}});
       await assert.rejects(getHome(),expected);

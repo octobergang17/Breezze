@@ -60,9 +60,7 @@ python -m unittest discover -s tests -p 'test_*.py'
 python -m scripts.live_native_guest_smoke
 ```
 
-The `BREEZZE_NATIVE_GUEST_DISCOVERY` flag defaults to `1`; set it to
-`0` to return completely to the existing **anonymous** ytmusicapi
-catalog for a safe rollback. Keep experimental direct playback off.
+The default catalog uses public `sigma67/ytmusicapi`. Set `BREEZZE_NATIVE_GUEST_DISCOVERY=1` to opt into the native catalog implementation described here.
 
 ## Native V2 search precision
 

@@ -17,8 +17,10 @@ const fakeIFrameAPI=`
       this.config=config;
       this.duration=184;
       this.currentTime=0;
-      this.node=el;
+      this.node=document.createElement("iframe");
+      el.replaceWith(this.node);
       this.node.dataset.mockIframeMounted="true";
+      this.node.dataset.videoId=config.videoId;
       window.__breezzeTestPlayer=this;
       queueMicrotask(()=>config.events.onReady({target:this}));
     }
@@ -28,7 +30,7 @@ const fakeIFrameAPI=`
     seekTo(s){this.currentTime=s;}
     getCurrentTime(){return this.currentTime;}
     getDuration(){return this.duration;}
-    destroy(){this.destroyed=true;}
+    destroy(){this.node.remove();this.destroyed=true;}
     triggerPlaying(){this.config.events.onStateChange({target:this,data:1});}
     triggerError(code){this.config.events.onError({target:this,data:code});}
   }
@@ -36,7 +38,7 @@ const fakeIFrameAPI=`
   window.onYouTubeIframeAPIReady?.();
 })();
 `;
-async function installHarness(page){
+async function installHarness(page,paired=false){
   await page.route("https://www.youtube.com/iframe_api",route=>route.fulfill({
     status:200,contentType:"application/javascript",body:fakeIFrameAPI,
   }));
@@ -48,23 +50,26 @@ async function installHarness(page){
     else if(path.startsWith("/v1/search")){
       payload=url.searchParams.get("filter")==="videos"?catalog:catalog;
     }
-    else if(path.startsWith("/v1/queue/"))payload={tracks:catalog};
+    else if(path.startsWith("/v1/playback/"))payload={videoId:path.split("/").pop(),mode:"unavailable",status:"NO_AUDIO"};
+    else if(path.startsWith("/v1/queue/"))payload={tracks:catalog.map((song,index)=>paired && index===0 ? {...song,counterpart:{...catalog[1],videoType:"MUSIC_VIDEO_TYPE_OMV"}} : song)};
     else if(path.startsWith("/v1/lyrics/"))payload={};
     return route.fulfill({status:200,contentType:"application/json",
       body:JSON.stringify(payload)});
   });
 }
-async function playQA(page){
+async function playQA(page,paired=false){
   await page.setViewportSize({width:390,height:844});
-  await installHarness(page);
+  await installHarness(page,paired);
   await page.goto("/");
   const onboarding=page.getByRole("button",{name:"Explore everything"});
   if(await onboarding.isVisible())await onboarding.click();
-  await page.getByRole("navigation",{name:"Mobile navigation"})
-    .getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.locator("#music-search").fill("Original QA Playback");
   await page.getByRole("button",{name:"Play Original QA Playback by QA Composer"})
     .first().click();
+  await expect(page.getByRole("region",{name:"In-app playback recovery"})).toBeVisible();
+  await expect(page.locator("[data-mock-iframe-mounted=true]")).toHaveCount(0);
+  await page.getByRole("group",{name:"Recording format"}).getByRole("button",{name:"Video",exact:true}).click();
   await expect(page.locator("[data-mock-iframe-mounted=true]")).toBeVisible();
 }
 
@@ -91,7 +96,7 @@ test("YouTube embedding restriction stays inside Breezze and offers alternatives
     .toBeVisible();
   expect(page.url()).not.toContain("youtube.com");
   await page.getByRole("button",{name:"Try Alternative QA Recording inside Breezze"}).click();
-  await expect(page.locator("[data-mock-iframe-mounted=true]")).toBeVisible();
+  await expect(page.locator("[data-mock-iframe-mounted=true]")).toHaveAttribute("data-video-id",OTHER_ID);
   await expect(page.locator(".player-status")).not.toContainText("Playback: playing");
 });
 
@@ -102,11 +107,23 @@ test("public SoundCloud track links open and close inside Search",async({page})=
   await page.goto("/");
   const onboarding=page.getByRole("button",{name:"Explore everything"});
   if(await onboarding.isVisible())await onboarding.click();
-  await page.getByRole("navigation",{name:"Mobile navigation"}).getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.getByLabel("Search music",{exact:true}).fill("https://soundcloud.com/artist/recording?utm_source=test");
   await page.getByRole("button",{name:"Open SoundCloud player"}).click();
   await expect(page.getByTitle("SoundCloud player")).toHaveAttribute("src",
     "https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fartist%2Frecording");
   await page.getByRole("button",{name:"Close SoundCloud player"}).click();
   await expect(page.getByTitle("SoundCloud player")).toHaveCount(0);
+});
+
+test("Song and Video use the paired recording and return to the original song",async({page})=>{
+  await playQA(page,true);
+  await expect(page.locator("[data-mock-iframe-mounted=true]")).toHaveAttribute("data-video-id",OTHER_ID);
+  const format=page.getByRole("group",{name:"Recording format"});
+  await expect(format.getByRole("button",{name:"Video"})).toHaveAttribute("aria-pressed","true");
+  const lookup=page.waitForRequest(r=>new URL(r.url()).pathname==="/api/v1/playback/"+SONG_ID);
+  await format.getByRole("button",{name:"Song"}).click();
+  await lookup;
+  await expect(format.getByRole("button",{name:"Song"})).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator(".player iframe")).toHaveCount(0);
 });

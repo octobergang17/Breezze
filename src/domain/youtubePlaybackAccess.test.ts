@@ -11,13 +11,13 @@ test("error 150 and 101 are explicit embedding restrictions, not login errors", 
 });
 
 test("error 153 describes client identification/referrer problem", () => {
-  assert.match(explainYoutubeEmbedError(153), /client identity/i);
+  assert.match(explainYoutubeEmbedError(153), /identify Breezze/i);
 });
 
 test("unavailable and HTML5 errors are not claimed as playable", () => {
   assert.match(explainYoutubeEmbedError(100), /unavailable/i);
   assert.match(explainYoutubeEmbedError(5), /cannot play/i);
-  assert.match(explainYoutubeEmbedError(2), /video ID/i);
+  assert.match(explainYoutubeEmbedError(2), /unavailable/i);
   assert.match(explainYoutubeEmbedError(undefined), /could not play/i);
 });
 

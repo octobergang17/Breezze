@@ -1,15 +1,18 @@
 import { useState } from "react";
 import type { LibraryPlaylist, LibraryTrack } from "../domain/localLibrary";
 import type { LibraryView } from "../domain/adaptiveNavigation";
+import { PlaylistArtwork } from "./PlaylistArtwork";
 import { iconUrl } from "./icons";
 
 type LibraryEntry =
-  | { type: "playlist"; id: string; title: string; subtitle: string; cover: string | null }
+  | { type: "playlist"; id: string; title: string; subtitle: string; cover: null; playlist: LibraryPlaylist }
   | { type: "track"; id: string; title: string; subtitle: string; cover: string | null; track: LibraryTrack }
-  | { type: "artist"; id: string; title: string; subtitle: string; cover: null };
+  | { type: "artist"; id: string; title: string; subtitle: string; cover: string | null };
 
 type Props = {
   playlists: readonly LibraryPlaylist[];
+  tracks: ReadonlyMap<string, LibraryTrack>;
+  artistImages: ReadonlyMap<string,string | null>;
   favorites: readonly LibraryTrack[];
   history: readonly LibraryTrack[];
   following: readonly string[];
@@ -25,7 +28,7 @@ type Props = {
  * List contains only current profile metadata, never an invented catalog.
  */
 export function DesktopLibraryPanel({
-  playlists, favorites, history, following, offlineCount, onView,
+  playlists, tracks, artistImages, favorites, history, following, offlineCount, onView,
   onCreate, onOpenPlaylist, onPlay, onArtist,
 }: Props) {
   const [filter, setFilter] = useState<"all" | "playlists" | "artists">("all");
@@ -37,8 +40,10 @@ export function DesktopLibraryPanel({
     for (const playlist of playlists) if (matches(playlist.name)) entries.push({
       type: "playlist", id: playlist.id, title: playlist.name,
       subtitle: "Playlist · " + playlist.trackIds.length + " songs",
-      cover: playlist.customCover ?? null,
+      cover: null, playlist,
     });
+  }
+  if (filter === "all") {
     for (const track of favorites) if (matches(track.title + " " + track.artist)) entries.push({
       type: "track", id: track.id, title: track.title, subtitle: track.artist,
       cover: track.artwork, track,
@@ -46,7 +51,7 @@ export function DesktopLibraryPanel({
   }
   if (filter !== "playlists") {
     for (const artist of following) if (matches(artist)) entries.push({
-      type: "artist", id: artist, title: artist, subtitle: "Following artist", cover: null,
+      type: "artist", id: artist, title: artist, subtitle: "Artist", cover: artistImages.get(artist.toLowerCase()) ?? null,
     });
   }
   const count = entries.length;
@@ -74,7 +79,7 @@ export function DesktopLibraryPanel({
         onChange={event => setQuery(event.target.value)} placeholder="Search your library"/>
     </label>
     <div className="desktop-library-scroll" role="list">
-      {!needle && filter !== "artists" && <div role="listitem">
+      {!needle && filter === "all" && <div role="listitem">
         <button type="button" className="desktop-library-item desktop-library-liked"
           onClick={() => onView("liked")}>
           <span className="desktop-library-thumb desktop-library-liked-art">
@@ -112,10 +117,10 @@ export function DesktopLibraryPanel({
           onClick={() => item.type === "playlist" ? onOpenPlaylist(item.id)
             : item.type === "artist" ? onArtist(item.title) : onPlay(item.track)}>
           <span className={"desktop-library-thumb" + (item.type === "artist" ? " artist-thumb" : "")}>
-            {item.cover ? <img src={item.cover} alt="" loading="lazy"
+            {item.type === "playlist" ? <PlaylistArtwork playlist={item.playlist} tracks={tracks}/> : item.cover ? <img src={item.cover} alt="" loading="lazy"
               referrerPolicy="no-referrer"/> :
               <img className="desktop-library-empty-symbol"
-                src={iconUrl(item.type === "playlist" ? "playlists" : item.type === "artist" ? "artists" : "songs")}
+                src={iconUrl(item.type === "artist" ? "artists" : "songs")}
                 alt="" />}
           </span>
           <span className="desktop-library-item-text">

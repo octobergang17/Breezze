@@ -13,6 +13,7 @@
     "test:domain": "node --experimental-strip-types --test src/domain/*.test.ts",
     "check:source": "node scripts/verify-single-source.mjs",
     "test:brand": "node --test tests/brand-assets.test.mjs",
+    "capacitor:copy:after": "node scripts/sync-native-brand.mjs",
     "check:native": "node scripts/check-native-config.mjs"
   },
   "dependencies": {

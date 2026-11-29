@@ -112,12 +112,8 @@ def dispatch(source: YTMusicSource, target: str, *,
             )
         if uri.path.startswith("/v1/playback/"):
             video = uri.path[len("/v1/playback/"):]
-            # Public playback defaults to a credential-free official iframe.
-            # Calling unauthenticated get_song on every tap caused an
-            # avoidable LOGIN_REQUIRED result and delayed playback.
-            # Only a deliberately opted-in, local direct-media experiment
-            # may query get_song; never use a developer's personal session
-            # on these unauthenticated HTTP routes.
+            # Guest video requests skip stream lookup. Song requests prefer
+            # audio formats returned by the public ytmusicapi session.
             if one("guest") == "1" or not source.direct_audio:
                 return 200, source.guest_playback(video)
             try:
@@ -251,8 +247,12 @@ def make_handler(source: YTMusicSource, *,
             # Explicitly omit wildcard CORS and never expose the loopback
             # unauthenticated API to other web origins.
             self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
+            try:
+                self.end_headers()
+                self.wfile.write(raw)
+            except (BrokenPipeError, ConnectionResetError):
+                # Navigation and debounced searches can cancel in-flight requests.
+                self.close_connection = True
 
         def log_message(self, fmt, *args):
             # Avoid leaking search queries or signed streaming URLs.
@@ -261,24 +261,19 @@ def make_handler(source: YTMusicSource, *,
 
 
 def main():
-    from .auth_config import make_ytmusic_client
-
     port = int(os.getenv("BREEZZE_GATEWAY_PORT", "8765"))
     if not 1 <= port <= 65535:
         raise SystemExit("Invalid port")
     host = "127.0.0.1"
     if os.getenv("BREEZZE_GATEWAY_HOST", host) not in (host, "localhost"):
         raise SystemExit("Public binding is disabled for the unauthenticated gateway")
-    # Experimental public get_song descriptors are disabled by default.
-    # They are not equivalent to licensed streaming or reliable audio.
-    direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "0") == "1"
+    # Ask the public library for available audio formats before offering video.
+    direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "1") == "1"
     from ytmusicapi import YTMusic
-    # Breezze's anonymous native parser owns public search and suggestions by
-    # default. Other public routes remain on the existing guest-only provider
-    # until their contract tests and response parsers are migrated.
-    # This does NOT bypass private libraries, subscription or media rights.
+    # Use sigma67/ytmusicapi for the public catalog. The alternative public
+    # parser remains available to deployments that explicitly enable it.
     public_client = YTMusic()
-    if os.getenv("BREEZZE_NATIVE_GUEST_DISCOVERY", "1") != "0":
+    if os.getenv("BREEZZE_NATIVE_GUEST_DISCOVERY", "0") == "1":
         from .native_guest import NativeFirstPublicClient, NativeGuestDiscovery
         public_client = NativeFirstPublicClient(NativeGuestDiscovery(), public_client)
     public_source = YTMusicSource(public_client, direct_audio=direct)
@@ -294,7 +289,7 @@ def main():
     except ValueError as exc:
         raise SystemExit("Invalid Breezze gateway limits: " + str(exc)) from None
     httpd = ThreadingHTTPServer((host, port), handler)
-    print(f"Breezze public music gateway listening at http://{host}:{port} (native-first discovery, no media storage)")
+    print(f"Breezze public music gateway listening at http://{host}:{port} (public catalog, no media storage)")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
