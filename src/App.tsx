@@ -760,7 +760,7 @@ export function App() {
             {GENRES.map(genre=><button className="home-genre-tile" type="button" key={genre}
               aria-label={"Browse "+genre+" music"} onClick={()=>{
                 switchPage("search");setCategory("songs");setSearchText(genre+" music");
-              }}><span className="home-genre-mark"><Glyph name="music" /></span>
+              }}><span className="home-genre-mark"><Glyph name="songs" /></span>
                 <strong>{genre}</strong><span>Discover</span></button>)}
           </div>
         </section>
