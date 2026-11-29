@@ -65,6 +65,36 @@ class SourceContract(unittest.TestCase):
                 status, _ = dispatch(g, path)
                 self.assertEqual(status, 200)
 
+    def test_guest_public_video_needs_no_login_or_get_song_request(self):
+        class AuthBlocked(Client):
+            def get_song(self, v):
+                raise PermissionError("LOGIN_REQUIRED")
+
+        client = AuthBlocked()
+        source = YTMusicSource(client, direct_audio=True)
+        status, result = dispatch(source, f"/v1/playback/{ID}?guest=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(result["mode"], "embedded_video_attempt")
+        self.assertEqual(result["status"], "GUEST_PUBLIC_UNVERIFIED")
+        self.assertEqual(result["embedUrl"], f"https://www.youtube.com/embed/{ID}?enablejsapi=1")
+        self.assertFalse(result["streamVerified"])
+        self.assertTrue(result["requiresPlayerConfirmation"])
+        self.assertFalse(result["directAudioAvailable"])
+        self.assertNotIn("audio", result)
+        self.assertEqual(client.calls, [])
+
+    def test_guest_route_rejects_bad_video_ids(self):
+        source = YTMusicSource(Client())
+        self.assertEqual(dispatch(source, "/v1/playback/foo?guest=1")[0], 400)
+        self.assertEqual(dispatch(source, "/v1/playback/..%2Fbad?guest=1")[0], 400)
+
+    def test_normal_login_block_remains_reported_without_guest_opt_in(self):
+        class AuthBlocked(Client):
+            def get_song(self, v):
+                raise PermissionError("LOGIN_REQUIRED")
+        source = YTMusicSource(AuthBlocked())
+        self.assertEqual(dispatch(source, f"/v1/playback/{ID}")[0], 502)
+
     def test_login_required_uses_official_player_only_as_unverified_attempt(self):
         r = normalize_playback(ID, {"playabilityStatus": {"status": "LOGIN_REQUIRED"}})
         self.assertEqual(r["mode"], "embedded_video_attempt")

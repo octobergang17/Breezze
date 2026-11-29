@@ -171,9 +171,31 @@ function safeMediaDescriptor(value: unknown, kind: "audio" | "video"): MediaDesc
   } catch { return null; }
 }
 
+/** Public-video attempt when ytmusicapi get_song() cannot be accessed
+ * without a Google session. No OAuth, cookies or developer API credentials.
+ * A returned iframe URL does not mean the video will actually play.
+ */
+/** A single playback entry point for guests. Native formats are preferred;
+ * public iframe is attempted only when get_song raises an upstream error.
+ * Explicit provider restrictions from a valid response are preserved.
+ */
+export async function getPlaybackOrGuest(id: string): Promise<Playback> {
+  try { return await getPlayback(id); }
+  catch { return getGuestPlayback(id); }
+}
+
+export async function getGuestPlayback(id: string): Promise<Playback> {
+  if (!idPattern.test(id)) throw new Error("Invalid track");
+  return parsePlayback(id, await getJson("/v1/playback/" + id + "?guest=1"));
+}
+
 export async function getPlayback(id: string): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
-  const raw = object(await getJson("/v1/playback/" + id));
+  return parsePlayback(id, await getJson("/v1/playback/" + id));
+}
+
+function parsePlayback(id: string, value: unknown): Playback {
+  const raw = object(value);
   if (!raw || typeof raw.mode !== "string") throw new Error("Invalid playback response");
   return {
     mode: raw.mode,

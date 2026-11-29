@@ -223,6 +223,26 @@ class YTMusicSource:
     def lyrics(self, browse: str):
         return self.client.get_lyrics(browse_id(browse), timestamps=True)
 
+    def guest_playback(self, video: str):
+        """Offer an unverified public-video iframe, without account credentials.
+
+        Track IDs originate from ytmusicapi discovery. The browser's embedded
+        player performs the only real playability check; this route never
+        reads cookies, calls get_song, extracts bytes or claims sound.
+        """
+        video_id(video)
+        return {
+            "provider": "ytmusicapi",
+            "videoId": video,
+            "mode": "embedded_video_attempt",
+            "status": "GUEST_PUBLIC_UNVERIFIED",
+            "embedUrl": f"https://www.youtube.com/embed/{video}?enablejsapi=1",
+            "requiresPlayerConfirmation": True,
+            "streamVerified": False,
+            "directAudioAvailable": False,
+            "directVideoAvailable": False,
+        }
+
     def playback(self, video: str):
         video_id(video)
         # sigma67/ytmusicapi documents that its default timestamp may create

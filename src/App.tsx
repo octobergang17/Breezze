@@ -6,7 +6,7 @@ import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlayback, getQueueContext, getArtistDetail, getAlbumDetail,
+import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail,
   searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type Playback, type LyricSheet } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
@@ -283,7 +283,9 @@ export function App() {
     setRelatedShelves([]);
     setSession(previous => advanceSession(previous, { type:"SELECT", videoId: track.id, requestId }));
     try {
-      const info = await getPlayback(track.id);
+      // No Google credentials needed: native media when supported, otherwise
+      // a public-video guest attempt if the unauthenticated player call fails.
+      const info = await getPlaybackOrGuest(track.id);
       if (requestId !== requestSeq.current) return;
       const options = transportCandidates(info, (kind, mime) =>
         document.createElement(kind).canPlayType(mime) !== "");
@@ -811,7 +813,8 @@ export function App() {
       </div>
       <div className="video">
         <div className="media-mode-toolbar">
-          <span><Glyph name="video"/> sigma67/ytmusicapi playback</span>
+          <span><Glyph name="video"/> {streamInfo.status === "GUEST_PUBLIC_UNVERIFIED"
+            ? "Guest video · no Google login" : "sigma67/ytmusicapi playback"}</span>
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
             {candidates.some(item=>item.mode==="audio")&&<button type="button" className="mode-switch"
               aria-pressed={streamMode==="audio"} onClick={()=>chooseStreamMode("audio")}>
@@ -843,6 +846,7 @@ export function App() {
         {/* Actual playback status is derived from HTMLMediaElement/iframe events only. */}
         <div className="player-status" role="status">Playback: {session.phase}
           {sourceType&&<span> · {sourceType.replace(/_/g," ")}</span>}
+          {streamInfo.mode==="embedded_video_attempt"&&<span> · Public video attempt; playback unverified</span>}
           {candidates.length>1&&<span> · Source {candidateIndex+1}/{candidates.length}</span>}
           {(session.phase==="error"||session.phase==="blocked")&&active&&
             <button type="button" className="retry-playback" onClick={()=>void play(active,session.positionSeconds,true)}>
