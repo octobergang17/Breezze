@@ -76,7 +76,7 @@ def _json_default(item):
 
 # Block DNS rebinding and hostile browser-origin requests to the loopback API.
 # No CORS is granted: the Vite development proxy uses same-origin /api calls.
-_LOOPBACK_HOST = re.compile(r"^(?:127\\.0\\.0\\.1|localhost)(?::[0-9]{1,5})?$", re.I)
+_LOOPBACK_HOST = re.compile(r"^(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?$", re.I)
 _ALLOWED_ORIGINS = {
     "http://127.0.0.1:5173", "http://localhost:5173",
     "http://127.0.0.1:8765", "http://localhost:8765",
