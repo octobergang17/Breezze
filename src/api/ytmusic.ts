@@ -348,15 +348,44 @@ export async function getQueueContext(id: string): Promise<QueueContext> {
 }
 export interface ArtistDetail {
   id: string; title: string; artwork: string | null; tracks: Track[];
+  videos: Track[]; albums: CatalogCard[]; singles: CatalogCard[];
+  relatedArtists: CatalogCard[];
 }
+function artistBrowseCards(value: unknown, category: "albums" | "artists"): CatalogCard[] {
+  const section = object(value);
+  const rows = Array.isArray(value) ? value : section?.results;
+  if (!Array.isArray(rows)) return [];
+  const seen = new Set<string>();
+  return rows.slice(0, 35).flatMap(item => {
+    const entry = object(item);
+    if (!entry) return [];
+    const id = typeof entry.browseId === "string" ? entry.browseId : "";
+    const title = typeof entry.title === "string" ? entry.title :
+      typeof entry.name === "string" ? entry.name : "";
+    if (!/^[A-Za-z0-9_-]{4,160}$/.test(id) || !title.trim() || seen.has(id)) return [];
+    seen.add(id);
+    return [{id, title:title.trim(), category, subtitle:
+      typeof entry.year === "string" ? entry.year :
+      typeof entry.type === "string" ? entry.type : category,
+      artwork:firstArtwork(entry), playable:false}];
+  });
+}
+/** A single public artist browse response can power multiple actual detail
+ * subsections; unsupported sections are omitted rather than fabricated.
+ */
 export async function getArtistDetail(id: string): Promise<ArtistDetail> {
   if (!/^[A-Za-z0-9_-]{4,160}$/.test(id)) throw new Error("Invalid artist");
   const data = object(await getJson("/v1/artist/" + id));
   const songs = object(data?.songs);
+  const videos = object(data?.videos);
   return {
     id, title: typeof data?.name === "string" ? data.name : "Artist",
     artwork: data ? firstArtwork(data) : null,
     tracks: tracksFrom(songs?.results ?? data?.songs ?? data?.topResults),
+    videos: tracksFrom(videos?.results ?? data?.videos),
+    albums: artistBrowseCards(data?.albums,"albums"),
+    singles: artistBrowseCards(data?.singles,"albums"),
+    relatedArtists: artistBrowseCards(data?.related,"artists"),
   };
 }
 
