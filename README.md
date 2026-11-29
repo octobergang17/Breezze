@@ -120,6 +120,19 @@ This does not sign in every Breezze user automatically and must not use a
 shared personal Google account in a public gateway. No Google Cloud OAuth
 project/client or consent session has been created by this change.
 
+## Optional private browser authentication for LOGIN_REQUIRED
+
+Breezze now also accepts a private, locally stored `ytmusicapi` **browser**
+session in the Python gateway (`BREEZZE_YTMUSIC_BROWSER_FILE`). This is
+separate from the existing OAuth option; setting both is rejected. The helper
+`python -m services.ytmusicapi_gateway.auth_browser_setup` collects headers
+from the **developer's own desktop browser** and writes a private file; the
+safe probe `python -m services.ytmusicapi_gateway.auth_probe --video-id VIDEO_ID`
+checks upstream status without printing sessions or signed URLs. See
+[private browser authentication](docs/architecture/YTMUSIC_PRIVATE_BROWSER_SETUP.md).
+This is **not configured with any account** and **does not prove that direct
+audio playback works**. Never publish a shared personal browser session.
+
 ## Guest video playback (no Google login)
 
 The app can fall back to public YouTube video playback when unauthenticated
