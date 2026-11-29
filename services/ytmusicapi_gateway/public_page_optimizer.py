@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from copy import deepcopy
 import json
+import re
 from threading import Event, Lock
 from time import monotonic
 from typing import Any, Callable
@@ -67,7 +68,7 @@ class PublicPageOptimizer:
         If the producer failed or could not cache its result, a caller gets a
         controlled transient error and may use the existing public fallback.
         """
-        if not isinstance(key, str) or not key.startswith("public:") or len(key) > 150:
+        if not isinstance(key, str) or not re.fullmatch(r"public:[A-Z]{2}:FEmusic_(?:home|explore|charts|moods_and_genres)", key):
             raise ValueError("Only bounded public navigation keys can be cached")
         if not callable(operation):
             raise TypeError("Missing public read operation")
