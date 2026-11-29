@@ -260,6 +260,7 @@ def parse_artist(response: Any, browse: str) -> dict[str, Any]:
     results: dict[str, list[dict[str, Any]]] = {
         "songs": [], "videos": [], "albums": [], "singles": [], "related": [],
     }
+    pointers: dict[str, dict[str, str]] = {}
     for node in _walk(response):
         for kind in ("musicCarouselShelfRenderer", "musicShelfRenderer"):
             shelf = node.get(kind)
@@ -286,14 +287,30 @@ def parse_artist(response: Any, browse: str) -> dict[str, Any]:
             else:
                 continue
             results[key].extend(entries)
+            # Exact "See all" browse pointers come from this shelf's header.
+            # Never derive an artist/album pointer from a random result card.
+            heading_runs = (_path(shelf, "header", "musicCarouselShelfBasicHeaderRenderer",
+                                  "title", "runs") or _path(shelf, "title", "runs"))
+            pointer = _path(heading_runs, 0, "navigationEndpoint", "browseEndpoint")
+            if not isinstance(pointer, dict):
+                pointer = _path(shelf, "header", "musicCarouselShelfBasicHeaderRenderer",
+                                "moreContentButton", "buttonRenderer",
+                                "navigationEndpoint", "browseEndpoint")
+            if isinstance(pointer, dict):
+                pid, params = pointer.get("browseId"), pointer.get("params")
+                if isinstance(pid, str) and BROWSE.fullmatch(pid):
+                    hints = {"browseId": pid}
+                    if isinstance(params, str) and re.fullmatch(r"[A-Za-z0-9_=-]{4,512}", params):
+                        hints["params"] = params
+                    pointers[key] = hints
     if not any(results.values()):
         raise GuestDiscoveryUnavailable("Public artist sections unavailable")
     return {
         "name": title, "thumbnails": artwork, "browseId": browse,
-        "songs": {"results": results["songs"][:60]},
-        "videos": {"results": results["videos"][:60]},
-        "albums": {"results": results["albums"][:60]},
-        "singles": {"results": results["singles"][:60]},
+        "songs": {"results": results["songs"][:60], **pointers.get("songs", {})},
+        "videos": {"results": results["videos"][:60], **pointers.get("videos", {})},
+        "albums": {"results": results["albums"][:60], **pointers.get("albums", {})},
+        "singles": {"results": results["singles"][:60], **pointers.get("singles", {})},
         "related": {"results": results["related"][:60]},
     }
 
