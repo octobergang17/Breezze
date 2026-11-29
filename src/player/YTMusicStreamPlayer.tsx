@@ -1,0 +1,94 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import type { MediaDescriptor } from "../api/ytmusic";
+import type { YouTubePlayerHandle, YouTubePlayerSignal } from "./YouTubePlayer";
+
+/** Native HTML media renderer for a direct format returned by ytmusicapi.get_song.
+ * No YouTube Data API credentials, extraction, file storage, proxying or DRM work.
+ * Direct signed URLs are short-lived; playback success is only an actual media event.
+ */
+export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
+  stream: MediaDescriptor;
+  kind: "audio" | "video";
+  startSeconds?: number;
+  onSignal: (signal: YouTubePlayerSignal) => void;
+}>(function YTMusicStreamPlayer({ stream, kind, startSeconds = 0, onSignal }, ref) {
+  const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const notifyRef = useRef(onSignal);
+  notifyRef.current = onSignal;
+
+  useImperativeHandle(ref, () => ({
+    play: () => { void mediaRef.current?.play().catch(() =>
+      notifyRef.current({ type: "AUTOPLAY_BLOCKED", message: "Press play to start this stream." })); },
+    pause: () => mediaRef.current?.pause(),
+    seek: (seconds: number) => {
+      const element = mediaRef.current;
+      if (element && Number.isFinite(seconds) && seconds >= 0) {
+        try { element.currentTime = Math.min(seconds, element.duration || seconds); }
+        catch { /* live stream may not allow seeking */ }
+      }
+    },
+  }), []);
+
+  useEffect(() => {
+    const element = mediaRef.current;
+    if (!element) return;
+    let destroyed = false;
+    const signal = (message: YouTubePlayerSignal) => {
+      if (!destroyed) notifyRef.current(message);
+    };
+    const ready = () => {
+      try {
+        if (Number.isFinite(startSeconds) && startSeconds > 0 && element.seekable.length)
+          element.currentTime = startSeconds;
+      } catch { /* unseekable live media */ }
+      signal({ type: "READY" });
+    };
+    const timeUpdate = () => {
+      const seconds = element.currentTime;
+      const durationSeconds = element.duration;
+      if (Number.isFinite(seconds) && seconds >= 0)
+        signal({ type: "POSITION", seconds,
+          ...(Number.isFinite(durationSeconds) && durationSeconds >= 0 ?
+            { durationSeconds } : {}) });
+    };
+    const playing = () => signal({ type: "PLAYING" });
+    const paused = () => signal({ type: "PAUSED" });
+    const waiting = () => signal({ type: "BUFFERING" });
+    const ended = () => signal({ type: "ENDED" });
+    const error = () => signal({
+      type: "ERROR",
+      message: "This ytmusicapi stream could not play on this device. Try the video player if available.",
+    });
+    const handlers: [string, EventListener][] = [
+      ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["playing", playing],
+      ["pause", paused], ["waiting", waiting], ["ended", ended], ["error", error],
+    ];
+    handlers.forEach(([event, fn]) => element.addEventListener(event, fn));
+    // An explicit media URL was chosen based on codec/browser capabilities.
+    // If autoplay is blocked, allow the Play button to resume using the handle.
+    void element.play().catch(() => signal({
+      type: "AUTOPLAY_BLOCKED",
+      message: "Autoplay blocked. Tap Play to start the stream.",
+    }));
+    return () => {
+      destroyed = true;
+      handlers.forEach(([event, fn]) => element.removeEventListener(event, fn));
+      element.pause();
+      element.removeAttribute("src");
+      element.load();
+    };
+  }, [stream.url, kind, startSeconds]);
+
+  return <div className={"breezze-native-surface " + (kind === "audio" ? "audio-only" : "video-mode")}
+    aria-label={kind === "audio" ? "YouTube Music audio stream" : "YouTube Music video stream"}>
+    {kind === "video"
+      ? <video key={stream.url} ref={el => { mediaRef.current = el; }}
+          src={stream.url} controls playsInline preload="metadata"/>
+      : <audio key={stream.url} ref={el => { mediaRef.current = el; }}
+          src={stream.url} preload="metadata"/>}
+    {kind === "audio" && <div className="audio-visualization" aria-hidden="true">
+      <img src="/brand/breezze-symbol-white.svg" alt=""/>
+      <span>YTMusic Audio</span>
+    </div>}
+  </div>;
+});
