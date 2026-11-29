@@ -80,8 +80,8 @@ test("React uses official branding and image-backed icons with no Apple-only dep
   const html = readFileSync("index.html", "utf8");
   assert.match(app, /\/brand\/breezze-logo-white\.svg/);
   assert.match(app, /\/brand\/breezze-symbol-white\.svg/);
-  assert.match(app, /function NavIcon/);
-  assert.match(app, /<img className="nav-symbol"/);
+  assert.match(app, /function Glyph/);
+  assert.match(app, /<img className=\{"nav-symbol "/);
   assert.match(app, /\/icons\/skip-previous\.svg/);
   assert.match(app, /\/icons\/skip-next\.svg/);
   assert.doesNotMatch(app + html, /breezze-lockup-ui|b-note-mark|breezze-icon-app-glossy|monochrome-bnote/);
