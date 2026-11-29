@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeHomeMixes, quickPickTracks, speedDialTracks, uniqueHomeTracks } from "./homeCuration.ts";
-const a = {id:"dQw4w9WgXcQ",title:"One",artist:"Artist A",artwork:"https://example.test/a.jpg"};
-const b = {id:"RgKAFK5djSk",title:"Two",artist:"Artist B",artwork:null};
-const c = {id:"jNQXAC9IVRw",title:"Three",artist:"Artist C",artwork:null};
-const d = {id:"aqz-KE-bpKQ",title:"Four",artist:"Artist D",artwork:null};
+import { makeHomeMixes, quickPickTracks, speedDialTracks, uniqueHomeTracks,
+  type HomeTrack } from "./homeCuration.ts";
+const a: HomeTrack = {id:"dQw4w9WgXcQ",title:"One",artist:"Artist A",artwork:"https://example.test/a.jpg"};
+const b: HomeTrack = {id:"RgKAFK5djSk",title:"Two",artist:"Artist B",artwork:null};
+const c: HomeTrack = {id:"jNQXAC9IVRw",title:"Three",artist:"Artist C",artwork:null};
+const d: HomeTrack = {id:"aqz-KE-bpKQ",title:"Four",artist:"Artist D",artwork:null};
 test("Speed Dial is from local user history, favorites and pinned IDs, not a public account",()=>{
   assert.deepEqual(speedDialTracks([],[],[],[]),[]);
   assert.deepEqual(speedDialTracks([b.id],[b],[a,c],[c]).map(t=>t.id),[b.id,a.id,c.id]);
