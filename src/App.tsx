@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { rankRecommendations } from "./domain/recommendations";
+import { advanceSession, idleSession } from "./domain/playbackPipeline";
+import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { getExplore, getHome, getPlayback, getQueue, searchSongs, type Shelf, type Track } from "./api/ytmusic";
 
 type Tab = "home" | "new" | "library" | "search";
@@ -59,6 +62,9 @@ export function App() {
   const [favorites, setFavorites] = useState<Track[]>(() => loadLocal(FAVORITES_KEY));
   const [history, setHistory] = useState<Track[]>(() => loadLocal(HISTORY_KEY));
   const [active, setActive] = useState<Track | null>(null);
+  const requestSeq = useRef(0);
+  const player = useRef<YouTubePlayerHandle | null>(null);
+  const [session, setSession] = useState({ ...idleSession });
   const [queue, setQueue] = useState<Track[]>([]);
   const [playerUrl, setPlayerUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -108,23 +114,37 @@ export function App() {
   const starred = useMemo(() => new Set(favorites.map(t => t.id)), [favorites]);
 
   async function play(track: Track) {
+    const requestId = ++requestSeq.current;
     setWorking(true);
     setError("");
+    setPlayerUrl(null); // Unmount earlier media; never play two songs simultaneously.
+    setSession(previous => advanceSession(previous, { type: "SELECT", videoId: track.id, requestId }));
     try {
       const info = await getPlayback(track.id);
+      if (requestId !== requestSeq.current) return; // Ignore stale player responses.
       if (info.mode !== "embedded_video" || !info.embedUrl) {
-        throw new Error(info.status === "OK" ? "Embedded playback unavailable on this source" : "Track unavailable: " + info.status);
+        throw new Error(info.status === "OK"
+          ? "Embedded playback is unavailable for this track"
+          : "Track unavailable: " + info.status);
       }
-      // Embed IDs always come from validated provider videoIds, not arbitrary URLs.
-      setPlayerUrl("https://www.youtube.com/embed/" + track.id + "?autoplay=1&enablejsapi=1");
+      // A descriptor is NOT proof that audio is playing: await real IFrame events.
+      setPlayerUrl(info.embedUrl);
       setActive(track);
       setHistory(previous => [track, ...previous.filter(t => t.id !== track.id)].slice(0, 100));
       try {
         const next = await getQueue(track.id);
-        setQueue(next.length ? next : [track]);
-      } catch { setQueue([track]); }
-    } catch (e) { setError(message(e)); }
-    finally { setWorking(false); }
+        if (requestId === requestSeq.current) setQueue(next.length ? next : [track]);
+      } catch { if (requestId === requestSeq.current) setQueue([track]); }
+    } catch (e) {
+      if (requestId === requestSeq.current) {
+        setError(message(e));
+        setSession(previous => advanceSession(previous, {
+          type: "BLOCKED", requestId, message: message(e),
+        }));
+      }
+    } finally {
+      if (requestId === requestSeq.current) setWorking(false);
+    }
   }
 
   const queueIndex = active ? queue.findIndex(t => t.id === active.id) : -1;
@@ -173,7 +193,8 @@ export function App() {
       {loading && <div className="loading" role="status">Loading music from YouTube Music…</div>}
 
       {tab === "home" && <>{shelves.map((shelf, i) => <Section key={i + shelf.title} title={shelf.title}
-        tracks={shelf.tracks} onPlay={play} playingId={playingId}/>)}
+        tracks={favorites.length ? rankRecommendations(shelf.tracks, favorites).map(item => item.track) : shelf.tracks}
+        onPlay={play} playingId={playingId}/>)}
         {!loading && !shelves.length && !error && <p className="empty">No recommendations returned. The music gateway may be offline.</p>}</>}
 
       {tab === "new" && <><Section title="Discover what's new" tracks={newMusic} onPlay={play} playingId={playingId}/>
@@ -224,13 +245,35 @@ export function App() {
       <div className="transport">
         <button type="button" aria-label="Previous track" disabled={!previousTrack || working}
           onClick={() => { if (previousTrack) void play(previousTrack); }}>⏮</button>
-        <span className="help">Play/pause and seek inside player</span>
+        <button type="button" className="play-toggle"
+          onClick={() => {
+            if (session.phase === "playing") player.current?.pause();
+            else player.current?.play();
+          }}
+          aria-label={session.phase === "playing" ? "Pause music" : "Play music"}
+          disabled={working || session.phase === "error"}>
+          {session.phase === "playing" ? "⏸" : "▶"}
+        </button>
         <button type="button" aria-label="Next track" disabled={!nextTrack || working}
           onClick={() => { if (nextTrack) void play(nextTrack); }}>⏭</button>
       </div>
       <div className="video">
-        <iframe title={"YouTube Music video player: " + active.title} key={active.id} src={playerUrl}
-          allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>
+        <YouTubePlayer ref={player} key={active.id + "-" + session.requestId} videoId={active.id}
+          onSignal={signal => {
+            const requestId = session.requestId;
+            setSession(previous => advanceSession(previous, { ...signal, requestId }));
+            if (signal.type === "ENDED" && nextTrack) void play(nextTrack);
+            if (signal.type === "BLOCKED" || signal.type === "ERROR") setError(signal.message);
+          }}/>
+        <div className="playback-state" role="status">
+          Player: {session.phase === "playing" ? "Playing" :
+            session.phase === "ready" ? "Ready" :
+            session.phase === "resolving" ? "Loading" : session.phase}
+          {session.durationSeconds !== null && session.durationSeconds > 0 &&
+            <input type="range" aria-label="Playback position" min={0}
+              max={session.durationSeconds} value={session.positionSeconds}
+              onChange={event => player.current?.seek(Number(event.target.value))}/>}
+        </div>
       </div>
     </section>}
 
