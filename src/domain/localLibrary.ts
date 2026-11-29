@@ -47,6 +47,8 @@ export interface LocalProfile {
   signals: ListeningSignal[];
   /** Minimal metadata for user-curated playlists; not a music catalog. */
   savedTracks: LibraryTrack[];
+  /** Pins are in-device metadata, never an imported Google playlist. */
+  pinnedTrackIds: string[];
   playlists: LibraryPlaylist[];
   following: string[];
   notices: ActivityNotice[];
@@ -70,7 +72,8 @@ export const validVideoId = (id: string) => TRACK_ID.test(id);
 
 export function createProfile(name: string = "Guest", id: string = generateId()): LocalProfile {
   return { id, name: max(name, 40) || "Guest", mood: "All", interests: [], onboarded: false,
-    favorites: [], history: [], signals: [], savedTracks: [], playlists: [], following: [], notices: [],
+    favorites: [], history: [], signals: [], savedTracks: [], pinnedTrackIds: [],
+    playlists: [], following: [], notices: [],
     preferences: { ...DEFAULT_SETTINGS } };
 }
 export function emptyLibrary(): LocalLibrary {
@@ -157,6 +160,21 @@ export function recordListeningSignal(
         e.timestampMs <= at && at - e.timestampMs <= SIGNAL_TTL_MS),
       { videoId, kind, timestampMs: at },
     ].slice(-MAX_SIGNALS) };
+  });
+}
+
+/** Toggle a true local Speed Dial pin; persist the track metadata for display. */
+export function toggleSpeedDialPin(library: LocalLibrary, track: LibraryTrack): LocalLibrary {
+  if (!allowedTrack(track)) return library;
+  return updateActive(library, p => {
+    const exists = p.pinnedTrackIds.includes(track.id);
+    return {
+      ...p,
+      pinnedTrackIds: exists ? p.pinnedTrackIds.filter(id=>id!==track.id) :
+        [track.id, ...p.pinnedTrackIds].slice(0, 27),
+      savedTracks: exists ? p.savedTracks :
+        [track, ...p.savedTracks.filter(t=>t.id!==track.id)].slice(0, 1000),
+    };
   });
 }
 
@@ -248,6 +266,9 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
       e.timestampMs > 0 && e.timestampMs <= Date.now()
       && Date.now() - e.timestampMs <= SIGNAL_TTL_MS).slice(-MAX_SIGNALS) : [],
     savedTracks: Array.isArray(p.savedTracks) ? p.savedTracks.filter(allowedTrack).slice(0, 1000) : [],
+    pinnedTrackIds: Array.isArray(p.pinnedTrackIds) ?
+      [...new Set(p.pinnedTrackIds.filter((id): id is string =>
+        typeof id === "string" && validVideoId(id)))].slice(0,27) : [],
     playlists: Array.isArray(p.playlists) ? p.playlists.filter(x => x && typeof x.id === "string" &&
       typeof x.name === "string" && Array.isArray(x.trackIds)).slice(0, 150).map(x => ({
       id: x.id, name: max(x.name, 80),
