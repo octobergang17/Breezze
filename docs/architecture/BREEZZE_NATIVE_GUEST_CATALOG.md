@@ -19,8 +19,10 @@ account**, not a media downloader, and not a full replacement for YouTube Music.
 - The running gateway uses this independent client **first** by default;
   on temporary discovery failure it falls back to the existing **anonymous**
   `YTMusic()` client to preserve search and suggestions.
-- All other catalog routes still use ytmusicapi's public/guest client. This is
-  the first migration stage, not a claim of 100% source independence.
+- Public playlist and album browse pages are also decoded by Breezze first;
+  malformed/unrecognized result shapes fall back to the anonymous legacy client.
+  Home, artist details, moods, charts, lyrics and song radio still use the
+  existing anonymous ytmusicapi adapter. This remains an incremental migration.
 - The existing guest video embed route never calls `get_song` unless the
   separate experimental direct-media flag is enabled. It does not need
   access to a Google account and does not relay or store media bytes.
@@ -59,9 +61,12 @@ player rejection distinctly. Private user data requires individual consent.
 - [x] Independent anonymous search / suggestions client and tested parser
 - [x] Public-only fallback, no shared private developer credentials
 - [x] Server switch enabled by default on branch (not deployed)
-- [ ] Verify live public search in the real deployment region and multiple
+- [ ] Verify native live search / suggestions with the nonblocking
+      `python -m scripts.live_native_guest_smoke` check, plus public
+      album/playlist browsing in the real deployment region and multiple
       network conditions, including categories with no results
-- [ ] Migrate artist/album/playlist, Home, charts, moods, queue and lyrics
+- [x] Migrate basic public playlist and album pages with fixture tests
+- [ ] Migrate Home, artist details, charts, moods, queue and lyrics
       to native read-only adapters with provider-shaped fixture tests
 - [ ] Validate iOS/Android/Tauri/browser visible embed PLAYING/ERROR events
 - [ ] Add rights-cleared audio and offline licensing separately if needed
