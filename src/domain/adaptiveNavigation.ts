@@ -19,20 +19,20 @@ export const DESKTOP_PAGES: readonly NavigationItem[] = [
   { id:"library",label:"Your Library",icon:"library" },
 ];
 
-/** Mobile 2026 bottom bar: Home / Samples / Search / Library.
- * New Releases and Explore remain reachable as real sections under Search.
+/** Keep the established Breezze four tabs on phones. The current YouTube
+ * Music Samples feed is nested in Explore rather than displacing Search.
+ * Search, Explore, Home and Library each remain independently reachable.
  */
 export const MOBILE_PAGES: readonly NavigationItem[] = [
   { id:"home",label:"Home",icon:"home" },
-  { id:"samples",label:"Samples",icon:"samples" },
-  { id:"search",label:"Search",icon:"search" },
+  { id:"new",label:"Explore",icon:"new" },
   { id:"library",label:"Library",icon:"library" },
+  { id:"search",label:"Search",icon:"search" },
 ];
 
 export function activeMobileNavigation(page: AppPage): NavigationId {
-  if (page==="new" || page==="artist" || page==="album" ||
-      page==="providerPlaylist") return "search";
-  if (page==="samples") return "samples";
+  if (page==="new" || page==="samples") return "new";
+  if (page==="artist" || page==="album" || page==="providerPlaylist") return "search";
   if (page==="library") return "library";
   if (page==="search") return "search";
   return "home";
