@@ -54,9 +54,16 @@ async function installMockCatalog(page){
       body=filter==="artists"?artists:filter==="albums"?albums:
         filter==="playlists"?list:filter==="videos"?tracks.slice(0,2):tracks;
     }
+    else if(path.startsWith("/v1/artist-releases/")){
+      const kind=request.searchParams.get("kind");
+      body={kind,results:["songs","videos"].includes(kind)?tracks:albums};
+    }
     else if(path.startsWith("/v1/artist/"))body={
-      name:"Breezze QA Artist",songs:{results:tracks},
-      videos:{results:tracks.slice(0,2)},albums:{results:albums},
+      name:"Breezze QA Artist",
+      songs:{browseId:"VLPLMpM3Z0118S42R1npOhcjoakLIv1aqnS1",results:tracks.slice(0,1)},
+      videos:{browseId:"VLPLMpM3Z0118S5xuNckw1HUcj1D021AnMEB",results:tracks.slice(0,1)},
+      albums:{browseId:"UCqaArtist00001",params:"6gPTAUNwc0JDbndLYlFBQV",results:albums},
+      singles:{browseId:"UCqaArtist00001",params:"6gPTAUNwc0JDbndLYlFBQV",results:albums},
       related:{results:artists},
     };
     else if(path.startsWith("/v1/album/"))body={title:"Discovery Sessions",tracks};
@@ -177,4 +184,24 @@ test("real radio API adds provider tracks to Up Next without inventing playback"
   await expect(drawer).toContainText("Morning Rhythm");
   await expect(drawer).toContainText("Rivers of Sound");
   await expect(drawer.locator(".drawer-list>li")).toHaveCount(3);
+});
+
+test("artist See all song and album actions use provider IDs",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  await page.goto("/");
+  const onboard=page.getByRole("button",{name:"Explore everything"});
+  if(await onboard.isVisible())await onboard.click();
+  await page.getByRole("navigation",{name:"Mobile navigation"})
+    .getByRole("button",{name:"Search",exact:true}).click();
+  await page.locator("#music-search").fill("Breezze");
+  await page.getByRole("group",{name:"Result types"})
+    .getByRole("button",{name:"Artists"}).click();
+  await page.locator(".catalog-card").first().click();
+  await expect(page.getByRole("heading",{name:"Breezze QA Artist"}).first()).toBeVisible();
+  await page.getByRole("button",{name:"See all songs"}).click();
+  await expect(page.getByRole("heading",{name:"All songs"})).toBeVisible();
+  await expect(page.locator(".artist-more-results")).toContainText("Night Signals");
+  await page.getByRole("button",{name:"See all albums"}).click();
+  await expect(page.locator(".artist-more-results")).toContainText("Discovery Sessions");
 });
