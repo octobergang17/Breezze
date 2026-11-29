@@ -37,6 +37,8 @@ export interface LocalProfile {
   onboarded: boolean;
   favorites: LibraryTrack[];
   history: LibraryTrack[];
+  /** Minimal metadata for user-curated playlists; not a music catalog. */
+  savedTracks: LibraryTrack[];
   playlists: LibraryPlaylist[];
   following: string[];
   notices: ActivityNotice[];
@@ -60,7 +62,7 @@ export const validVideoId = (id: string) => TRACK_ID.test(id);
 
 export function createProfile(name = "Guest", id = generateId()): LocalProfile {
   return { id, name: max(name, 40) || "Guest", mood: "All", onboarded: false,
-    favorites: [], history: [], playlists: [], following: [], notices: [],
+    favorites: [], history: [], savedTracks: [], playlists: [], following: [], notices: [],
     preferences: { ...DEFAULT_SETTINGS } };
 }
 export function emptyLibrary(): LocalLibrary {
@@ -150,6 +152,7 @@ export function addPlaylistTrack(library: LocalLibrary, playlistId: string, trac
   return updateActive(library, p => ({ ...p,
     playlists: p.playlists.map(list => list.id === playlistId &&
       !list.trackIds.includes(track.id) ? { ...list, trackIds: [...list.trackIds, track.id].slice(0, 1000) } : list),
+    savedTracks: [track, ...p.savedTracks.filter(t => t.id !== track.id)].slice(0, 1000),
   }));
 }
 export function removePlaylistTrack(library: LocalLibrary, playlistId: string, trackId: string): LocalLibrary {
@@ -194,6 +197,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
     onboarded: p.onboarded === true,
     favorites: Array.isArray(p.favorites) ? p.favorites.filter(allowedTrack).slice(0, 400) : [],
     history: Array.isArray(p.history) ? p.history.filter(allowedTrack).slice(0, 200) : [],
+    savedTracks: Array.isArray(p.savedTracks) ? p.savedTracks.filter(allowedTrack).slice(0, 1000) : [],
     playlists: Array.isArray(p.playlists) ? p.playlists.filter(x => x && typeof x.id === "string" &&
       typeof x.name === "string" && Array.isArray(x.trackIds)).slice(0, 150).map(x => ({
       id: x.id, name: max(x.name, 80),
