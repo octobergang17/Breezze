@@ -45,9 +45,7 @@ async function installMockCatalog(page){
     else if(path==="/v1/moods") body={
       "Genres":[{title:"Dance & Electronic",params:"ggMPOg1uXzVLbmZnaWI4STNs"}],
     };
-    else if(path.startsWith("/v1/moods/")) body=[{
-      title:"Real songs in Dance & Electronic",contents:tracks,
-    }];
+    else if(path.startsWith("/v1/moods/")) body=list;
     else if(path.startsWith("/v1/radio/")) body={tracks};
     else if(path.startsWith("/v1/search")){
       const filter=request.searchParams.get("filter")||"songs";
@@ -133,9 +131,9 @@ for(const width of [320,375,768,1024,1600]){
     await expect(page.locator(".provider-mood-grid")).toBeVisible();
     await page.getByRole("button",{name:/Dance & Electronic/}).click();
     await expect(page.locator(".provider-mood-results"))
-      .toContainText("Rivers of Sound");
-    await expect(page.locator(".provider-mood-results"))
-      .toContainText("Night Signals");
+      .toContainText("Tracks for Today");
+    await expect(page.locator(".provider-mood-results .catalog-card"))
+      .toHaveCount(1);
     await page.getByRole("button",{name:"All moods & genres"}).click();
     await assertNoDocumentOverflow(page);
 
