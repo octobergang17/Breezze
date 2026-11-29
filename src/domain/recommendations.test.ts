@@ -46,3 +46,32 @@ test("invalid IDs, bad dates and limits are ignored", () => {
 test("unpersonalized cold-start preserves real provider order", () => {
   assert.deepEqual(rankRecommendations([b, a], [], [], { nowMs: now }).map(x => x.track.id), [b.id, a.id]);
 });
+
+test("each user's history and follows reorder the same neutral public candidates differently", () => {
+  const alice = rankRecommendations([a, b, c], [], [], {
+    nowMs: now, history: [a], following: ["Artist A"],
+  });
+  const bob = rankRecommendations([a, b, c], [], [], {
+    nowMs: now, history: [b], following: ["Artist B"],
+  });
+  assert.equal(alice[0].track.id, a.id);
+  assert.equal(bob[0].track.id, b.id);
+  assert.equal(alice[0].reason, "followed artist");
+  assert.equal(bob[0].reason, "followed artist");
+});
+
+test("a fresh profile preserves public candidate order without artificial likes", () => {
+  assert.deepEqual(rankRecommendations([b, a, c], [], [], {
+    nowMs: now, history: [], following: [],
+  }).map(x=>x.track.id), [b.id,a.id,c.id]);
+});
+
+test("a user skip suppresses previously favored track without affecting other profiles", () => {
+  const skipSignals = Array.from({length:3}, () => ({
+    videoId: a.id, kind: "skip" as const, timestampMs: now,
+  }));
+  const disliked = rankRecommendations([a, b], [a], skipSignals, {nowMs:now});
+  const other = rankRecommendations([a, b], [a], [], {nowMs:now});
+  assert.equal(disliked[0].track.id, b.id);
+  assert.equal(other[0].track.id, a.id);
+});
