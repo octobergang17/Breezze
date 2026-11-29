@@ -187,6 +187,29 @@ class SourceContract(unittest.TestCase):
         self.assertEqual(dispatch(g, "/v1/charts?country=US%3Bls")[0], 400)
         self.assertEqual(dispatch(g, "/v1/credits/INVALID")[0], 400)
 
+
+    def test_signature_timestamp_used_when_upstream_supports_it(self):
+        class TimestampClient(Client):
+            def get_signatureTimestamp(self):
+                self.calls.append(("timestamp",))
+                return 19369
+            def get_song(self, v, signatureTimestamp=None):
+                self.calls.append(("song", v, signatureTimestamp))
+                return self.song
+        client = TimestampClient()
+        provider = YTMusicSource(client, direct_audio=True)
+        provider.playback(ID)
+        provider.playback(ID)
+        self.assertEqual(client.calls.count(("timestamp",)), 1)
+        self.assertEqual(client.calls[-1], ("song", ID, 19369))
+
+    def test_signature_timestamp_failure_falls_back_to_original_ytmusicapi_get_song(self):
+        class UnavailableTimestamp(Client):
+            def get_signatureTimestamp(self):
+                raise RuntimeError("No basejs timestamp")
+        provider = YTMusicSource(UnavailableTimestamp(), direct_audio=True)
+        self.assertEqual(provider.playback(ID)["provider"], "ytmusicapi")
+
     def test_source_never_overstates_verification(self):
         r = YTMusicSource(Client()).playback(ID)
         self.assertFalse(r["streamVerified"])

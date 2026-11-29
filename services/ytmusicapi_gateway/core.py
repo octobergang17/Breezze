@@ -7,6 +7,7 @@ descriptors are experimental and MUST be verified on actual devices.
 from __future__ import annotations
 
 import re
+from time import monotonic
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -158,6 +159,8 @@ class YTMusicSource:
     def __init__(self, client: Any, *, direct_audio: bool = False):
         self.client = client
         self.direct_audio = direct_audio
+        self._signature_timestamp: int | None = None
+        self._timestamp_fetched_at: float = 0.0
 
     def search(self, q: str, kind: str | None = None):
         q = search_text(q)
@@ -209,7 +212,29 @@ class YTMusicSource:
 
     def playback(self, video: str):
         video_id(video)
-        response = self.client.get_song(video)
+        # sigma67/ytmusicapi documents that its default timestamp may create
+        # invalid streaming URLs. Query the upstream timestamp once per 15 min
+        # (memory only). This is NOT a cipher-decipher/DRM bypass.
+        timestamp: int | None = self._signature_timestamp
+        if self.direct_audio and (
+            timestamp is None or monotonic() - self._timestamp_fetched_at > 900
+        ):
+            getter = getattr(self.client, "get_signatureTimestamp", None)
+            if callable(getter):
+                try:
+                    result = getter()
+                    if type(result) is int and 1 <= result <= 10_000_000:
+                        timestamp = result
+                        self._signature_timestamp = result
+                        self._timestamp_fetched_at = monotonic()
+                    else:
+                        timestamp = None
+                except Exception:
+                    timestamp = None
+        if timestamp is not None and self.direct_audio:
+            response = self.client.get_song(video, signatureTimestamp=timestamp)
+        else:
+            response = self.client.get_song(video)
         if not isinstance(response, Mapping):
             raise RuntimeError("Invalid upstream player response")
         return normalize_playback(video, response, direct_audio=self.direct_audio)
