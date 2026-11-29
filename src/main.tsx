@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
 import "./premium-v8.css";
+import "./platform-shells.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing app root");
