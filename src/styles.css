@@ -491,3 +491,11 @@
   .breezze-experience .stream-mode-options .mode-switch{font-size:9px;padding:3px 7px}
   .breezze-experience .breezze-native-surface video{max-height:35vh}
   .breezze-experience .player.expanded .breezze-native-surface video{max-height:68vh}}
+
+
+.breezze-experience .lyrics-modal{max-width:680px;width:100%;padding:25px 30px}
+.breezze-experience .lyric-lines{overflow-y:auto;max-height:min(65vh,600px);
+  padding:14px 4px;font-size:clamp(19px,2.4vw,29px);line-height:1.55;font-weight:650}
+.breezze-experience .lyric-lines p{margin:0 0 13px;color:#b3b3b3;transition:color .15s ease}
+.breezze-experience .lyric-lines p.current-line{color:#fff;text-shadow:0 0 20px #ffffff40}
+.breezze-experience .lyrics-source{border-top:1px solid #333;padding-top:10px;color:#bbb;font-size:11px}

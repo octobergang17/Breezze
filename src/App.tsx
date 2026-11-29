@@ -4,9 +4,9 @@ import { rankRecommendations } from "./domain/recommendations";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExplore, getHome, getCharts, getPlayback, getQueueContext, getArtistDetail, getAlbumDetail,
+import { getExplore, getHome, getCharts, getRelated, getLyrics, getPlayback, getQueueContext, getArtistDetail, getAlbumDetail,
   searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
-  type QueueContext, type ArtistDetail, type AlbumDetail, type Playback } from "./api/ytmusic";
+  type QueueContext, type ArtistDetail, type AlbumDetail, type Playback, type LyricSheet } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
@@ -132,6 +132,9 @@ export function App() {
   const [shelves, setShelves] = useState<Shelf[]>([]);
   const [newMusic, setNewMusic] = useState<Track[]>([]);
   const [charts, setCharts] = useState<Track[]>([]);
+  const [relatedShelves, setRelatedShelves] = useState<Shelf[]>([]);
+  const [lyrics, setLyrics] = useState<LyricSheet | null>(null);
+  const [showLyrics, setShowLyrics] = useState(false);
   const [spotlight, setSpotlight] = useState<CatalogCard[]>([]);
   const [moodTracks, setMoodTracks] = useState<Track[]>([]);
   const [searchText, setSearchText] = useState("");
@@ -253,6 +256,8 @@ export function App() {
     setWorking(true); setError("");
     setPlayerId(null);
     setStreamInfo(null);
+    setLyrics(null);
+    setRelatedShelves([]);
     setSession(previous => advanceSession(previous, { type:"SELECT", videoId: track.id, requestId }));
     try {
       const info = await getPlayback(track.id);
@@ -283,6 +288,16 @@ export function App() {
         setAlternate(context.counterpart);
         setAlternateType(context.counterpartType);
         setSourceType(context.currentType);
+        if (context.lyricsBrowseId) {
+          void getLyrics(context.lyricsBrowseId).then(value => {
+            if (requestId === requestSeq.current) setLyrics(value);
+          }).catch(() => { /* no lyrics for this source */ });
+        }
+        if (context.relatedBrowseId) {
+          void getRelated(context.relatedBrowseId).then(value => {
+            if (requestId === requestSeq.current) setRelatedShelves(value);
+          }).catch(() => { /* no related rails for this source */ });
+        }
       } catch {
         if (requestId === requestSeq.current && !preserveQueue) setQueue([track]);
       }
@@ -432,6 +447,8 @@ export function App() {
           onPlay={play} activeId={active?.id}/>)}
         <Shelf title="Global music charts" subtitle="YouTube Music charts, not a fabricated ranking"
           tracks={charts} onPlay={play} activeId={active?.id}/>
+        {relatedShelves.map((s,i)=><Shelf key={"related"+i+s.title} title={s.title}
+          tracks={s.tracks} onPlay={play} activeId={active?.id}/>)}
         <Shelf title="Explore music videos & releases" tracks={newMusic} onPlay={play} activeId={active?.id}/>
         {!!featuredArtists.length && <section className="shelf artist-spotlight">
           <h2>Artists in your music</h2><p>Genuine provider artwork and artist names</p>
@@ -712,6 +729,8 @@ export function App() {
         </div>
       </div>
       <div className="player-actions">
+        <button type="button" className="icon-plain" aria-label={showLyrics?"Hide lyrics":"Show lyrics"}
+          aria-pressed={showLyrics} onClick={()=>setShowLyrics(v=>!v)}><Glyph name="lyrics"/></button>
         <button type="button" className="icon-plain" aria-label="Add to playlist"
           onClick={()=>setPlaylistPicker(true)}><Glyph name="add-to-playlist"/></button>
         <button type="button" className="icon-plain" aria-label={showQueue?"Hide queue":"Show queue"}
@@ -755,6 +774,24 @@ export function App() {
           {sourceType&&<span> · {sourceType.replace(/_/g," ")}</span>}</div>
       </div>
     </section>}
+
+    {showLyrics&&active&&<div className="modal-shade" role="presentation"
+      onClick={()=>setShowLyrics(false)}>
+      <section role="dialog" aria-modal="true" aria-label={"Lyrics for "+active.title}
+        className="modal-card lyrics-modal" onClick={event=>event.stopPropagation()}>
+        <div className="section-toolbar"><h2>Lyrics · {active.title}</h2>
+          <button type="button" className="icon-plain" aria-label="Close lyrics"
+            onClick={()=>setShowLyrics(false)}><Glyph name="close"/></button></div>
+        {lyrics?.lines.length ? <div className="lyric-lines">
+          {lyrics.lines.map((line,index)=><p key={index} className={
+            lyrics.synchronized && line.startMs!==undefined &&
+              session.positionSeconds*1000>=line.startMs &&
+              (line.endMs===undefined||session.positionSeconds*1000<line.endMs)
+              ? "current-line" : ""}>{line.text || " "}</p>)}
+        </div>:<p className="empty">Lyrics unavailable for this track from ytmusicapi.</p>}
+        {lyrics?.source&&<p className="lyrics-source">{lyrics.source}</p>}
+      </section>
+    </div>}
 
     {playlistPicker&&active&&<div className="modal-shade" role="presentation"
       onClick={()=>setPlaylistPicker(false)}>
