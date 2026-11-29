@@ -13,6 +13,7 @@ import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
 import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
 import { LatestRequest } from "./domain/latestRequest";
 import { moveInQueue, removeFromUpNext } from "./domain/upNextQueue";
+import { CloudAccountPanel } from "./cloud/CloudAccountPanel";
 import { selectPlatformShell } from "./domain/platformShell";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
@@ -772,6 +773,24 @@ export function App() {
         mediaControlsRef.current?.seekTo(session.positionSeconds+seconds);
     },
   };
+  function restoreCloudSnapshot(snapshot: LocalLibrary) {
+    // A user-approved cloud restore must never leave the previous profile's
+    // active audio, queue, lyrics, search or pending network jobs running.
+    detailRequests.current.cancel();
+    ++requestSeq.current;
+    curatedQueueRef.current=null;playRecordedRef.current=-1;
+    setPlayerId(null);setStreamInfo(null);setCandidates([]);
+    setActive(null);setQueue([]);setQueueCursorId(null);
+    setAlternate(null);setLyrics(null);setRelatedShelves([]);
+    setShowQueue(false);setExpandedPlayer(false);setShowLyrics(false);
+    setSearchText("");setSearchResults([]);setArtistResults([]);
+    setCatalogResults([]);setArtistDetail(null);setAlbumDetail(null);
+    setSampleCards([]);setTasteState({profileId:"",tracks:[]});
+    setPersonalArtistsState({profileId:"",cards:[]});
+    setError("");setFailedPlaybackVideoId(null);
+    setSession({...idleSession});
+    setLibrary(snapshot);
+  }
   function changeProfile(id: string) {
     ++requestSeq.current;
     curatedQueueRef.current=null;
@@ -1378,7 +1397,7 @@ export function App() {
           <p>These are separate ON-DEVICE profiles, not cloud accounts. Each profile has
             its own likes, history, playlists and recommendation signals. Your Google
             Music cookies are never shared with these profiles or sent to the browser.
-            Cloud login and cross-device sync are not implemented.</p>
+            Cloud sign-in is separate and optional; local profiles work without it.</p>
           <div className="interests-settings">
             <h3>Favorite genres</h3>
             <p>Pick up to four. Breezze searches real new releases and songs for your taste.</p>
@@ -1425,6 +1444,7 @@ export function App() {
             <button type="button" className="action"
               onClick={()=>apply(l=>clearActivity(l))}><Glyph name="notifications"/> Clear activity</button></div>
         </section>
+        <CloudAccountPanel library={library} onRestore={restoreCloudSnapshot}/>
         <section className="setting-group">
           <h3>Music sources & playback capabilities</h3>
           <p>Each service grants its own playback and offline rights. A song found
@@ -1448,8 +1468,9 @@ export function App() {
           <p className="source-privacy-note">These on-device profiles are not signed-in
             Spotify, Apple or Google accounts. No provider's private login
             or developer session is shared with other Breezze users.
-            Full-length audio, cross-device sync and licensed downloads
-            require separate provider integration and device verification.</p>
+            Full-length provider audio and licensed downloads require separate
+            authorized integrations. Optional manual cloud metadata sync needs
+            configured Supabase and has not been device-verified.</p>
         </section>
       </section>}
     </main>
