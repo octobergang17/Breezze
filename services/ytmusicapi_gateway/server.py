@@ -106,7 +106,13 @@ def dispatch(source: YTMusicSource, target: str, *,
             # on these unauthenticated HTTP routes.
             if one("guest") == "1" or not source.direct_audio:
                 return 200, source.guest_playback(video)
-            return 200, source.playback(video)
+            try:
+                return 200, source.playback(video)
+            except PermissionError:
+                # A failed *experimental* player-data request should not lock
+                # public playback behind a shared developer account. The
+                # visible official iframe independently checks eligibility.
+                return 200, source.guest_playback(video)
         for prefix, action in (
             ("/v1/artist/", source.artist),
             ("/v1/album/", source.album),
