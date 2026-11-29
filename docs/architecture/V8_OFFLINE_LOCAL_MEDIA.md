@@ -65,3 +65,22 @@ background audio is implemented.
   not prevent the user from tapping Play after an autoplay restriction.
 - Test coverage includes the original file's local export filename and a
   deliberately delayed queue response with the Play control enabled.
+
+## Verified web playback checks (draft PR #27)
+
+- Chromium Playwright imports a **six-second original non-silent PCM WAV**, reloads
+  IndexedDB storage, checks duration, actual PLAYING/PAUSED events, playback
+  time advancement, seek-to-near-end and actual ENDED. This is not merely
+  asserting the existence of an `<audio>` tag or `blob:` URL.
+- Browser acceptance also covers an original synthetic WebM produced from a
+  canvas, decoded and completed in the HTML video player. No provider media
+  or copyrighted music bytes are fetched or stored for these tests.
+- An iOS/Android document-picker MIME fallback accepts only known supported
+  local-media extensions when the OS reports blank/generic MIME types. Actual
+  device decoding remains conditional on WebView codec support.
+- Physical iOS/Android, Windows/macOS/Linux WebView testing is still required.
+  Native builds are separately covered by manual, unsigned compile workflows,
+  and a green Chromium test does not stand in for hardware validation.
+
+**Commercial provider downloads remain unavailable without a provider-supported
+per-user offline entitlement and valid media-delivery integration.**

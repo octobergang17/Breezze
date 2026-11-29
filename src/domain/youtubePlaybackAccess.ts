@@ -6,16 +6,16 @@ export function explainYoutubeEmbedError(code: number | undefined): string {
     case 2:
       return "YouTube rejected this video ID. Choose another track.";
     case 5:
-      return "YouTube cannot play this video in the current HTML5 player. Try a different browser or open it on YouTube Music.";
+      return "YouTube cannot play this video in this device's HTML5 player. Try another public version inside Breezze.";
     case 100:
       return "This YouTube video is unavailable or private. Choose another track.";
     case 101:
     case 150:
-      return "This video cannot be embedded because its owner does not allow it. Open it on YouTube Music or choose another track.";
+      return "This video cannot be embedded because its owner does not allow it. Choose another version inside Breezze.";
     case 153:
       return "YouTube did not receive the required embedding client identity. Check the app's HTTPS origin/referrer configuration.";
     default:
-      return "The YouTube player could not play this track. Try another track or open it on YouTube Music.";
+      return "The YouTube player could not play this track. Try another public version inside Breezze.";
   }
 }
 

@@ -1,11 +1,9 @@
 import { test, expect } from "@playwright/test";
 
-/** A short, original silent PCM WAV constructed by the test — no copyrighted
- * music and no network provider calls. Used to test real IndexedDB Blob
- * persistence and the Breezze in-app HTML audio renderer.
- */
-function ownSilentWav(){
-  const sampleRate=8000,samples=8000;
+/** Original non-silent PCM WAV created only for this test. This checks
+ * actual decoder timing and playback, not copyrighted catalog streaming. */
+function ownToneWav(){
+  const sampleRate=16000,samples=sampleRate*6;
   const buffer=Buffer.alloc(44+samples*2);
   buffer.write("RIFF",0);
   buffer.writeUInt32LE(buffer.length-8,4);
@@ -19,6 +17,10 @@ function ownSilentWav(){
   buffer.writeUInt16LE(16,34);
   buffer.write("data",36);
   buffer.writeUInt32LE(samples*2,40);
+  for(let i=0;i<samples;i++){
+    buffer.writeInt16LE(Math.round(5000*Math.sin(2*Math.PI*440*i/sampleRate)),44+i*2);
+  }
+  if(buffer.readInt16LE(46)===0)throw new Error("Fixture unexpectedly silent");
   return buffer;
 }
 async function openOfflineLibrary(page){
@@ -40,7 +42,7 @@ test("own audio file persists offline and plays only inside Breezze",async({page
   await page.getByLabel("Choose your own audio or video file").setInputFiles({
     name:"My Original Recording.wav",
     mimeType:"audio/wav",
-    buffer:ownSilentWav(),
+    buffer:ownToneWav(),
   });
   const row=page.locator(".offline-library-row");
   await expect(row).toHaveCount(1);
@@ -61,6 +63,28 @@ test("own audio file persists offline and plays only inside Breezze",async({page
   await expect(page.locator(".media-mode-toolbar"))
     .toContainText("Local file");
   await expect(page.locator(".player-status")).not.toContainText("Public YouTube video");
+
+  // A blob: URL alone is NOT proof of audible media. Verify genuine decoder
+  // READY and PLAYING events, time progression, pause, seek and natural end.
+  const audio=page.locator(".breezze-native-surface audio");
+  await expect.poll(()=>audio.evaluate(element=>element.readyState)).toBeGreaterThanOrEqual(1);
+  const duration=await audio.evaluate(element=>element.duration);
+  expect(duration).toBeGreaterThan(5.9);
+  expect(duration).toBeLessThan(6.1);
+  const transport=page.locator(".play-toggle");
+  if(await transport.getAttribute("aria-label")!=="Pause")await transport.click();
+  await expect(page.locator(".player-status")).toContainText("Playback: playing");
+  await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeGreaterThan(0.12);
+  await transport.click();
+  await expect(page.locator(".player-status")).toContainText("Playback: paused");
+  const held=await audio.evaluate(element=>element.currentTime);
+  await page.waitForTimeout(300);
+  expect(await audio.evaluate(element=>element.currentTime)).toBeLessThan(held+0.08);
+  await transport.click();
+  await expect(page.locator(".player-status")).toContainText("Playback: playing");
+  await audio.evaluate(element=>{element.currentTime=element.duration-0.7;});
+  await expect(page.locator(".player-status")).toContainText("Playback: ended",{timeout:6000});
+  expect(await audio.evaluate(element=>element.ended)).toBe(true);
 
   // Device library remains editable even after the player has been opened.
   await page.getByRole("button",{name:"Minimize Now Playing"}).first().click();

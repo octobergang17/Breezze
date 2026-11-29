@@ -25,6 +25,14 @@ const MIMES = new Set([
   "audio/webm", "audio/wav", "audio/x-wav", "audio/flac",
   "video/mp4", "video/webm",
 ]);
+// The iOS Files and Android documents pickers may supply an empty or generic
+// MIME even for local recordings. Infer only a small list of safe media
+// extensions in that case; actual decoding still uses canPlayType() + events.
+const BY_EXTENSION: Readonly<Record<string,string>> = {
+  mp3:"audio/mpeg",m4a:"audio/mp4",wav:"audio/wav",
+  ogg:"audio/ogg",oga:"audio/ogg",flac:"audio/flac",
+  webm:"video/webm",mp4:"video/mp4",
+};
 export function isOfflineMediaId(id: string): boolean {return ID.test(id)}
 export function validateOfflineFile(file: Pick<File,"size"|"type"|"name">):{
   kind:"audio"|"video";mimeType:string;title:string;
@@ -32,7 +40,10 @@ export function validateOfflineFile(file: Pick<File,"size"|"type"|"name">):{
   if (!file || !Number.isSafeInteger(file.size) ||
       file.size <= 0 || file.size > MAX_LOCAL_FILE_BYTES)
     throw new Error("Select an audio/video file between 1 byte and 150 MB.");
-  const mimeType=file.type.toLowerCase().split(";")[0].trim();
+  const declared=file.type.toLowerCase().split(";")[0].trim();
+  const extension=file.name.split(".").pop()?.toLowerCase()??"";
+  const mimeType=(declared===""||declared==="application/octet-stream")
+    ? (BY_EXTENSION[extension]??declared) : declared;
   if (!MIMES.has(mimeType))
     throw new Error("Unsupported audio/video format. Use MP3, M4A, WAV, OGG, FLAC, MP4 or WebM.");
   const title=file.name.replace(/\.[^./\\]+$/,"").trim().slice(0,150);

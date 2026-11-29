@@ -100,12 +100,18 @@ class SourceContract(unittest.TestCase):
         self.assertFalse(data["streamVerified"])
         self.assertEqual(client.calls, [])
 
-    def test_explicit_direct_experiment_keeps_login_failure_visible(self):
+    def test_direct_experiment_login_failure_does_not_block_guest_embed(self):
         class AuthBlocked(Client):
             def get_song(self, v):
                 raise PermissionError("LOGIN_REQUIRED")
         source = YTMusicSource(AuthBlocked(), direct_audio=True)
-        self.assertEqual(dispatch(source, f"/v1/playback/{ID}")[0], 502)
+        code, result = dispatch(source, f"/v1/playback/{ID}")
+        self.assertEqual(code, 200)
+        self.assertEqual(result["mode"], "embedded_video_attempt")
+        self.assertEqual(result["status"], "GUEST_PUBLIC_UNVERIFIED")
+        self.assertTrue(result["requiresPlayerConfirmation"])
+        self.assertFalse(result["streamVerified"])
+        self.assertNotIn("audio", result)
 
     def test_login_required_uses_official_player_only_as_unverified_attempt(self):
         r = normalize_playback(ID, {"playabilityStatus": {"status": "LOGIN_REQUIRED"}})

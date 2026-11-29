@@ -53,6 +53,7 @@ def dispatch(source: YTMusicSource, target: str, *,
         allowed_params = {
             "/health": frozenset(),
             "/ready": frozenset(),
+            "/v1/catalog-status": frozenset(),
             "/v1/search": frozenset(("q", "filter")),
             "/v1/suggestions": frozenset(("q",)),
             "/v1/home": frozenset(("limit",)),
@@ -76,6 +77,19 @@ def dispatch(source: YTMusicSource, target: str, *,
         one = lambda key, default="": q.get(key, [default])[0]
         if uri.path == "/health":
             return 200, {"ok": True, "source": "ytmusicapi", "mediaStored": False, "authentication": "public-only"}
+        if uri.path == "/v1/catalog-status":
+            native = getattr(source.client, "native", None)
+            stats = native.public_page_stats() if native is not None else {}
+            # Diagnostics expose aggregate public-page counts ONLY; no search
+            # strings, IDs, tokens, user history, media URLs or credentials.
+            return 200, {
+                "engine": "breezze-native-guest" if native is not None else "public-legacy",
+                "authentication": "public-only",
+                "publicMetadataOnly": True,
+                "audioVerified": False,
+                "offlineCatalogAvailable": False,
+                "publicPageCache": stats,
+            }
         if uri.path == "/v1/search":
             return 200, source.search(one("q"), one("filter", None))
         if uri.path == "/v1/suggestions":
@@ -106,7 +120,13 @@ def dispatch(source: YTMusicSource, target: str, *,
             # on these unauthenticated HTTP routes.
             if one("guest") == "1" or not source.direct_audio:
                 return 200, source.guest_playback(video)
-            return 200, source.playback(video)
+            try:
+                return 200, source.playback(video)
+            except PermissionError:
+                # A failed *experimental* player-data request should not lock
+                # public playback behind a shared developer account. The
+                # visible official iframe independently checks eligibility.
+                return 200, source.guest_playback(video)
         for prefix, action in (
             ("/v1/artist/", source.artist),
             ("/v1/album/", source.album),
@@ -253,7 +273,15 @@ def main():
     # They are not equivalent to licensed streaming or reliable audio.
     direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "0") == "1"
     from ytmusicapi import YTMusic
-    public_source = YTMusicSource(YTMusic(), direct_audio=direct)
+    # Breezze's anonymous native parser owns public search and suggestions by
+    # default. Other public routes remain on the existing guest-only provider
+    # until their contract tests and response parsers are migrated.
+    # This does NOT bypass private libraries, subscription or media rights.
+    public_client = YTMusic()
+    if os.getenv("BREEZZE_NATIVE_GUEST_DISCOVERY", "1") != "0":
+        from .native_guest import NativeFirstPublicClient, NativeGuestDiscovery
+        public_client = NativeFirstPublicClient(NativeGuestDiscovery(), public_client)
+    public_source = YTMusicSource(public_client, direct_audio=direct)
     # Private browser/OAuth authentication is ONLY supported in the
     # developer's separate auth_probe.py CLI. Never read it into an HTTP server.
     try:
@@ -266,7 +294,7 @@ def main():
     except ValueError as exc:
         raise SystemExit("Invalid Breezze gateway limits: " + str(exc)) from None
     httpd = ThreadingHTTPServer((host, port), handler)
-    print(f"Breezze ytmusicapi gateway listening at http://{host}:{port} (no media storage)")
+    print(f"Breezze public music gateway listening at http://{host}:{port} (native-first discovery, no media storage)")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

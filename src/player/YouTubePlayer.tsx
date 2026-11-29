@@ -131,6 +131,19 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
     }
     let abandoned = false;
     let timer: ReturnType<typeof setInterval> | null = null;
+    let readyTimer: ReturnType<typeof setTimeout> | null = null;
+    let startupTimer: ReturnType<typeof setTimeout> | null = null;
+    let didReady = false;
+    let didPlay = false;
+    // A loaded script is not a ready player; a ready player is not audio.
+    // Avoid an indefinitely spinning "Preparing playback" on native WebViews.
+    readyTimer = setTimeout(() => {
+      if (abandoned || didReady) return;
+      latestSignal.current({
+        type: "ERROR",
+        message: "The YouTube player did not become ready. Retry or try another version.",
+      });
+    }, 18000);
     void obtainPlayerAPI().then(api => {
       if (abandoned) return;
       const instance = new api.Player(element, {
@@ -144,9 +157,21 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
         events: {
           onReady: event => {
             if (abandoned) return;
+            didReady = true;
+            if (readyTimer) clearTimeout(readyTimer);
+            readyTimer = null;
             try { event.target.setVolume(clampPlayerVolume(latestVolume.current)); }
             catch { /* SDK may not support it on this device. */ }
             latestSignal.current({ type: "READY" });
+            // Some WebViews don't emit onAutoplayBlocked. A real PLAYING
+            // event is still required before declaring sound/video started.
+            startupTimer = setTimeout(() => {
+              if (abandoned || didPlay) return;
+              latestSignal.current({
+                type: "AUTOPLAY_BLOCKED",
+                message: "The video has not started. Press Play to continue or try another version.",
+              });
+            }, 12000);
             timer = setInterval(() => {
               if (!player.current) return;
               try {
@@ -163,15 +188,30 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
               1: "PLAYING", 2: "PAUSED", 3: "BUFFERING", 0: "ENDED",
             };
             const state = event.data === undefined ? undefined : mapping[event.data];
+            if (state === "PLAYING") {
+              didPlay = true;
+              if (startupTimer) clearTimeout(startupTimer);
+              startupTimer = null;
+            } else if (state === "PAUSED") {
+              // Manual/provider pause is not evidence that autoplay failed.
+              if (startupTimer) clearTimeout(startupTimer);
+              startupTimer = null;
+            }
             if (state) latestSignal.current({ type: state });
           },
           onError: event => {
+            if (startupTimer) clearTimeout(startupTimer);
+            startupTimer = null;
+            if (readyTimer) clearTimeout(readyTimer);
+            readyTimer = null;
             if (!abandoned) latestSignal.current({
               type: "ERROR",
               message: explainYoutubeEmbedError(event.data),
             });
           },
           onAutoplayBlocked: () => {
+            if (startupTimer) clearTimeout(startupTimer);
+            startupTimer = null;
             if (!abandoned) latestSignal.current({
               type: "AUTOPLAY_BLOCKED", message: "Autoplay was blocked. Tap play to start music.",
             });
@@ -180,12 +220,16 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
       });
       player.current = instance;
     }).catch(error => {
+      if (readyTimer) clearTimeout(readyTimer);
+      readyTimer = null;
       if (!abandoned) latestSignal.current({
         type: "ERROR", message: error instanceof Error ? error.message : "Player failed",
       });
     });
     return () => {
       abandoned = true;
+      if (readyTimer) clearTimeout(readyTimer);
+      if (startupTimer) clearTimeout(startupTimer);
       if (timer) clearInterval(timer);
       try { player.current?.destroy(); } catch { /* Native WebView may have stopped */ }
       player.current = null;
