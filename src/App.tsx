@@ -698,6 +698,34 @@ export function App() {
     const tracks=offlineEntries.map(offlineTrack);
     void play(offlineTrack(entry),0,false,tracks);
   }
+  async function exportOfflineFile(entry:OfflineMediaEntry) {
+    // Only export the original media explicitly imported into this profile.
+    // Never turn a ytmusicapi metadata result or video URL into a download.
+    if(offlineBusy)return;
+    setOfflineBusy(true);setOfflineError(null);
+    try {
+      const saved=await openLocalMedia(entry.id,profile.id);
+      const suffix:Record<string,string>={
+        "audio/mpeg":".mp3","audio/mp4":".m4a","audio/x-m4a":".m4a",
+        "audio/ogg":".ogg","audio/webm":".webm","audio/wav":".wav",
+        "audio/x-wav":".wav","audio/flac":".flac",
+        "video/mp4":".mp4","video/webm":".webm",
+      };
+      const name=saved.entry.title.replace(/[<>:"/\\|?*\\x00-\\x1f]/g,"_").slice(0,120) || "Breezze local media";
+      const objectUrl=URL.createObjectURL(saved.blob);
+      try {
+        const link=document.createElement("a");
+        link.href=objectUrl;link.download=name+(suffix[saved.entry.mimeType]||".bin");
+        link.style.display="none";document.body.appendChild(link);
+        try{link.click()}finally{link.remove()}
+      }finally{
+        // Preserve the object URL long enough for browser download startup.
+        window.setTimeout(()=>URL.revokeObjectURL(objectUrl),30_000);
+      }
+    }catch(problem){
+      setOfflineError(problem instanceof Error?problem.message:"Local copy export failed.");
+    }finally{setOfflineBusy(false)}
+  }
   async function startSongRadio() {
     if(!active||isOfflineMediaId(active.id)||radioLoading)return;
     const currentId=active.id;
@@ -1491,7 +1519,8 @@ export function App() {
           <OfflineLibraryPanel entries={offlineEntries} loading={offlineLoading}
             busy={offlineBusy} error={offlineError}
             onImport={file=>void importOfflineFile(file)}
-            onPlay={playOfflineFile} onRemove={entry=>void deleteOfflineFile(entry)}/>}
+            onPlay={playOfflineFile} onExport={entry=>void exportOfflineFile(entry)}
+            onRemove={entry=>void deleteOfflineFile(entry)}/>}
         {(libraryView==="all"||libraryView==="liked")&&
           <section className="platform-library-subsection">
             <Shelf title="Liked Songs" tracks={profile.favorites} onPlay={play} activeId={active?.id}/>
