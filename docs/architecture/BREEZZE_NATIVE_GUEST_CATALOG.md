@@ -9,11 +9,12 @@ account**, not a media downloader, and not a full replacement for YouTube Music.
 - Anonymous catalog search (songs, videos, artists, albums and playlists),
   provider-backed IDs, artwork and artist metadata. No email, password,
   OAuth token, browser cookie or personal library is requested.
-- Anonymous search suggestions; both features use web-client configuration
-  obtained at runtime from `https://music.youtube.com/`. Neither depends
-  on a pinned vendor API key.
+- Anonymous search suggestions; these read-only endpoints use the publicly
+  documented WEB_REMIX client identifier and a date-based client version.
+  The public protocol key is **not** a user's Google credential or a secret.
+  Avoiding the homepage configuration fetch removes a fragile extra request.
 - A bounded JSON response reader, an eight-second per-network-call timeout,
-  bounded renderer scanning, validation/deduplication, configuration caching,
+  bounded renderer scanning, validation/deduplication, an optional configuration-bootstrap cache,
   and predictable failure instead of displaying `LOGIN_REQUIRED` for public
   discovery.
 - The running gateway uses this independent client **first** by default;
