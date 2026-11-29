@@ -8,6 +8,7 @@ import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
 import { nextQueueCursor, resolveQueueCursor } from "./domain/queueCursor";
+import { clampPlayerVolume } from "./domain/playerVolume";
 import { bindMediaSessionActions, getMediaSession, updateMediaSessionMetadata,
   updateMediaSessionPosition, type MediaTransportControls } from "./domain/mediaSession";
 import { nextCandidate, restoreQueue, transportCandidates,
@@ -227,6 +228,7 @@ export function App() {
   const [expandedPlayer, setExpandedPlayer] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
   const [repeatOne, setRepeatOne] = useState(false);
+  const [volume,setVolume] = useState(100);
   const player = useRef<YouTubePlayerHandle | null>(null);
   const requestSeq = useRef(0);
   const mediaControlsRef = useRef<MediaTransportControls | null>(null);
@@ -1254,6 +1256,14 @@ export function App() {
         </div>
       </div>
       <div className="player-actions">
+        <label className="player-volume-control" htmlFor="breezze-volume"
+          aria-label="Breezze playback volume">
+          <Glyph name={volume===0?"volume-off":"volume"}/>
+          <input id="breezze-volume" type="range" min={0} max={100} step={1}
+            value={volume} aria-label="Playback volume"
+            onChange={event=>setVolume(clampPlayerVolume(Number(event.target.value)))}/>
+          <span>{volume}%</span>
+        </label>
         <button type="button" className="icon-plain" aria-label={showLyrics?"Hide lyrics":"Show lyrics"}
           aria-pressed={showLyrics} onClick={()=>setShowLyrics(v=>!v)}><Glyph name="lyrics"/></button>
         <button type="button" className="icon-plain" aria-label="Add to playlist"
@@ -1294,13 +1304,14 @@ export function App() {
             },0,false)}/> :
           playerId && activeCandidate?.mode === "embed"
           ? <YouTubePlayer ref={player} key={playerId+"-"+session.requestId+"-embed"}
-              videoId={playerId} startSeconds={resumeAt} onSignal={signal=>{
+              videoId={playerId} startSeconds={resumeAt} volume={volume} onSignal={signal=>{
                 handleMediaSignal(signal,candidateIndex,session.requestId);
               }}/>
           : playerId && activeCandidate?.stream
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
                 stream={activeCandidate.stream}
-                kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} onSignal={signal=>{
+                kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt}
+                volume={volume} onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex,session.requestId);
                 }}/>
             : <div className="in-app-player-loading" role="status">
