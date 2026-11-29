@@ -915,3 +915,21 @@
   .breezze-experience .home-mix-play,
   .breezze-experience .card-play-indicator{transition:none;transform:none}
 }
+
+
+/* Mixed upstream Home shelves include navigable albums, artists and playlists. */
+.breezze-experience .home-source-cards{margin:14px 0 0}
+.breezze-experience .home-source-cards .catalog-card{
+  transition:transform .16s ease;min-height:44px;
+}
+.breezze-experience .home-source-cards .catalog-card:hover{
+  transform:translateY(-2px);
+}
+.breezze-experience .home-playlist-art .custom-art{
+  grid-row:1 / -1;grid-column:1 / -1;width:100%;height:100%;object-fit:cover;
+}
+@media(prefers-reduced-motion:reduce){
+  .breezze-experience .home-source-cards .catalog-card{
+    transition:none;transform:none!important;
+  }
+}
