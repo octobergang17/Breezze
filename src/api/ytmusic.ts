@@ -109,3 +109,64 @@ export async function getPlayback(id: string): Promise<Playback> {
     streamVerified: raw.streamVerified === true,
   };
 }
+
+
+/** Metadata grouping for artist-first searches. No other provider is used. */
+export type CatalogCategory = "songs" | "videos" | "artists" | "albums" | "playlists";
+export interface CatalogCard {
+  id: string;
+  title: string;
+  subtitle: string;
+  artwork: string | null;
+  category: CatalogCategory;
+  playable: boolean;
+}
+export async function searchCatalog(
+  query: string, category: CatalogCategory, signal?: AbortSignal,
+): Promise<CatalogCard[]> {
+  if (!query.trim()) return [];
+  const data = await getJson("/v1/search?filter=" + category + "&q=" +
+    encodeURIComponent(query.trim()), signal);
+  if (!Array.isArray(data)) return [];
+  return data.slice(0, 60).flatMap(raw => {
+    const item = object(raw);
+    if (!item) return [];
+    const videoId = typeof item.videoId === "string" && idPattern.test(item.videoId) ? item.videoId : "";
+    const browseId = typeof item.browseId === "string" ? item.browseId : "";
+    const id = videoId || browseId;
+    const title = typeof item.title === "string" ? item.title :
+      typeof item.artist === "string" ? item.artist : "";
+    if (!id || !title) return [];
+    const artists = Array.isArray(item.artists) ? item.artists.map(a => object(a)?.name)
+      .filter((x): x is string => typeof x === "string") : [];
+    const subtitle = artists.join(", ") || (typeof item.type === "string" ? item.type : category);
+    return [{
+      id, title, subtitle, category, artwork: firstArtwork(item), playable: !!videoId,
+    }];
+  });
+}
+export interface QueueContext { tracks: Track[]; counterpart: Track | null }
+/** ytmusicapi get_watch_playlist may provide track.counterpart for audio/video IDs. */
+export async function getQueueContext(id: string): Promise<QueueContext> {
+  if (!idPattern.test(id)) throw new Error("Invalid track");
+  const raw = object(await getJson("/v1/queue/" + id));
+  const tracks = tracksFrom(raw);
+  const items = Array.isArray(raw?.tracks) ? raw.tracks : [];
+  const current = items.map(object).find(item => item?.videoId === id);
+  const candidate = object(current?.counterpart) ?? object(raw?.counterpart);
+  const counterpart = candidate ? toTrack(candidate) : null;
+  return { tracks, counterpart: counterpart?.id !== id ? counterpart : null };
+}
+export interface ArtistDetail {
+  id: string; title: string; artwork: string | null; tracks: Track[];
+}
+export async function getArtistDetail(id: string): Promise<ArtistDetail> {
+  if (!/^[A-Za-z0-9_-]{4,160}$/.test(id)) throw new Error("Invalid artist");
+  const data = object(await getJson("/v1/artist/" + id));
+  const songs = object(data?.songs);
+  return {
+    id, title: typeof data?.name === "string" ? data.name : "Artist",
+    artwork: data ? firstArtwork(data) : null,
+    tracks: tracksFrom(songs?.results ?? data?.songs ?? data?.topResults),
+  };
+}
