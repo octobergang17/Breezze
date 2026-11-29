@@ -194,6 +194,21 @@ def parse_suggestions(response: Any) -> list[str]:
     return found
 
 
+def _page_metadata(response: Any, generic: str) -> tuple[str, list[dict[str, str]]]:
+    """Read visible provider page headers, not a guessed playlist or album title."""
+    for obj in _walk(response):
+        for kind in ("musicDetailHeaderRenderer",
+                     "musicEditablePlaylistDetailHeaderRenderer",
+                     "musicResponsiveHeaderRenderer",
+                     "musicImmersiveHeaderRenderer"):
+            header = obj.get(kind)
+            if isinstance(header, dict):
+                title = _text(_path(header, "title", "runs"))
+                if title:
+                    return title, _thumbnail(header)
+    return generic, []
+
+
 class NativeGuestDiscovery:
     """Small independent InnerTube client with no per-user Google login.
 
@@ -227,7 +242,7 @@ class NativeGuestDiscovery:
     @staticmethod
     def _post_json(endpoint: str, payload: dict[str, Any], key: str, version: str) -> Any:
         # The URL is never influenced by a user query, token, or track metadata.
-        assert endpoint in ("search", "music/get_search_suggestions")
+        assert endpoint in ("search", "music/get_search_suggestions", "browse")
         url = BASE_URL + "/youtubei/v1/" + endpoint + "?" + urlencode({
             "key": key, "prettyPrint": "false",
         })
@@ -284,6 +299,30 @@ class NativeGuestDiscovery:
             "input": query.strip(),
         }))
 
+    def get_playlist(self, playlistId: str, limit: int = 40) -> dict[str, Any]:
+        """A PUBLIC playlist only; a private playlist may legitimately fail."""
+        if (not isinstance(playlistId, str) or not
+                re.fullmatch(r"^(?:VL)?(?:PL|OLAK5uy_|RD)[A-Za-z0-9_-]{8,180}$", playlistId) or
+                type(limit) is not int or not 1 <= limit <= 100):
+            raise ValueError("Invalid public playlist request")
+        browse_id = playlistId if playlistId.startswith("VL") else "VL" + playlistId
+        page = self._request("browse", {"browseId": browse_id})
+        tracks = [entry for entry in parse_search(page) if "videoId" in entry]
+        if not tracks:
+            raise GuestDiscoveryUnavailable("Public playlist has no readable track renderers")
+        title, thumbnails = _page_metadata(page, "Playlist")
+        return {"title": title, "thumbnails": thumbnails, "tracks": tracks[:limit]}
+
+    def get_album(self, browseId: str) -> dict[str, Any]:
+        if not isinstance(browseId, str) or not BROWSE.fullmatch(browseId):
+            raise ValueError("Invalid public album request")
+        page = self._request("browse", {"browseId": browseId})
+        tracks = [entry for entry in parse_search(page) if "videoId" in entry]
+        if not tracks:
+            raise GuestDiscoveryUnavailable("Public album has no readable track renderers")
+        title, thumbnails = _page_metadata(page, "Album")
+        return {"title": title, "thumbnails": thumbnails, "tracks": tracks}
+
 
 class NativeFirstPublicClient:
     """Native anonymous search first; existing public client covers unported routes.
@@ -306,6 +345,18 @@ class NativeFirstPublicClient:
             return self.native.get_search_suggestions(query)
         except GuestDiscoveryUnavailable:
             return self.legacy.get_search_suggestions(query)
+
+    def get_playlist(self, playlistId: str, limit: int = 40):
+        try:
+            return self.native.get_playlist(playlistId, limit=limit)
+        except GuestDiscoveryUnavailable:
+            return self.legacy.get_playlist(playlistId=playlistId, limit=limit)
+
+    def get_album(self, browseId: str):
+        try:
+            return self.native.get_album(browseId)
+        except GuestDiscoveryUnavailable:
+            return self.legacy.get_album(browseId)
 
     def __getattr__(self, method: str) -> Any:
         return getattr(self.legacy, method)
