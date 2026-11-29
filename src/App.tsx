@@ -66,26 +66,37 @@ function TrackRow({ track, active, onPlay, onLike, liked }: {
     {track.duration && <span className="duration">{track.duration}</span>}
   </div>;
 }
-function TrackCards({ tracks, onPlay, activeId }: { tracks: Track[];
-  onPlay: (t: Track) => void; activeId?: string }) {
-  return <div className="card-grid">
-    {tracks.map(track => <button type="button" key={track.id}
-      className={"music-card" + (activeId === track.id ? " selected" : "")}
-      onClick={() => onPlay(track)} aria-label={"Play " + track.title + " by " + track.artist}>
-      <span className="artwork"><Cover track={track}/></span>
-      <strong title={track.title}>{track.title}</strong>
-      <span title={track.artist}>{track.artist}</span>
-    </button>)}
+function TrackCards({ tracks, onPlay, activeId, onPin, pinned }: {
+  tracks: Track[];
+  onPlay: (t: Track) => void; activeId?: string;
+  onPin?: (t:Track)=>void; pinned?: ReadonlySet<string>;
+}) {
+  return <div className="card-grid" role="list">
+    {tracks.map(track => <article role="listitem" key={track.id}
+      className={"music-card" + (activeId === track.id ? " selected" : "")}>
+      <button type="button" className="music-card-main"
+        onClick={() => onPlay(track)} aria-label={"Play " + track.title + " by " + track.artist}>
+        <span className="artwork"><Cover track={track}/></span>
+        <span className="card-play-indicator" aria-hidden="true"><Glyph name="play"/></span>
+        <strong title={track.title}>{track.title}</strong>
+        <span className="music-card-artist" title={track.artist}>{track.artist}</span>
+      </button>
+      {onPin && <button type="button" className="card-pin-action"
+        onClick={()=>onPin(track)} aria-pressed={pinned?.has(track.id)??false}
+        aria-label={(pinned?.has(track.id)?"Unpin ":"Pin ")+track.title+" to Speed Dial"}>
+        <Glyph name="pin"/>
+      </button>}
+    </article>)}
   </div>;
 }
-function Shelf({ title, subtitle, tracks, onPlay, activeId }: {
+function Shelf({ title, subtitle, tracks, onPlay, activeId, onPin, pinned }: {
   title: string; subtitle?: string; tracks: Track[]; onPlay: (track: Track) => void;
-  activeId?: string;
+  activeId?: string; onPin?: (track:Track)=>void; pinned?: ReadonlySet<string>;
 }) {
   if (!tracks.length) return null;
   return <section className="shelf">
     <div className="shelf-heading"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div></div>
-    <TrackCards tracks={tracks} onPlay={onPlay} activeId={activeId}/>
+    <TrackCards tracks={tracks} onPlay={onPlay} activeId={activeId} onPin={onPin} pinned={pinned}/>
   </section>;
 }
 function LoadingShelves() {
