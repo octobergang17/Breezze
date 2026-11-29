@@ -64,6 +64,10 @@ def dispatch(source: YTMusicSource, target: str, *,
             raise ProviderInputError("Unsupported request argument")
         if (uri.path.startswith("/v1/moods/") or uri.path.startswith("/v1/radio/")) and q:
             raise ProviderInputError("Unexpected parameters on music discovery route")
+        if uri.path.startswith("/v1/artist-releases/") and (
+            set(q) != {"kind"} or q["kind"][0] not in ("songs", "videos", "albums", "singles")
+        ):
+            raise ProviderInputError("Invalid artist release selector")
         if uri.path.startswith("/v1/playback/") and not q.keys() <= {"guest"}:
             raise ProviderInputError("Unsupported playback option")
         if (uri.path.startswith("/v1/playback/") and "guest" in q and
@@ -88,6 +92,10 @@ def dispatch(source: YTMusicSource, target: str, *,
             return 200, source.mood_shelves(uri.path[len("/v1/moods/"):])
         if uri.path.startswith("/v1/radio/"):
             return 200, source.song_radio(uri.path[len("/v1/radio/"):])
+        if uri.path.startswith("/v1/artist-releases/"):
+            return 200, source.artist_releases(
+                uri.path[len("/v1/artist-releases/"):], one("kind")
+            )
         # This public-video option never accesses any private session.
         if uri.path.startswith("/v1/playback/") and one("guest") == "1":
             return 200, source.guest_playback(uri.path[len("/v1/playback/"):])
