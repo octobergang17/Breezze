@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
@@ -7,7 +8,7 @@ import { getExplore, getHome, getPlayback, getQueue, searchSongs, type Shelf, ty
 type Tab = "home" | "new" | "library" | "search";
 const FAVORITES_KEY = "breezze.v8.favorites";
 const HISTORY_KEY = "breezze.v8.history";
-const NAV: { id: Tab; name: string; icon: string }[] = [
+const NAV: { id: Tab; name: string; icon: BreezzeIconName }[] = [
   { id: "home", name: "Home", icon: "home" },
   { id: "new", name: "New", icon: "new" },
   { id: "library", name: "Library", icon: "library" },
@@ -33,15 +34,14 @@ function message(e: unknown) { return e instanceof Error ? e.message : "Unknown 
 function Cover({ track }: { track: Track }) {
   return track.artwork ? <img src={track.artwork} loading="lazy" alt="" /> :
     <span className="no-cover" aria-hidden="true">
-      <img className="empty-mark" src="/brand/breezze-mark-monochrome-bnote.svg" alt=""/>
+      <img className="empty-mark" src="/brand/breezze-symbol-white.svg" alt=""/>
     </span>;
 }
 
-function NavIcon({ name }: { name: string }) {
-  // External source SVG uses currentColor; an alpha mask inherits the active
-  // white/gray Breezze control tint without editing the official asset.
-  const url = `url("/icons/${name}.svg")`;
-  return <span className="nav-symbol" style={{ maskImage: url, WebkitMaskImage: url }} aria-hidden="true"/>;
+function NavIcon({ name }: { name: BreezzeIconName }) {
+  // Static monochrome SVG <img> renders in Android, WKWebView, WebView2,
+  // WebKitGTK, and browsers without Apple-only SF Symbols or CSS masks.
+  return <img className="nav-symbol" src={iconUrl(name)} alt="" aria-hidden="true"/>;
 }
 
 function TrackGrid({ tracks, onPlay, playingId }: { tracks: Track[]; onPlay: (track: Track) => void; playingId: string | null }) {
@@ -172,7 +172,7 @@ export function App() {
   return <div className="app">
     <aside className="sidebar" aria-label="Main navigation">
       <div className="wordmark">
-        <img src="/brand/breezze-lockup-ui.svg" alt="Breezze" className="brand-lockup" width="160" height="40"/>
+        <img src="/brand/breezze-logo-white.svg" alt="Breezze" className="brand-lockup" width="160" height="40"/>
       </div>
       <nav className="nav-items" aria-label="Primary">
         {NAV.map(item => <button key={item.id} type="button"
@@ -187,7 +187,7 @@ export function App() {
     <main id="main" className="main">
       <header className="top-bar">
         <div><div className="mobile-brand">
-          <img src="/brand/breezze-lockup-ui.svg" alt="Breezze" width="116" height="29"/>
+          <img src="/brand/breezze-logo-white.svg" alt="Breezze" width="116" height="29"/>
         </div><span className="eyebrow">YOUR MUSIC EXPERIENCE</span><h1>
           {tab === "home" ? "Listen now" : tab === "new" ? "Explore" : tab === "library" ? "Your library" : "Search"}
         </h1></div>
@@ -258,11 +258,13 @@ export function App() {
       <div className="player-details"><div className="small-art"><Cover track={active}/></div>
         <div className="player-title"><strong>{active.title}</strong><span>{active.artist}</span></div>
         <button className="icon-button" type="button" aria-label={starred.has(active.id) ? "Unlike track" : "Like track"}
-          aria-pressed={starred.has(active.id)} onClick={toggleFavorite}>{starred.has(active.id) ? "♥" : "♡"}</button></div>
+          aria-pressed={starred.has(active.id)} onClick={toggleFavorite}>
+          <NavIcon name={starred.has(active.id) ? "heart-filled" : "heart"}/>
+        </button></div>
       <div className="transport">
         <button type="button" aria-label="Previous track" disabled={!previousTrack || working}
           onClick={() => { if (previousTrack) void play(previousTrack); }}>
-          <span className="transport-glyph previous-glyph" aria-hidden="true"/>
+          <img className="transport-glyph previous-glyph" src="/icons/skip-previous.svg" alt="" aria-hidden="true"/>
         </button>
         <button type="button" className="play-toggle"
           onClick={() => {
@@ -271,11 +273,11 @@ export function App() {
           }}
           aria-label={session.phase === "playing" ? "Pause music" : "Play music"}
           disabled={working || session.phase === "error"}>
-          <span className={session.phase === "playing" ? "transport-glyph pause-glyph" : "transport-glyph play-glyph"} aria-hidden="true"/>
+          <img className="transport-glyph" src={iconUrl(session.phase === "playing" ? "pause" : "play")} alt="" aria-hidden="true"/>
         </button>
         <button type="button" aria-label="Next track" disabled={!nextTrack || working}
           onClick={() => { if (nextTrack) void play(nextTrack); }}>
-          <span className="transport-glyph next-glyph" aria-hidden="true"/>
+          <img className="transport-glyph next-glyph" src="/icons/skip-next.svg" alt="" aria-hidden="true"/>
         </button>
       </div>
       <div className="video">
