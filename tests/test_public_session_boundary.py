@@ -7,6 +7,7 @@ from services.ytmusicapi_gateway.server import dispatch, make_handler
 
 
 class PublicSource:
+    direct_audio = False
     def search(self, *args): return [{"id": "public-search"}]
     def home(self, *args): return [{"title": "Public home"}]
     def charts(self, *args): return {"public": True}
@@ -53,13 +54,26 @@ class PrivateSessionIsolationTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertNotEqual(actual["mode"], "private-player")
         self.assertEqual(dispatch(public, "/v1/playback/abcdefghijk",
-                                  playback_source=private)[1]["mode"], "public-player")
+                                  playback_source=private)[1]["mode"], "guest")
 
     def test_default_still_supports_guest_without_optional_private_client(self):
         status, actual = dispatch(PublicSource(), "/v1/playback/abcdefghijk")
         self.assertEqual(status, 200)
-        self.assertEqual(actual["mode"], "public-player")
+        self.assertEqual(actual["mode"], "guest")
 
+
+    def test_explicit_public_direct_experiment_cannot_access_private_player(self):
+        class ExperimentalPublicSource(PublicSource):
+            direct_audio = True
+        public, private = ExperimentalPublicSource(), PrivateSource()
+        status, response = dispatch(public, "/v1/playback/abcdefghijk",
+                                    playback_source=private)
+        self.assertEqual(status, 200)
+        self.assertEqual(response["mode"], "public-player")
+        status, response = dispatch(public, "/v1/playback/abcdefghijk?guest=1",
+                                    playback_source=private)
+        self.assertEqual(status, 200)
+        self.assertEqual(response["mode"], "guest")
 
     def test_loopback_server_rejects_rebinding_and_cross_site_requests(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(
@@ -79,7 +93,7 @@ class PrivateSessionIsolationTests(unittest.TestCase):
         try:
             good, body = get("/v1/playback/abcdefghijk")
             self.assertEqual(good, 200)
-            self.assertIn("public-player", body)
+            self.assertIn('"guest"', body)
             self.assertNotIn("private-player", body)
             status, body = get("/v1/playback/abcdefghijk",
                                {"Host": "attacker.example:8765"})
