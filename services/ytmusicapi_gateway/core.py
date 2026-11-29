@@ -202,7 +202,7 @@ class YTMusicSource:
         """
         if not isinstance(params, str) or not re.fullmatch(r"[A-Za-z0-9_-]{6,300}", params):
             raise ProviderInputError("Invalid YouTube Music mood category")
-        return self.client.get_moods_genres(params)
+        return self.client.get_mood_playlists(params)
 
     def related(self, browse: str):
         return self.client.get_song_related(browse_id(browse))
