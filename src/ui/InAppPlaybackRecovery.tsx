@@ -5,6 +5,7 @@ interface Props {
   track: Track;
   mode: "audio" | "video";
   loading: boolean;
+  message: string | null;
   alternatives: CatalogCard[];
   onChoose: (card: CatalogCard) => void;
   onRetry: () => void;
@@ -14,13 +15,13 @@ interface Props {
  * candidate: the provider's actual embedded player decides playability.
  */
 export function InAppPlaybackRecovery({
-  track, mode, loading, alternatives, onChoose, onRetry,
+  track, mode, loading, message, alternatives, onChoose, onRetry,
 }: Props) {
   return <section className="in-app-recovery" aria-label="In-app playback recovery">
     <div className="in-app-recovery-header">
       <span className="eyebrow">BREEZZE NOW PLAYING</span>
       <h2>Try another version here</h2>
-      <p>Choose another {mode==="audio"?"recording":"video"} or try this one again.</p>
+      <p>{message || `Choose another ${mode === "audio" ? "recording" : "video"} or try this one again.`}</p>
       <button className="action" type="button" onClick={onRetry}>
         <img src={iconUrl("refresh")} alt=""/> Retry this track
       </button>

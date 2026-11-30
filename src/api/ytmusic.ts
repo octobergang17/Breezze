@@ -14,7 +14,13 @@ export interface Track {
 }
 export interface Shelf { title: string; tracks: Track[]; videos?: Track[]; cards?: CatalogCard[] }
 export interface MediaDescriptor { url: string; mimeType: string; bitrate: number }
+export interface PublisherAudio extends MediaDescriptor {
+  credit: string;
+  sourceUrl: string;
+  licenseUrl: string;
+}
 export type Playback = {
+  albumRecordingEmbed?: boolean; publisherAudio?: PublisherAudio;
   mode: string; status: string; videoId: string; embedUrl?: string;
   audio: MediaDescriptor | null; video: MediaDescriptor | null;
   audioOptions: MediaDescriptor[]; videoOptions: MediaDescriptor[];
@@ -299,8 +305,7 @@ export async function getPlaybackOrGuest(id: string): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
   if (import.meta.env?.VITE_BREEZZE_PREFER_DIRECT_MEDIA === "1") {
     try {
-      const provider=await getPlayback(id);
-      if (provider.mode==="ytmusicapi_direct" || provider.embedUrl) return provider;
+      return await getPlayback(id, true);
     } catch { /* direct player data unavailable; public iframe is independent */ }
   }
   return publicEmbedAttempt(id);
@@ -311,16 +316,42 @@ export async function getGuestPlayback(id: string): Promise<Playback> {
   return parsePlayback(id, await getJson("/v1/playback/" + id + "?guest=1"));
 }
 
-export async function getPlayback(id: string): Promise<Playback> {
+export async function getPlayback(id: string, catalogOnly = false): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
-  return parsePlayback(id, await getJson("/v1/playback/" + id));
+  return parsePlayback(id, await getJson("/v1/playback/" + id + (catalogOnly ? "?catalog=1" : "")));
+}
+
+function publisherHttps(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2048 || /[\s\\]/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.port ||
+        url.hash || !/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/i.test(url.hostname) ||
+        /\.(localhost|local|internal|test|invalid)$/i.test(url.hostname)) return null;
+    return url.href;
+  } catch { return null; }
+}
+function publisherAudio(value: unknown): PublisherAudio | undefined {
+  const item = object(value);
+  if (!item || typeof item.credit !== "string" || !item.credit.trim() || item.credit.length > 240 ||
+      typeof item.mimeType !== "string" || !/^audio\/(mpeg|mp4|ogg|webm|flac|wav)$/.test(item.mimeType)) return;
+  const url = publisherHttps(item.url);
+  const sourceUrl = publisherHttps(item.sourceUrl);
+  const licenseUrl = publisherHttps(item.licenseUrl);
+  if (!url || !sourceUrl || !licenseUrl ||
+      /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|googlevideo\.com)$/.test(new URL(url).hostname)) return;
+  return { url, mimeType:item.mimeType, bitrate:0, credit:item.credit.trim(), sourceUrl, licenseUrl };
 }
 
 function parsePlayback(id: string, value: unknown): Playback {
   const raw = object(value);
-  if (!raw || typeof raw.mode !== "string") throw new Error("Invalid playback response");
+  if (!raw || typeof raw.mode !== "string" || (raw.videoId !== undefined && raw.videoId !== id))
+    throw new Error("Invalid playback response");
   return {
     mode: raw.mode,
+    albumRecordingEmbed: raw.videoId === id && raw.albumRecordingEmbed === true && raw.status === "OK" &&
+      ["ytmusicapi_direct","embedded_video"].includes(raw.mode),
+    publisherAudio: raw.videoId === id ? publisherAudio(raw.publisherAudio) : undefined,
     status: typeof raw.status === "string" ? raw.status : "UNKNOWN",
     videoId: id,
     embedUrl: typeof raw.embedUrl === "string" &&

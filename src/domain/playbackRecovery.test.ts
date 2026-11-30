@@ -46,3 +46,14 @@ test("fallback starts after failed format, wraps only after later variants",()=>
   assert.equal(nextCandidate(options,new Set([0,1,2,3]),1),null);
   assert.equal(nextCandidate([],new Set(),0),null);
 });
+
+test("Song prefers the credited master and native codecs, then only the confirmed album recording",()=>{
+  const master={...mp4, url:"https://label.example/published.m4a",credit:"Composer",
+    sourceUrl:"https://label.example/work",licenseUrl:"https://label.example/license"};
+  const info={ publisherAudio:master,audio:mp4,video,albumRecordingEmbed:true,embedUrl:"https://www.youtube.com/embed/id"};
+  const songs=transportCandidates(info,supports,"audio");
+  assert.deepEqual(songs.map(c=>c.mode),["audio","audio","album-embed"]);
+  assert.equal(songs[0].credits?.credit,"Composer");
+  assert.deepEqual(transportCandidates(info,supports,"video").map(c=>c.mode),["video","embed"]);
+  assert.deepEqual(transportCandidates({...info,albumRecordingEmbed:false},()=>false,"audio"),[]);
+});

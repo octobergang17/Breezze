@@ -444,7 +444,7 @@ export function App() {
       filter,controller.signal).then(cards=>{
       if(controller.signal.aborted)return;
       setRecoverySearch({forId:id,loading:false,
-        results:inAppVideoAlternatives(cards,id,8,filter)});
+        results:inAppVideoAlternatives(cards,id,8,filter,filter === "songs" ? active : undefined)});
     }).catch(()=>{
       if(!controller.signal.aborted)
         setRecoverySearch({forId:id,loading:false,results:[]});
@@ -845,7 +845,8 @@ export function App() {
   }
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true,
-                      mode: "audio" | "video" = "audio") {
+                      mode: "audio" | "video" = "audio", catalogOnly = false) {
+    const alreadyRecorded = catalogOnly && active?.id === track.id && playRecordedRef.current === requestSeq.current;
     setSoundCloudTrack("");
     if (!preserveQueue) pairedModes.current=null;
     const requestId = ++requestSeq.current;
@@ -865,7 +866,7 @@ export function App() {
       curatedQueueRef.current = curatedQueue ?? null;
       radioQueueOverrideRef.current=false;
     }
-    playRecordedRef.current = -1;
+    playRecordedRef.current = alreadyRecorded ? requestId : -1;
     setPlayerId(null);
     if(offlineBlobUrlRef.current){
       URL.revokeObjectURL(offlineBlobUrlRef.current);
@@ -918,12 +919,15 @@ export function App() {
         }));
         return;
       }
-      // A song tap must never start video, even when every audio codec fails.
-      const info = mode === "audio" ? await getPlayback(track.id) : await getPlaybackOrGuest(track.id);
+      // Song may use the distributor's album recording with artwork. Only Video opens a music video.
+      const info = mode === "audio" ? await getPlayback(track.id, catalogOnly) : await getPlaybackOrGuest(track.id);
       if (requestId !== requestSeq.current) return;
-      const options = transportCandidates(info, (kind, mime) =>
-        document.createElement(kind).canPlayType(mime) !== "").filter(candidate =>
-          mode === "audio" ? candidate.mode === "audio" : candidate.mode !== "audio");
+      const canDecode = (kind: "audio" | "video", mime: string) => document.createElement(kind).canPlayType(mime) !== "";
+      let options = transportCandidates(info, canDecode, mode);
+      if (mode === "audio" && !catalogOnly && info.mode === "publisher_audio" && !options.length) {
+        options = transportCandidates(await getPlayback(track.id, true), canDecode, mode);
+        if (requestId !== requestSeq.current) return;
+      }
       setCandidates(options);
       setCandidateIndex(0);
       currentCandidateRef.current=0;
@@ -974,7 +978,7 @@ export function App() {
     setCandidateIndex(index);
     setSession(previous => advanceSession(previous, {
       type:"SWITCH", requestId:previous.requestId,
-      mode:candidates[index].mode === "audio" ? "audio" : "video",
+      mode:previous.mode,
     }));
     setError(""); setFailedPlaybackVideoId(null);
   }
@@ -1002,6 +1006,10 @@ export function App() {
     if (emittedRequestId !== requestSeq.current ||
         emittedCandidate !== currentCandidateRef.current) return;
     if (signal.type==="ERROR" || signal.type==="BLOCKED") {
+      if (candidates[emittedCandidate]?.credits && active) {
+        void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", true);
+        return;
+      }
       attemptedCandidatesRef.current.add(emittedCandidate);
       const fallback = nextCandidate(candidates, attemptedCandidatesRef.current,
         emittedCandidate);
@@ -1025,6 +1033,7 @@ export function App() {
       }
     }
     if(signal.type==="ENDED") {
+      if (playRecordedRef.current !== requestId) return;
       if (active) apply(l=>recordListeningSignal(l,active.id,"complete"));
       if(repeatOne){
         setSession(previous=>advanceSession(previous,{type:"RESTART",requestId}));
@@ -1192,7 +1201,7 @@ export function App() {
     setOnboardName("");
   }
 
-  return <div data-page={page} data-player-mode={active ? session.mode : undefined} data-player-active={Boolean(active)} data-shell={mobileShell?"mobile":"desktop"}
+  return <div data-page={page} data-player-mode={active ? session.mode : undefined} data-album-player={activeCandidate?.mode === "album-embed" || undefined} data-player-active={Boolean(active)} data-shell={mobileShell?"mobile":"desktop"}
     className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
     <a className="skip-to-main" href="#main">Skip to main content</a>
     <aside className="sidebar" aria-label="Desktop main navigation">
@@ -1869,7 +1878,7 @@ export function App() {
       </>:<p className="right-pane-empty">Choose a song to start your queue.</p>}
     </aside>
 
-    {active&&<section data-mode={session.mode} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
+    {active&&<section data-mode={session.mode} data-album-player={activeCandidate?.mode === "album-embed" || undefined} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
       {expandedPlayer && profile.preferences.ambientEffects && active.artwork && <AmbientArtwork src={active.artwork}/>}
       <button type="button" className="player-view-toggle"
         aria-label={expandedPlayer?"Minimize Now Playing":"Open full Now Playing"}
@@ -1966,15 +1975,16 @@ export function App() {
             </button>
           </div> :
         ["blocked","error"].includes(session.phase) ?
-          <InAppPlaybackRecovery track={active} mode={session.mode}
+          <InAppPlaybackRecovery track={active} mode={session.mode} message={session.message}
             loading={recoverySearch.forId===active.id&&recoverySearch.loading}
             alternatives={recoverySearch.forId===active.id?recoverySearch.results:[]}
             onRetry={()=>void play(active,0,true,undefined,true,session.mode)}
             onChoose={card=>void play({
               id:card.id,title:card.title,artist:card.subtitle,artwork:card.artwork,
             },0,false,undefined,true,session.mode)}/> :
-          playerId && activeCandidate?.mode === "embed"
-          ? <YouTubePlayer ref={player} key={playerId+"-"+session.requestId+"-embed"}
+          playerId && (activeCandidate?.mode === "embed" || activeCandidate?.mode === "album-embed")
+          ? <YouTubePlayer ref={player} albumRecording={activeCandidate.mode === "album-embed"}
+              key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
               videoId={playerId} startSeconds={resumeAt} volume={volume} onSignal={signal=>{
                 handleMediaSignal(signal,candidateIndex,session.requestId);
               }}/>
@@ -1990,6 +2000,11 @@ export function App() {
               <img src="/brand/breezze-symbol-white.svg" alt=""/>
               <p>Preparing playback inside Breezze…</p>
             </div>}
+        {activeCandidate?.credits && <p className="recording-credit">
+          <a href={activeCandidate.credits.sourceUrl} target="_blank" rel="noopener noreferrer">{activeCandidate.credits.credit}</a>
+          <span aria-hidden="true"> · </span>
+          <a href={activeCandidate.credits.licenseUrl} target="_blank" rel="noopener noreferrer">Recording license</a>
+        </p>}
         {radioError&&<p className="player-radio-error" role="alert">
           {radioError} <button type="button" onClick={()=>void startSongRadio()}>
             Retry radio</button>

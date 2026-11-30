@@ -127,3 +127,54 @@ test("Song and Video use the paired recording and return to the original song",a
   await expect(format.getByRole("button",{name:"Song"})).toHaveAttribute("aria-pressed","true");
   await expect(page.locator(".player iframe")).toHaveCount(0);
 });
+
+test("Song keeps the confirmed album player visible when minimized; Video stays opt-in",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installHarness(page);
+  await page.route("**/api/v1/playback/**",route=>route.fulfill({json:{
+    videoId:SONG_ID, mode:"embedded_video",status:"OK",albumRecordingEmbed:true,
+    embedUrl:"https://www.youtube.com/embed/"+SONG_ID+"?enablejsapi=1"
+  }}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.getByLabel("Search music",{exact:true}).fill("Original QA Playback");
+  await page.getByRole("button",{name:"Play Original QA Playback by QA Composer"}).first().click();
+  const album=page.getByLabel("Album recording player");
+  await expect(album.locator("iframe")).toBeVisible();
+  await expect(page.locator(".player")).toHaveAttribute("data-mode","audio");
+  await expect(page.locator(".player-status")).toContainText("playing");
+  await page.getByRole("button",{name:"Minimize Now Playing",exact:true}).click();
+  const box=await album.locator("iframe").boundingBox();
+  expect(box?.width).toBeGreaterThanOrEqual(200);
+  expect(box?.height).toBeGreaterThanOrEqual(200);
+  await expect(page.getByLabel("Music video player")).toHaveCount(0);
+});
+
+test("an unreachable publisher master falls back once to the same catalog recording",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installHarness(page);
+  const requests=[];
+  await page.route("https://label.example.org/full.mp3",route=>route.abort());
+  await page.route("**/api/v1/playback/**",route=>{
+    const catalog=new URL(route.request().url()).searchParams.has("catalog");
+    requests.push(catalog);
+    return route.fulfill({json:catalog?{
+      videoId:SONG_ID,mode:"embedded_video",status:"OK",albumRecordingEmbed:true,
+      embedUrl:"https://www.youtube.com/embed/"+SONG_ID+"?enablejsapi=1"
+    }:{
+      videoId:SONG_ID,mode:"publisher_audio",status:"PUBLISHER_AUTHORIZED",publisherAudio:{
+        url:"https://label.example.org/full.mp3",mimeType:"audio/mpeg",credit:"Composer",
+        sourceUrl:"https://label.example.org/release",licenseUrl:"https://label.example.org/license"
+      }
+    }});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.getByLabel("Search music",{exact:true}).fill("Original QA Playback");
+  await page.getByRole("button",{name:"Play Original QA Playback by QA Composer"}).first().click();
+  await expect(page.getByLabel("Album recording player").locator("iframe")).toBeVisible();
+  await expect(page.locator(".player")).toHaveAttribute("data-mode","audio");
+  expect(requests).toEqual([false,true]);
+});

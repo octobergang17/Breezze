@@ -1,5 +1,7 @@
 /** Deterministic transport candidates. This does not fetch or store media. */
-export type TransportMode = "audio" | "video" | "embed";
+import type { PublisherAudio } from "../api/ytmusic.ts";
+
+export type TransportMode = "audio" | "video" | "embed" | "album-embed";
 export interface FormatCandidate {
   url: string;
   mimeType: string;
@@ -9,6 +11,7 @@ export interface TransportCandidate {
   mode: TransportMode;
   key: string;
   stream: FormatCandidate | null;
+  credits?: Pick<PublisherAudio, "credit" | "sourceUrl" | "licenseUrl">;
 }
 export interface PlaybackFormats {
   audio?: FormatCandidate | null;
@@ -16,11 +19,14 @@ export interface PlaybackFormats {
   audioOptions?: FormatCandidate[] | null;
   videoOptions?: FormatCandidate[] | null;
   embedUrl?: string;
+  albumRecordingEmbed?: boolean;
+  publisherAudio?: PublisherAudio;
 }
 
 /** The browser capability predicate must be driven by HTMLMediaElement.canPlayType(). */
 export function transportCandidates(
   info: PlaybackFormats, canPlay: (kind: "audio" | "video", mime: string) => boolean,
+  requested?: "audio" | "video",
 ): TransportCandidate[] {
   const result: TransportCandidate[] = [];
   const used = new Set<string>();
@@ -36,9 +42,20 @@ export function transportCandidates(
       result.push({ mode: kind, key: kind + ":" + result.length, stream: candidate });
     }
   };
-  from("audio");
-  from("video");
-  if (info.embedUrl) result.push({ mode: "embed", key: "embed", stream: null });
+  if (requested !== "video") {
+    const master = info.publisherAudio;
+    if (master && canPlay("audio", master.mimeType)) {
+      result.push({mode:"audio", key:"publisher-audio", stream:master, credits:master});
+      used.add(master.url);
+    }
+    from("audio");
+  }
+  if (requested !== "audio") {
+    from("video");
+    if (info.embedUrl) result.push({ mode:"embed", key:"embed", stream:null });
+  } else if (info.albumRecordingEmbed && info.embedUrl) {
+    result.push({ mode:"album-embed", key:"album-embed", stream:null });
+  }
   return result;
 }
 export function nextCandidate(candidates: readonly TransportCandidate[],

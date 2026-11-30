@@ -9,10 +9,12 @@ import json
 import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import BoundedSemaphore
 from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
 from .public_cache import PublicMetadataCache
+from .recording_audio import RecordingGrant, load_recording_grants
 
 
 def _upstream_http_status(error: BaseException) -> int | None:
@@ -28,8 +30,18 @@ def _upstream_http_status(error: BaseException) -> int | None:
     return code if type(code) is int and code in (429, 503, 504) else None
 
 
+def publisher_playback(grants: dict[str, RecordingGrant] | None, video: str) -> dict | None:
+    grant = grants.get(video) if grants else None
+    master = grant.descriptor() if grant else None
+    if not master:
+        return None
+    return {"provider": "publisher", "videoId": video, "mode": "publisher_audio",
+            "status": "PUBLISHER_AUTHORIZED", "publisherAudio": master, "streamVerified": False}
+
+
 def dispatch(source: YTMusicSource, target: str, *,
-             playback_source: YTMusicSource | None = None) -> tuple[int, object]:
+             playback_source: YTMusicSource | None = None,
+             recording_grants: dict[str, RecordingGrant] | None = None) -> tuple[int, object]:
     """Serve *all* HTTP endpoints from the public client only.
 
     The optional playback_source parameter is intentionally ignored for
@@ -69,11 +81,8 @@ def dispatch(source: YTMusicSource, target: str, *,
             set(q) != {"kind"} or q["kind"][0] not in ("songs", "videos", "albums", "singles")
         ):
             raise ProviderInputError("Invalid artist release selector")
-        if uri.path.startswith("/v1/playback/") and not q.keys() <= {"guest"}:
-            raise ProviderInputError("Unsupported playback option")
-        if (uri.path.startswith("/v1/playback/") and "guest" in q and
-                q["guest"] != ["1"]):
-            raise ProviderInputError("Invalid public playback option")
+        if uri.path.startswith("/v1/playback/") and q not in ({}, {"guest": ["1"]}, {"catalog": ["1"]}):
+            raise ProviderInputError("Invalid playback option")
         one = lambda key, default="": q.get(key, [default])[0]
         if uri.path == "/health":
             return 200, {"ok": True, "source": "ytmusicapi", "mediaStored": False, "authentication": "public-only"}
@@ -114,14 +123,13 @@ def dispatch(source: YTMusicSource, target: str, *,
             video = uri.path[len("/v1/playback/"):]
             # Guest video requests skip stream lookup. Song requests prefer
             # audio formats returned by the public ytmusicapi session.
-            if one("guest") == "1" or not source.direct_audio:
+            if one("guest") == "1":
                 return 200, source.guest_playback(video)
+            if not q and (master := publisher_playback(recording_grants, video)):
+                return 200, master
             try:
-                return 200, source.playback(video)
+                return 200, source.playback(video) if source.direct_audio else source.guest_playback(video)
             except PermissionError:
-                # A failed *experimental* player-data request should not lock
-                # public playback behind a shared developer account. The
-                # visible official iframe independently checks eligibility.
                 return 200, source.guest_playback(video)
         for prefix, action in (
             ("/v1/artist/", source.artist),
@@ -171,6 +179,7 @@ _ALLOWED_ORIGINS = {
 
 def make_handler(source: YTMusicSource, *,
                  playback_source: YTMusicSource | None = None,
+                 recording_grants: dict[str, RecordingGrant] | None = None,
                  max_upstream: int = 8,
                  max_response_bytes: int = 3_000_000):
     """Bound simultaneous upstream calls; the dev gateway is not an
@@ -219,6 +228,11 @@ def make_handler(source: YTMusicSource, *,
                         "ready": False, "reason": "upstream_slots_full",
                         "providerVerified": False,
                     }
+            elif (self.path.startswith("/v1/playback/") and
+                  (master := publisher_playback(recording_grants, self.path[len("/v1/playback/"):]))):
+                # A lookup of the exact local ID uses no upstream slot. Query
+                # suffixes cannot match a validated eleven-character catalog key.
+                status, result = 200, master
             elif (cached := cache.get(self.path)) is not None:
                 status, result = 200, cached
             elif not slots.acquire(blocking=False):
@@ -226,7 +240,7 @@ def make_handler(source: YTMusicSource, *,
                 status, result = 503, {"error": "Music gateway is busy. Retry shortly."}
             else:
                 try:
-                    status, result = dispatch(source, self.path)
+                    status, result = dispatch(source, self.path, recording_grants=recording_grants)
                     if status == 200:
                         cache.put(self.path, result)
                 finally:
@@ -284,10 +298,13 @@ def main():
         max_response_bytes = int(os.getenv("BREEZZE_GATEWAY_MAX_RESPONSE_BYTES", "3000000"))
         handler = make_handler(
             public_source, max_upstream=max_upstream,
+            recording_grants=load_recording_grants(os.getenv(
+                "BREEZZE_RECORDING_GRANTS_FILE", str(Path(__file__).with_name("publisher_recordings.json"))
+            )),
             max_response_bytes=max_response_bytes,
         )
-    except ValueError as exc:
-        raise SystemExit("Invalid Breezze gateway limits: " + str(exc)) from None
+    except (OSError, ValueError):
+        raise SystemExit("Invalid gateway limits or publisher recording grant file") from None
     httpd = ThreadingHTTPServer((host, port), handler)
     print(f"Breezze public music gateway listening at http://{host}:{port} (public catalog, no media storage)")
     try:

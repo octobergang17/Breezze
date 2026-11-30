@@ -96,12 +96,14 @@ function validId(value: string): boolean { return /^[A-Za-z0-9_-]{11}$/.test(val
 
 export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
   videoId: string;
+  albumRecording?: boolean;
   startSeconds?: number;
   volume?: number;
   onSignal: (signal: YouTubePlayerSignal) => void;
-}>(function YouTubePlayer({ videoId, startSeconds = 0, volume = 100, onSignal }, ref) {
+}>(function YouTubePlayer({ videoId, albumRecording = false, startSeconds = 0, volume = 100, onSignal }, ref) {
   const container = useRef<HTMLDivElement>(null);
   const player = useRef<YouTubePlayerInstance | null>(null);
+  const canStart = useRef(true);
   const latestSignal = useRef(onSignal);
   latestSignal.current = onSignal;
   const latestVolume = useRef(volume);
@@ -112,7 +114,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
   },[volume]);
 
   useImperativeHandle(ref, () => ({
-    play: () => player.current?.playVideo(),
+    play: () => { if (canStart.current && !document.hidden) player.current?.playVideo(); },
     pause: () => player.current?.pauseVideo(),
     seek: seconds => {
       if (Number.isFinite(seconds) && seconds >= 0) player.current?.seekTo(seconds, true);
@@ -135,13 +137,35 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
     let startupTimer: ReturnType<typeof setTimeout> | null = null;
     let didReady = false;
     let didPlay = false;
+    let startWhenVisible = albumRecording;
+    let bufferingTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearBuffering = () => { clearTimeout(bufferingTimer); bufferingTimer = undefined; };
+    canStart.current = !albumRecording;
+    const tryStart = () => {
+      if (startWhenVisible && didReady && canStart.current && !document.hidden && player.current) {
+        startWhenVisible = false;
+        player.current.playVideo();
+      }
+    };
+    const pauseWhenHidden = () => {
+      if (document.hidden) {
+        if (didReady) player.current?.pauseVideo();
+      } else tryStart();
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      canStart.current = entry.intersectionRatio > 0.5;
+      if (canStart.current) tryStart();
+      else if (didReady) player.current?.pauseVideo();
+    }, {threshold:[0,0.5,0.51,1]});
+    observer.observe(element);
+    document.addEventListener("visibilitychange", pauseWhenHidden);
     // A loaded script is not a ready player; a ready player is not audio.
     // Avoid an indefinitely spinning "Preparing playback" on native WebViews.
     readyTimer = setTimeout(() => {
       if (abandoned || didReady) return;
       latestSignal.current({
         type: "ERROR",
-        message: "The video didn’t load. Retry or choose another version.",
+        message: "The player didn’t load. Retry or choose another recording.",
       });
     }, 18000);
     void obtainPlayerAPI().then(api => {
@@ -153,7 +177,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
       const instance = new api.Player(mount, {
         videoId, width: "100%", height: "100%",
         playerVars: {
-          autoplay: 1, controls: 1, playsinline: 1,
+          autoplay: albumRecording ? 0 : 1, controls: 1, playsinline: 1,
           ...(Number.isFinite(startSeconds) && startSeconds > 0 ? { start: Math.floor(startSeconds) } : {}),
           ...(window.location.protocol === "https:" || window.location.protocol === "http:"
             ? { origin: window.location.origin } : {}),
@@ -167,13 +191,14 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
             try { event.target.setVolume(clampPlayerVolume(latestVolume.current)); }
             catch { /* SDK may not support it on this device. */ }
             latestSignal.current({ type: "READY" });
+            tryStart();
             // Some WebViews don't emit onAutoplayBlocked. A real PLAYING
             // event is still required before declaring sound/video started.
             startupTimer = setTimeout(() => {
-              if (abandoned || didPlay) return;
+              if (abandoned || didPlay || bufferingTimer || document.hidden) return;
               latestSignal.current({
                 type: "AUTOPLAY_BLOCKED",
-                message: "The video has not started. Press Play to continue or try another version.",
+                message: "Playback hasn’t started. Press Play to continue.",
               });
             }, 12000);
             timer = setInterval(() => {
@@ -192,6 +217,11 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
               1: "PLAYING", 2: "PAUSED", 3: "BUFFERING", 0: "ENDED",
             };
             const state = event.data === undefined ? undefined : mapping[event.data];
+            if (state === "BUFFERING" && !bufferingTimer) {
+              bufferingTimer = setTimeout(() => {
+                if (!abandoned) latestSignal.current({type:"ERROR", message:"The recording stopped loading. Retry or choose another version."});
+              }, 25000);
+            } else if (state && state !== "BUFFERING") clearBuffering();
             if (state === "PLAYING") {
               didPlay = true;
               if (startupTimer) clearTimeout(startupTimer);
@@ -204,13 +234,14 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
             if (state) latestSignal.current({ type: state });
           },
           onError: event => {
+            clearBuffering();
             if (startupTimer) clearTimeout(startupTimer);
             startupTimer = null;
             if (readyTimer) clearTimeout(readyTimer);
             readyTimer = null;
             if (!abandoned) latestSignal.current({
               type: "ERROR",
-              message: explainYoutubeEmbedError(event.data),
+              message: explainYoutubeEmbedError(event.data, albumRecording),
             });
           },
           onAutoplayBlocked: () => {
@@ -223,6 +254,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
         },
       });
       player.current = instance;
+      tryStart();
     }).catch(error => {
       if (readyTimer) clearTimeout(readyTimer);
       readyTimer = null;
@@ -232,6 +264,9 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
     });
     return () => {
       abandoned = true;
+      clearBuffering();
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", pauseWhenHidden);
       if (readyTimer) clearTimeout(readyTimer);
       if (startupTimer) clearTimeout(startupTimer);
       if (timer) clearInterval(timer);
@@ -239,9 +274,9 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
       player.current = null;
       element.replaceChildren();
     };
-  }, [videoId, startSeconds]);
+  }, [videoId, startSeconds, albumRecording]);
 
-  return <div className="breezze-youtube-surface" aria-label="Music video player">
+  return <div className="breezze-youtube-surface" aria-label={albumRecording ? "Album recording player" : "Music video player"}>
     <div ref={container} />
   </div>;
 });

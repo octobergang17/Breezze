@@ -101,6 +101,8 @@ def normalize_playback(video: str, response: Mapping[str, Any], *,
 
     def media_descriptor(fmt: Mapping[str, Any]) -> dict[str, Any] | None:
         mime, url = fmt.get("mimeType"), fmt.get("url")
+        if fmt.get("drmFamilies") or fmt.get("drmTrackType"):
+            return None
         if not isinstance(mime, str) or not _trusted_media_url(url):
             return None
         if not (mime.startswith("audio/") or mime.startswith("video/")):
@@ -123,9 +125,11 @@ def normalize_playback(video: str, response: Mapping[str, Any], *,
             if not isinstance(fmt, Mapping):
                 continue
             desc = media_descriptor(fmt)
-            if desc is not None and desc["mimeType"].startswith("video/") and (
-                fmt.get("audioQuality") or fmt.get("audioSampleRate") or fmt.get("audioChannels")
-            ):
+            if desc is None:
+                continue
+            if desc["mimeType"].startswith("audio/"):
+                audio_options.append(desc)
+            elif fmt.get("audioQuality") or fmt.get("audioSampleRate") or fmt.get("audioChannels"):
                 video_options.append(desc)
     audio_options.sort(key=lambda x: x["bitrate"], reverse=True)
     video_options.sort(key=lambda x: x["bitrate"], reverse=True)
@@ -141,6 +145,14 @@ def normalize_playback(video: str, response: Mapping[str, Any], *,
                   "directVideoAvailable": False}
     if not embed_allowed:
         return result
+
+    # Only the matched distributor-supplied album recording has this path.
+    # A search category or a generic embeddable video is insufficient.
+    details = response.get("videoDetails")
+    if (status_info.get("playableInEmbed") is True and isinstance(details, Mapping)
+            and details.get("videoId") == video
+            and details.get("musicVideoType") == "MUSIC_VIDEO_TYPE_ATV"):
+        result["albumRecordingEmbed"] = True
 
     if direct_audio and (audio_options or video_options):
         result["mode"] = "ytmusicapi_direct"

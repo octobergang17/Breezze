@@ -9,9 +9,19 @@ Flutter is no longer the active application framework. Breezze shares one **Reac
 - Android/iOS — Capacitor native shells
 - Windows/macOS/Linux — Tauri 2 desktop shells
 
-**Only music source:** [sigma67/ytmusicapi](https://github.com/sigma67/ytmusicapi). The Python gateway under `services/ytmusicapi_gateway` provides search, artist, album, home, queue, lyrics and player responses. It is stateless and stores no media. No Spotify, Deezer, Audius, Jamendo, Radio Browser or music catalog database is part of the new web client.
+**Catalog source:** [sigma67/ytmusicapi](https://github.com/sigma67/ytmusicapi). The Python gateway under `services/ytmusicapi_gateway` provides search, artist, album, home, queue, lyrics and player responses. It is stateless and stores no media. No Spotify, Deezer, Audius, Jamendo, Radio Browser or music catalog database is part of the new web client.
 
-**Playback:** The single music source is `sigma67/ytmusicapi`. Its `get_song()` may return expiring, directly usable audio formats and muxed video formats. The React player can attempt those streams through HTML audio/video elements; for tracks without supported direct formats, an embedded YouTube player is available **only as an alternative rendering surface**, not a second music-discovery API. Neither option requires an official YouTube Data API key. All playback status is confirmed by real media events. A URL descriptor is not proof of audible playback. No media is downloaded, proxied, decrypted or stored. No platform-wide ad-free guarantee can be made for third-party playback.
+**Playback:** The catalog’s `get_song()` may return expiring, directly usable audio formats and muxed video formats. The React player can attempt those streams through HTML audio/video elements; for tracks without supported direct formats, an embedded YouTube player is available **only as an alternative rendering surface**, not a second music-discovery API. Neither option requires an official YouTube Data API key. All playback status is confirmed by real media events. A URL descriptor is not proof of audible playback. No media is downloaded, proxied, decrypted or stored. No platform-wide ad-free guarantee can be made for third-party playback.
+
+### Full recordings in Song
+
+Song plays a publisher-authorized audio master or a supported audio format supplied by the catalog. If neither is available, an exact album recording identified by `get_song()` can play in a visible embedded player with its cover art. Music videos open when the listener selects Video. The player reports a restriction or a stalled connection when delivery fails.
+
+The gateway ships the credited Kevin MacLeod recording *Monkeys Spinning Monkeys* (ISRC USUAN1400011), matched to its album and single IDs. The artist hosts the complete audio. Credits and license are available in Now Playing. Search, Home, playlists, and queue metadata still come from `sigma67/ytmusicapi`.
+
+Publishers can supply more full recordings using the format in [publisher_recordings.json](services/ytmusicapi_gateway/publisher_recordings.json). Set `BREEZZE_RECORDING_GRANTS_FILE` to the replacement JSON file and restart the gateway. Each entry links exact catalog IDs to an independently hosted full master with worldwide streaming rights, its artist credit, source and license. A time-limited grant can set an ISO 8601 `expiresAt` with a time zone. Entries are read on the server. The browser streams from the publisher. The gateway stores no media.
+
+With the web app and gateway running and Playwright installed, `node scripts/live_catalog_audio.mjs` runs a real Search → Song check through natural completion. `BREEZZE_BROWSER` selects Chromium, Firefox, or WebKit using the lowercase browser name.
 
 ## Development
 
