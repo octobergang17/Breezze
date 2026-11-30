@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
@@ -13,7 +13,7 @@ import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
 import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
 import { LatestRequest } from "./domain/latestRequest";
 import { moveInQueue, removeFromUpNext } from "./domain/upNextQueue";
-import { CloudAccountPanel } from "./cloud/CloudAccountPanel";
+
 import { GatewayDiagnostics } from "./ui/GatewayDiagnostics";
 import { OfflineLibraryPanel } from "./offline/OfflineLibraryPanel";
 import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
@@ -64,6 +64,8 @@ function Cover({ track }: { track: Track }) {
     : <span className="no-cover" aria-hidden="true"><img className="empty-mark"
       src="/brand/breezze-symbol-white.svg" alt=""/></span>;
 }
+const CloudAccountPanel = lazy(() => import("./cloud/CloudAccountPanel").then(module => ({ default: module.CloudAccountPanel })));
+
 function ArtworkMosaic({ playlist, catalog }: { playlist: LibraryPlaylist; catalog: Track[] }) {
   if (playlist.customCover) return <img src={playlist.customCover} className="custom-art" alt=""/>;
   const index = new Map(catalog.map(t => [t.id, t]));
@@ -247,7 +249,10 @@ export function App() {
   useEffect(()=>()=>radioAbortRef.current?.abort(),[]);
   const [radioLoading,setRadioLoading] = useState(false);
   const [radioError,setRadioError] = useState<string|null>(null);
+  const [soundCloudTrack, setSoundCloudTrack] = useState("");
   const [searchText, setSearchText] = useState("");
+  const soundCloudLink = searchText.trim().match(/^https:\/\/(?:www\.)?soundcloud\.com\/([a-z0-9_-]+\/[a-z0-9_-]+)\/?(?:\?[^#]*)?$/i);
+  const soundCloudUrl = soundCloudLink ? "https://soundcloud.com/" + soundCloudLink[1] : "";
   const [category, setCategory] = useState<CatalogCategory>("songs");
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
@@ -605,7 +610,7 @@ export function App() {
     // completion. A slow or aborted request must never display old suggestions.
     setSearchResults([]);setCatalogResults([]);setArtistResults([]);
     setSearchError(null);
-    if (page !== "search" || !searchText.trim()) {
+    if (page !== "search" || soundCloudUrl || !searchText.trim()) {
       setSearching(false);
       return;
     }
@@ -769,6 +774,7 @@ export function App() {
   }
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true) {
+    setSoundCloudTrack("");
     const requestId = ++requestSeq.current;
     radioAbortRef.current?.abort();
     radioAbortRef.current=null;
@@ -800,12 +806,13 @@ export function App() {
     setLyrics(null);
     setRelatedShelves([]);
     setSourceType(null);
+    setAlternate(null);
+    setAlternateType(null);
     // Show the selected track even if a provider denies every playable format.
     // Player state still waits for real media events; no playback is fabricated.
     setActive(track);
     setQueueCursorId(current=>nextQueueCursor(queue,track.id,current,preserveQueue));
     if (!preserveQueue) {
-      setAlternate(null);
       setQueue(curatedQueue?.length
         ? restoreQueue(track,curatedQueue,allTracks)
         : restoreQueue(track,[],allTracks));
@@ -1414,8 +1421,18 @@ export function App() {
       {page==="search" && <section>
         <label htmlFor="music-search" className="search-label">Search music</label>
         <div className="search-box"><Glyph name="search"/>
-          <input id="music-search" type="search" autoComplete="off" placeholder="What do you want to listen to?"
+          <input id="music-search" type="search" autoComplete="off" placeholder="Search music or paste a SoundCloud track link"
             value={searchText} onChange={e=>setSearchText(e.target.value)}/></div>
+        {soundCloudUrl && <section aria-label="SoundCloud playback">
+          {soundCloudTrack === soundCloudUrl
+            ? <><iframe title="SoundCloud player" width="100%" height="166"
+                src={"https://w.soundcloud.com/player/?url="+encodeURIComponent(soundCloudUrl)}
+                allow="autoplay" /><button type="button" onClick={()=>setSoundCloudTrack("")}>Close SoundCloud player</button></>
+            : <button type="button" disabled={working} onClick={()=>{
+                player.current?.pause();
+                setSoundCloudTrack(soundCloudUrl);
+              }}>Open SoundCloud player</button>}
+        </section>}
         <div className="filter-scroll" role="group" aria-label="Result types">
           {(["songs","videos","artists","albums","playlists"] as CatalogCategory[]).map(item=>
             <button key={item} type="button" aria-pressed={category===item}
@@ -1516,7 +1533,7 @@ export function App() {
             <strong>{list.name}</strong><span>{list.trackIds.length} songs</span></button>)}
         </div>)}
         {(libraryView==="all"||libraryView==="downloads")&&
-          <OfflineLibraryPanel entries={offlineEntries} loading={offlineLoading}
+          <OfflineLibraryPanel key={profile.id} entries={offlineEntries} loading={offlineLoading}
             busy={offlineBusy} error={offlineError}
             onImport={file=>void importOfflineFile(file)}
             onPlay={playOfflineFile} onExport={entry=>void exportOfflineFile(entry)}
@@ -1776,7 +1793,9 @@ export function App() {
             <button type="button" className="action"
               onClick={()=>apply(l=>clearActivity(l))}><Glyph name="notifications"/> Clear activity</button></div>
         </section>
-        <CloudAccountPanel library={library} onRestore={restoreCloudSnapshot}/>
+        <Suspense fallback={<section className="setting-group" role="status">Loading cloud account settings…</section>}>
+          <CloudAccountPanel library={library} onRestore={restoreCloudSnapshot}/>
+        </Suspense>
         <GatewayDiagnostics/>
         <section className="setting-group">
           <h3>Music sources & playback capabilities</h3>
@@ -1784,6 +1803,10 @@ export function App() {
             in search does not automatically mean it can stream or download.
             The sources below show implementation readiness, not account connection.</p>
           <div className="source-capability-list" aria-label="Source readiness">
+            <div className="source-capability-row">
+              <div><strong>On-device music and video</strong><small>Imported files · In-app playback · Offline available</small></div>
+              <span className="source-ready is-ready">Local integration</span>
+            </div>
             {Object.values(SOURCES).map(source=><div className="source-capability-row"
               key={source.id}>
               <div>

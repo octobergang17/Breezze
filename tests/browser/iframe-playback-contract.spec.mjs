@@ -94,3 +94,19 @@ test("YouTube embedding restriction stays inside Breezze and offers alternatives
   await expect(page.locator("[data-mock-iframe-mounted=true]")).toBeVisible();
   await expect(page.locator(".player-status")).not.toContainText("Playback: playing");
 });
+
+test("public SoundCloud track links open and close inside Search",async({page})=>{
+  await page.setViewportSize({width:375,height:812});
+  await page.route("**/api/v1/**",route=>route.fulfill({json:[]}));
+  await page.route("https://w.soundcloud.com/player/**",route=>route.fulfill({body:"Widget contract fixture"}));
+  await page.goto("/");
+  const onboarding=page.getByRole("button",{name:"Explore everything"});
+  if(await onboarding.isVisible())await onboarding.click();
+  await page.getByRole("navigation",{name:"Mobile navigation"}).getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByLabel("Search music",{exact:true}).fill("https://soundcloud.com/artist/recording?utm_source=test");
+  await page.getByRole("button",{name:"Open SoundCloud player"}).click();
+  await expect(page.getByTitle("SoundCloud player")).toHaveAttribute("src",
+    "https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fartist%2Frecording");
+  await page.getByRole("button",{name:"Close SoundCloud player"}).click();
+  await expect(page.getByTitle("SoundCloud player")).toHaveCount(0);
+});

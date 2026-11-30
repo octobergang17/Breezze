@@ -97,3 +97,25 @@ test("own audio file persists offline and plays only inside Breezze",async({page
   await row.getByRole("button",{name:/Delete local file/}).click();
   await expect(row).toHaveCount(0);
 });
+
+test("Commons admits the CC0 recording and plays the saved bytes",async({page})=>{
+  const bytes=ownToneWav();
+  const media="https://upload.wikimedia.org/example.wav";
+  await page.route("**/api/v1/**",route=>route.fulfill({json:[]}));
+  await page.route("https://commons.wikimedia.org/w/api.php?**",route=>route.fulfill({json:{query:{pages:{
+    1:{title:"File:Original tone.wav",imageinfo:[{url:media,mime:"audio/wav",size:bytes.length,
+      extmetadata:{LicenseUrl:{value:"https://creativecommons.org/publicdomain/zero/1.0/"}}}]},
+    2:{title:"File:Unknown rights.wav",imageinfo:[{url:media,mime:"audio/wav",size:bytes.length}]}
+  }}}}));
+  await page.route(media,route=>route.fulfill({body:bytes,contentType:"audio/wav"}));
+  await page.setViewportSize({width:375,height:812});
+  await page.goto("/");
+  await openOfflineLibrary(page);
+  await page.getByLabel("Search Wikimedia Commons audio").fill("Original tone");
+  await page.getByRole("button",{name:"Search Commons"}).click();
+  await expect(page.getByRole("button",{name:"Save offline"})).toHaveCount(1);
+  await page.getByRole("button",{name:"Save offline"}).click();
+  const row=page.locator(".offline-library-row").filter({hasText:"Original tone"});
+  await row.getByRole("button",{name:"Play in Breezze"}).click();
+  await expect.poll(()=>page.locator("audio").evaluate(el=>el.currentTime)).toBeGreaterThan(0.1);
+});

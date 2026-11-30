@@ -8,6 +8,7 @@ export default defineConfig({
   workers: process.env.CI ? 2 : undefined,
   reporter: [["list"],["html",{open:"never",outputFolder:"playwright-report"}]],
   use: {
+    ...(process.env.BREEZZE_CHROMIUM_PATH ? {launchOptions:{executablePath:process.env.BREEZZE_CHROMIUM_PATH}} : {}),
     baseURL:"http://127.0.0.1:5173",
     screenshot:"only-on-failure",
     trace:"retain-on-failure",

@@ -49,3 +49,16 @@ test("offline grant must be the exact user and license",async()=>{
   assert.equal((await requestAuthorizedOffline(offlineAdapter,"owned-track-1","alice",now)).allowed,true);
   assert.equal((await requestAuthorizedOffline(offlineAdapter,"owned-track-1","bob",now)).allowed,false);
 });
+test("rejects playback grants for a different recording",async()=>{
+  const mismatched:SourceAdapter={...adapter,requestPlayback:async()=>({...ownedGrant,mediaId:"another-track"})};
+  const route=await resolveAuthorizedSource(track,new Map([["user-media",mismatched]]),"alice",["user-media"],now);
+  assert.equal(route.kind,"unavailable");
+});
+test("rejects adapters registered under a different provider",async()=>{
+  const route=await resolveAuthorizedSource(track,new Map([["spotify-sdk",adapter]]),"alice",["spotify-sdk"],now);
+  assert.equal(route.kind,"unavailable");
+});
+test("rejects offline grants for a different recording",async()=>{
+  const mismatched:SourceAdapter={...adapter,requestOffline:async()=>({...ownedGrant,mediaId:"another-track",offlineAuthorized:true,licenseId:"owned-license"})};
+  assert.equal((await requestAuthorizedOffline(mismatched,"owned-track-1","alice",now)).allowed,false);
+});

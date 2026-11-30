@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: android-actions/setup-android@v3
       - run: npm install --no-audit --no-fund
       - run: npm run check:native && npm run build
@@ -58,11 +58,11 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run check:native && npm run build
       - name: Generate iOS Simulator project (no signing)
-        run: npx cap add ios
+        run: npx cap add ios --packagemanager SPM
       - run: npx cap sync ios
       - name: Compile unsigned iOS Simulator app
         run: |
-          xcodebuild -workspace ios/App/App.xcworkspace \
+          xcodebuild -project ios/App/App.xcodeproj \
             -scheme App -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build
