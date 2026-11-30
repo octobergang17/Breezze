@@ -330,10 +330,10 @@ class YTMusicSource:
         if (self.direct_audio and self.audio_fallback is not None
                 and result.get("status") == "OK" and not result.get("audioOptions")
                 and isinstance(details, Mapping)):
-            result = self._attach_audiomack(result, details)
+            result = self._attach_open_audio(result, details)
         return result
 
-    def _attach_audiomack(self, result: dict[str, Any], details: Mapping[str, Any]) -> dict[str, Any]:
+    def _attach_open_audio(self, result: dict[str, Any], details: Mapping[str, Any]) -> dict[str, Any]:
         try:
             audio = self.audio_fallback.resolve(details) if self.audio_fallback is not None else None
         except Exception:
@@ -341,12 +341,12 @@ class YTMusicSource:
             # fallback outage without exposing upstream response details.
             audio = None
         if audio:
-            result.update({"mode":"audiomack_audio", "status":"AUDIO_PROVIDER_MATCH",
+            result.update({"mode":"open_audio", "status":"OPEN_LICENSED_AUDIO_MATCH",
                            "publisherAudio":audio, "directAudioAvailable":True})
         return result
 
-    def audiomack_playback(self, video: str) -> dict[str, Any]:
-        """Lazy second-chance lookup after all primary stream URLs fail."""
+    def open_audio_playback(self, video: str) -> dict[str, Any]:
+        """Lazy public-domain/Creative-Commons lookup after primary URLs fail."""
         video_id(video)
         base = {"provider":"ytmusicapi", "videoId":video, "streamVerified":False,
                 "mode":"unavailable", "status":"AUDIO_UNAVAILABLE",
@@ -363,6 +363,6 @@ class YTMusicSource:
             return base
         if not audio:
             return base
-        base.update({"mode":"audiomack_audio", "status":"AUDIO_PROVIDER_MATCH",
+        base.update({"mode":"open_audio", "status":"OPEN_LICENSED_AUDIO_MATCH",
                      "publisherAudio":audio, "directAudioAvailable":True})
         return base

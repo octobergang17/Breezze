@@ -39,12 +39,13 @@ different website/app. The music and player surface remain inside Breezze.
 
 - **YouTube embed is not a licensed stand-alone audio SDK.** Silent audio-only
   background playback obtained by hiding its video is not implemented.
-- Direct audio can only be selected if a provider returns an actual supported
-  stream URL. The gateway can optionally fall back from the primary
-  `ytmusicapi` source to an exact-match stream from Audiomack's official Data
-  API, but this requires server-only Audiomack consumer credentials and its
-  catalog does not cover every commercial recording. No cipher-only formats
-  are decoded; no media bytes are proxied, cached, or downloaded.
+- Direct audio can only be selected if a source returns an actual supported
+  stream URL. After the primary `ytmusicapi` source fails, the gateway can
+  search Internet Archive's public read API (no login or API credentials) for
+  exact title/artist/duration matches that declare an allowlisted CC0, CC BY,
+  CC BY-SA or public-domain-mark license. This open catalog does not contain
+  every commercial master. No cipher-only formats are decoded; no media bytes
+  are proxied, cached, or downloaded.
 - Audio provider coverage, production licensing, offline downloads, network
   access, carrier limits, autoplay refusal and YouTube 150 still need to be
   verified separately.

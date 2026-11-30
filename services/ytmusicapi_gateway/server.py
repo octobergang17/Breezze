@@ -82,7 +82,7 @@ def dispatch(source: YTMusicSource, target: str, *,
         ):
             raise ProviderInputError("Invalid artist release selector")
         if uri.path.startswith("/v1/playback/") and q not in (
-            {}, {"guest": ["1"]}, {"catalog": ["1"]}, {"audiomack": ["1"]},
+            {}, {"guest": ["1"]}, {"catalog": ["1"]}, {"open-audio": ["1"]},
         ):
             raise ProviderInputError("Invalid playback option")
         one = lambda key, default="": q.get(key, [default])[0]
@@ -123,8 +123,8 @@ def dispatch(source: YTMusicSource, target: str, *,
             )
         if uri.path.startswith("/v1/playback/"):
             video = uri.path[len("/v1/playback/"):]
-            if one("audiomack") == "1":
-                return 200, source.audiomack_playback(video)
+            if one("open-audio") == "1":
+                return 200, source.open_audio_playback(video)
             # Guest video requests skip stream lookup. Song requests prefer
             # audio formats returned by the public ytmusicapi session.
             if one("guest") == "1":
@@ -294,13 +294,9 @@ def main():
     if os.getenv("BREEZZE_NATIVE_GUEST_DISCOVERY", "0") == "1":
         from .native_guest import NativeFirstPublicClient, NativeGuestDiscovery
         public_client = NativeFirstPublicClient(NativeGuestDiscovery(), public_client)
-    from .audiomack import AudiomackSource
-    try:
-        audio_fallback = AudiomackSource.from_environment()
-    except ValueError:
-        raise SystemExit("Invalid Audiomack server credentials configuration") from None
+    from .open_audio import InternetArchiveAudioSource
     public_source = YTMusicSource(
-        public_client, direct_audio=direct, audio_fallback=audio_fallback,
+        public_client, direct_audio=direct, audio_fallback=InternetArchiveAudioSource(),
     )
     # Private browser/OAuth authentication is ONLY supported in the
     # developer's separate auth_probe.py CLI. Never read it into an HTTP server.
