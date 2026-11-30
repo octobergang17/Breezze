@@ -266,6 +266,53 @@ class SourceContract(unittest.TestCase):
         provider = YTMusicSource(UnavailableTimestamp(), direct_audio=True)
         self.assertEqual(provider.playback(ID)["provider"], "ytmusicapi")
 
+    def test_audiomack_is_used_only_when_primary_has_no_direct_audio(self):
+        class Fallback:
+            def __init__(self): self.calls = []
+            def resolve(self, details):
+                self.calls.append(details)
+                return {"url":"https://songs.audiomack.com/streaming/artist/song.mp3?sig=x",
+                        "mimeType":"audio/mpeg", "credit":"Audiomack · Artist",
+                        "sourceUrl":"https://audiomack.com/artist/song/song",
+                        "licenseUrl":"https://audiomack.com/about/terms-of-service",
+                        "sourceProvider":"audiomack"}
+
+        empty = Client({"playabilityStatus":{"status":"OK"},
+                        "videoDetails":{"title":"Song","author":"Artist - Topic"}})
+        fallback = Fallback()
+        result = YTMusicSource(empty, direct_audio=True, audio_fallback=fallback).playback(ID)
+        self.assertEqual(result["provider"], "ytmusicapi")
+        self.assertEqual(result["mode"], "audiomack_audio")
+        self.assertEqual(result["publisherAudio"]["url"], "https://songs.audiomack.com/streaming/artist/song.mp3?sig=x")
+        self.assertFalse(result["streamVerified"])
+        self.assertEqual(len(fallback.calls), 1)
+
+        primary = Client({"playabilityStatus":{"status":"OK"}, "streamingData":{"adaptiveFormats":[
+            {"mimeType":"audio/mp4", "url":URL, "bitrate":128000}]},
+            "videoDetails":{"title":"Song","author":"Artist - Topic"}})
+        fallback = Fallback()
+        result = YTMusicSource(primary, direct_audio=True, audio_fallback=fallback).playback(ID)
+        self.assertEqual(result["mode"], "ytmusicapi_direct")
+        self.assertEqual(fallback.calls, [])
+
+    def test_lazy_audiomack_route_returns_only_its_audio_or_unavailable_state(self):
+        class Fallback:
+            def resolve(self, details):
+                return {"url":"https://songs.audiomack.com/streaming/artist/song.mp3?sig=x",
+                        "mimeType":"audio/mpeg", "credit":"Audiomack · Artist",
+                        "sourceUrl":"https://audiomack.com/artist/song/song",
+                        "licenseUrl":"https://audiomack.com/about/terms-of-service",
+                        "sourceProvider":"audiomack"}
+        client = Client({"videoDetails":{"title":"Song","author":"Artist"}})
+        source = YTMusicSource(client, audio_fallback=Fallback())
+        status, result = dispatch(source, f"/v1/playback/{ID}?audiomack=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(result["mode"], "audiomack_audio")
+        self.assertNotIn("embedUrl", result)
+        status, result = dispatch(YTMusicSource(Client()), f"/v1/playback/{ID}?audiomack=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(result["status"], "AUDIO_UNAVAILABLE")
+
     def test_source_never_overstates_verification(self):
         r = YTMusicSource(Client()).playback(ID)
         self.assertFalse(r["streamVerified"])

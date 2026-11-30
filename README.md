@@ -164,3 +164,16 @@ being confused with the user's own iPhone login. It does **not** grant
 full-length audio access, make all YouTube embeds playable, or let the app
 silently reuse another app's Google session. Per-user Google OAuth consent
 and authorized music playback are separate workstreams.
+
+## Audio fallback for the primary catalog
+
+`ytmusicapi` remains Breezze's catalog and first audio source. When its public
+player response has no direct audio URL, the gateway can optionally use the
+official Audiomack Data API to find an exact title/artist/duration match and
+request a short-lived stream URL immediately before playback. It refuses
+approximate or version-mismatched results. Configure
+`BREEZZE_AUDIOMACK_CONSUMER_KEY` and `BREEZZE_AUDIOMACK_CONSUMER_SECRET` only
+as server-side secrets on the gateway; never use `VITE_` variables or commit
+them. Without approved Audiomack API credentials, this fallback stays off.
+Audiomack's catalog does not contain every commercial recording, so provider
+coverage and audible full-length playback still require live verification.

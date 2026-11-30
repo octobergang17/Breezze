@@ -33,7 +33,7 @@ import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate } from "./domain/playbackRecovery";
 import { YouTubePlayer, warmYouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getPlayback, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
+import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getPlayback, getPlaybackOrGuest, getAudiomackPlayback, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
   searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
@@ -845,7 +845,8 @@ export function App() {
   }
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true,
-                      mode: "audio" | "video" = "audio", catalogOnly = false) {
+                      mode: "audio" | "video" = "audio", catalogOnly = false,
+                      audiomackOnly = false) {
     if (mode === "video") warmYouTubePlayer();
     const alreadyRecorded = catalogOnly && active?.id === track.id && playRecordedRef.current === requestSeq.current;
     setSoundCloudTrack("");
@@ -921,7 +922,9 @@ export function App() {
         return;
       }
       // Video always opens YouTube's in-app player; Song uses the Breezze audio source only.
-      const info = mode === "audio" ? await getPlayback(track.id, catalogOnly) : await getPlaybackOrGuest(track.id);
+      const info = mode === "audio"
+        ? await (audiomackOnly ? getAudiomackPlayback(track.id) : getPlayback(track.id, catalogOnly))
+        : await getPlaybackOrGuest(track.id);
       if (requestId !== requestSeq.current) return;
       const canDecode = (kind: "audio" | "video", mime: string) => document.createElement(kind).canPlayType(mime) !== "";
       let options = transportCandidates(info, canDecode, mode);
@@ -1010,7 +1013,8 @@ export function App() {
     if (emittedRequestId !== requestSeq.current ||
         emittedCandidate !== currentCandidateRef.current) return;
     if (signal.type==="ERROR" || signal.type==="BLOCKED") {
-      if (candidates[emittedCandidate]?.credits && active) {
+      if (candidates[emittedCandidate]?.credits?.sourceProvider !== "audiomack" &&
+          candidates[emittedCandidate]?.credits && active) {
         void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", true);
         return;
       }
@@ -1019,6 +1023,13 @@ export function App() {
         emittedCandidate);
       if (fallback !== null) {
         selectCandidate(fallback);
+        return;
+      }
+      if (session.mode === "audio" && active &&
+          candidates[emittedCandidate]?.credits?.sourceProvider !== "audiomack" &&
+          !isOfflineMediaId(active.id)) {
+        void play(active, session.positionSeconds || resumeAt, true, undefined, false,
+          "audio", false, true);
         return;
       }
     }

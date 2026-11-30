@@ -11,7 +11,7 @@ export interface TransportCandidate {
   mode: TransportMode;
   key: string;
   stream: FormatCandidate | null;
-  credits?: Pick<PublisherAudio, "credit" | "sourceUrl" | "licenseUrl">;
+  credits?: Pick<PublisherAudio, "credit" | "sourceUrl" | "licenseUrl" | "sourceProvider">;
 }
 export interface PlaybackFormats {
   audio?: FormatCandidate | null;

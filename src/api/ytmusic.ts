@@ -18,6 +18,7 @@ export interface PublisherAudio extends MediaDescriptor {
   credit: string;
   sourceUrl: string;
   licenseUrl: string;
+  sourceProvider?: "audiomack";
 }
 export type Playback = {
   publisherAudio?: PublisherAudio;
@@ -321,6 +322,12 @@ export async function getPlayback(id: string, catalogOnly = false): Promise<Play
   return parsePlayback(id, await getJson("/v1/playback/" + id + (catalogOnly ? "?catalog=1" : "")));
 }
 
+/** Request the lazy Audiomack fallback after every primary audio URL failed. */
+export async function getAudiomackPlayback(id: string): Promise<Playback> {
+  if (!idPattern.test(id)) throw new Error("Invalid track");
+  return parsePlayback(id, await getJson("/v1/playback/" + id + "?audiomack=1"));
+}
+
 function publisherHttps(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 2048 || /[\s\\]/.test(value)) return null;
   try {
@@ -340,7 +347,8 @@ function publisherAudio(value: unknown): PublisherAudio | undefined {
   const licenseUrl = publisherHttps(item.licenseUrl);
   if (!url || !sourceUrl || !licenseUrl ||
       /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|googlevideo\.com)$/.test(new URL(url).hostname)) return;
-  return { url, mimeType:item.mimeType, bitrate:0, credit:item.credit.trim(), sourceUrl, licenseUrl };
+  return { url, mimeType:item.mimeType, bitrate:0, credit:item.credit.trim(), sourceUrl, licenseUrl,
+    ...(item.sourceProvider === "audiomack" ? {sourceProvider:"audiomack" as const} : {}) };
 }
 
 function parsePlayback(id: string, value: unknown): Playback {

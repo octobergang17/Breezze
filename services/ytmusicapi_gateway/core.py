@@ -167,9 +167,11 @@ def normalize_playback(video: str, response: Mapping[str, Any], *,
 class YTMusicSource:
     """Inject an instance of ytmusicapi.YTMusic for testability."""
 
-    def __init__(self, client: Any, *, direct_audio: bool = False):
+    def __init__(self, client: Any, *, direct_audio: bool = False,
+                 audio_fallback: Any | None = None):
         self.client = client
         self.direct_audio = direct_audio
+        self.audio_fallback = audio_fallback
         self._signature_timestamp: int | None = None
         self._timestamp_fetched_at: float = 0.0
 
@@ -323,4 +325,44 @@ class YTMusicSource:
             response = self.client.get_song(video)
         if not isinstance(response, Mapping):
             raise RuntimeError("Invalid upstream player response")
-        return normalize_playback(video, response, direct_audio=self.direct_audio)
+        result = normalize_playback(video, response, direct_audio=self.direct_audio)
+        details = response.get("videoDetails")
+        if (self.direct_audio and self.audio_fallback is not None
+                and result.get("status") == "OK" and not result.get("audioOptions")
+                and isinstance(details, Mapping)):
+            result = self._attach_audiomack(result, details)
+        return result
+
+    def _attach_audiomack(self, result: dict[str, Any], details: Mapping[str, Any]) -> dict[str, Any]:
+        try:
+            audio = self.audio_fallback.resolve(details) if self.audio_fallback is not None else None
+        except Exception:
+            # Keep the primary catalog and video player working during a
+            # fallback outage without exposing upstream response details.
+            audio = None
+        if audio:
+            result.update({"mode":"audiomack_audio", "status":"AUDIO_PROVIDER_MATCH",
+                           "publisherAudio":audio, "directAudioAvailable":True})
+        return result
+
+    def audiomack_playback(self, video: str) -> dict[str, Any]:
+        """Lazy second-chance lookup after all primary stream URLs fail."""
+        video_id(video)
+        base = {"provider":"ytmusicapi", "videoId":video, "streamVerified":False,
+                "mode":"unavailable", "status":"AUDIO_UNAVAILABLE",
+                "directAudioAvailable":False}
+        if self.audio_fallback is None:
+            return base
+        try:
+            response = self.client.get_song(video)
+            details = response.get("videoDetails") if isinstance(response, Mapping) else None
+            if not isinstance(details, Mapping):
+                return base
+            audio = self.audio_fallback.resolve(details)
+        except Exception:
+            return base
+        if not audio:
+            return base
+        base.update({"mode":"audiomack_audio", "status":"AUDIO_PROVIDER_MATCH",
+                     "publisherAudio":audio, "directAudioAvailable":True})
+        return base
