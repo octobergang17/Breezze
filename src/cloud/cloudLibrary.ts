@@ -94,7 +94,7 @@ export async function uploadCloudLibrary(client: SupabaseClient, library: LocalL
     document,
     updated_at:new Date().toISOString(),
   },{onConflict:"user_id"});
-  if(error) throw new Error("Cloud upload failed: "+error.message);
+  if(error) throw new Error("Your backup couldn’t be saved. Try again.");
 }
 
 export async function downloadCloudLibrary(client: SupabaseClient):
@@ -104,7 +104,7 @@ export async function downloadCloudLibrary(client: SupabaseClient):
     .select("document")
     .eq("user_id",user.id)
     .maybeSingle();
-  if(error) throw new Error("Cloud download failed: "+error.message);
+  if(error) throw new Error("Your backup couldn’t be loaded. Try again.");
   if(!data) return null;
   return readCloudLibraryDocument(data.document);
 }
@@ -116,5 +116,5 @@ export async function deleteCloudLibrary(client: SupabaseClient): Promise<void> 
   const user=await cloudUser(client);
   const {error}=await client.from("breezze_library_snapshots")
     .delete().eq("user_id",user.id);
-  if(error) throw new Error("Cloud delete failed: "+error.message);
+  if(error) throw new Error("Your backup couldn’t be deleted. Try again.");
 }

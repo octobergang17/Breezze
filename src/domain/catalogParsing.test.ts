@@ -57,6 +57,7 @@ test("chart integration requests public chart playlist through same ytmusicapi g
   try {
     const tracks=await getCharts();
     assert.deepEqual(tracks.map(t=>t.id),[a]);
+    assert.equal(tracks[0].recordingKind,"video");
     assert.equal(requested.length,2);
     assert.match(requested[1],/\/v1\/playlist\/PL4fGSI1pDJn/);
   } finally {globalThis.fetch=previous;}
@@ -72,6 +73,8 @@ test("Explore integration preserves fresh albums separately from playable videos
     const feed=await getExploreFeed();
     assert.equal(feed.albums[0].id,albumId);
     assert.deepEqual(feed.tracks.map(t=>t.id),[c]);
+    assert.deepEqual(feed.songs,[]);
+    assert.deepEqual(feed.videos.map(t=>t.id),[c]);
   } finally {globalThis.fetch=previous;}
 });
 
@@ -81,7 +84,7 @@ test("misconfigured API that returns HTML cannot masquerade as successful discov
     status:200,headers:{"content-type":"text/html"}
   });
   try {
-    await assert.rejects(()=>getExploreFeed(),/web page rather than JSON/);
+    await assert.rejects(()=>getExploreFeed(),/Music couldn’t load/);
   } finally {globalThis.fetch=previous;}
 });
 

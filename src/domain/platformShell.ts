@@ -4,9 +4,10 @@
  */
 export type BreezzeShell = "mobile" | "desktop";
 export function selectPlatformShell(
-  capacitorPlatform: string, isTauriDesktop: boolean, viewportWidth: number,
+  capacitorPlatform: string, isTauriDesktop: boolean, viewportWidth: number, touchFirst = false,
 ): BreezzeShell {
   if (capacitorPlatform==="ios" || capacitorPlatform==="android") return "mobile";
   if (isTauriDesktop) return "desktop";
+  if (touchFirst) return "mobile";
   return Number.isFinite(viewportWidth) && viewportWidth <= 920 ? "mobile" : "desktop";
 }

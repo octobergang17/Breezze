@@ -5,6 +5,7 @@ import unittest
 from http.server import ThreadingHTTPServer
 
 from services.ytmusicapi_gateway.server import make_handler
+from services.ytmusicapi_gateway.recording_audio import RecordingGrant
 class BlockingSource:
     def __init__(self):
         self.entered = threading.Event()
@@ -36,8 +37,10 @@ class GatewayOverloadTests(unittest.TestCase):
 
     def test_second_upstream_request_returns_503_while_health_stays_live(self):
         source = BlockingSource()
+        grant = RecordingGrant("https://label.example.org/master.mp3", "audio/mpeg", "Composer",
+                               "https://label.example.org/release", "https://label.example.org/license", None)
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(
-            source, max_upstream=1))
+            source, max_upstream=1, recording_grants={"abcdefghijk": grant}))
         serving = threading.Thread(target=server.serve_forever, daemon=True)
         serving.start()
         first = []
@@ -51,6 +54,10 @@ class GatewayOverloadTests(unittest.TestCase):
             self.assertEqual(headers.get("Retry-After"), "1")
             self.assertIn("busy", body)
             self.assertNotIn("music", body)
+            status, headers, body = request(server.server_port, "/v1/playback/abcdefghijk")
+            self.assertEqual(status, 200)
+            self.assertIn("publisher_audio", body)
+            self.assertEqual(headers["Cache-Control"], "no-store")
             status, headers, body = request(server.server_port, "/health")
             self.assertEqual(status, 200)
             self.assertIn("public-only", body)

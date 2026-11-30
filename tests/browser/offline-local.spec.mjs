@@ -23,9 +23,8 @@ function ownToneWav(){
   if(buffer.readInt16LE(46)===0)throw new Error("Fixture unexpectedly silent");
   return buffer;
 }
-async function openOfflineLibrary(page){
-  const onboarding=page.getByRole("button",{name:"Explore everything"});
-  if(await onboarding.isVisible())await onboarding.click();
+async function openOfflineLibrary(page,firstLaunch=true){
+  if(firstLaunch) await page.getByRole("button",{name:"Explore everything"}).click();
   const mobile=page.getByRole("navigation",{name:"Mobile navigation"});
   await mobile.getByRole("button",{name:"Library",exact:true}).click();
   await page.locator(".platform-library-tabs").getByRole("button",{
@@ -54,7 +53,7 @@ test("own audio file persists offline and plays only inside Breezze",async({page
   expect(download.suggestedFilename()).toBe("My Original Recording.wav");
 
   await page.reload();
-  await openOfflineLibrary(page);
+  await openOfflineLibrary(page,false);
   await expect(row).toHaveCount(1);
   await row.getByRole("button",{name:"Play in Breezze"}).click();
   await expect(page.locator(".breezze-native-surface.audio-only")).toBeVisible();
@@ -82,6 +81,11 @@ test("own audio file persists offline and plays only inside Breezze",async({page
   expect(await audio.evaluate(element=>element.currentTime)).toBeLessThan(held+0.08);
   await transport.click();
   await expect(page.locator(".player-status")).toContainText("Playback: playing");
+  const repeat=page.getByRole("button",{name:"Repeat this track"});
+  await repeat.click();
+  await audio.evaluate(element=>{element.currentTime=element.duration-0.35;});
+  await expect.poll(()=>audio.evaluate(element=>!element.paused && element.currentTime<2)).toBe(true);
+  await repeat.click();
   await audio.evaluate(element=>{element.currentTime=element.duration-0.7;});
   await expect(page.locator(".player-status")).toContainText("Playback: ended",{timeout:6000});
   expect(await audio.evaluate(element=>element.ended)).toBe(true);
@@ -118,4 +122,32 @@ test("Commons admits the CC0 recording and plays the saved bytes",async({page})=
   const row=page.locator(".offline-library-row").filter({hasText:"Original tone"});
   await row.getByRole("button",{name:"Play in Breezze"}).click();
   await expect.poll(()=>page.locator("audio").evaluate(el=>el.currentTime)).toBeGreaterThan(0.1);
+});
+
+test("a song search streams playable audio without mounting a video",async({page})=>{
+  const id="dQw4w9WgXcQ";
+  const url="https://qa.googlevideo.com/test-tone.wav";
+  let iframeRequests=0;
+  await page.route("https://www.youtube.com/iframe_api",route=>{
+    iframeRequests++;
+    return route.abort();
+  });
+  await page.route(url,route=>route.fulfill({contentType:"audio/wav",body:ownToneWav()}));
+  await page.route("**/api/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    const payload=path.endsWith("/search")?[{videoId:id,title:"Test Tone",artists:[{name:"QA"}]}]:
+      path.endsWith("/playback/"+id)?{videoId:id,mode:"ytmusicapi_direct",status:"OK",
+        audio:{url,mimeType:"audio/wav",bitrate:256000}}:[];
+    return route.fulfill({json:payload});
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/");
+  const onboarding=page.getByRole("button",{name:"Explore everything"});
+  await onboarding.click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.locator("#music-search").fill("Test Tone");
+  await page.getByRole("button",{name:"Play Test Tone by QA"}).first().click();
+  await expect.poll(()=>page.locator(".player audio").evaluate(el=>el.currentTime)).toBeGreaterThan(0.5);
+  await expect(page.locator(".player video, .player iframe")).toHaveCount(0);
+  expect(iframeRequests).toBe(0);
 });

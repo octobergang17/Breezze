@@ -6,6 +6,10 @@ export interface LibraryTrack {
   artist: string;
   artwork: string | null;
   duration?: string;
+  recordingKind?: "song" | "video" | "episode";
+}
+export interface SavedAlbum {
+  id: string; title: string; artist: string; artwork: string | null;
 }
 export interface LibraryPlaylist {
   id: string;
@@ -49,6 +53,7 @@ export interface LocalProfile {
   savedTracks: LibraryTrack[];
   /** Pins are in-device metadata, never an imported Google playlist. */
   pinnedTrackIds: string[];
+  albums: SavedAlbum[];
   playlists: LibraryPlaylist[];
   following: string[];
   notices: ActivityNotice[];
@@ -73,7 +78,7 @@ export const validVideoId = (id: string) => TRACK_ID.test(id);
 export function createProfile(name: string = "Guest", id: string = generateId()): LocalProfile {
   return { id, name: max(name, 40) || "Guest", mood: "All", interests: [], onboarded: false,
     favorites: [], history: [], signals: [], savedTracks: [], pinnedTrackIds: [],
-    playlists: [], following: [], notices: [],
+    albums: [], playlists: [], following: [], notices: [],
     preferences: { ...DEFAULT_SETTINGS } };
 }
 export function emptyLibrary(): LocalLibrary {
@@ -103,6 +108,13 @@ export function removeLocalProfile(library: LocalLibrary, id: string): LocalLibr
 export function completeOnboarding(library: LocalLibrary, mood: Mood): LocalLibrary {
   if (!MOODS.includes(mood)) return library;
   return updateActive(library, p => ({ ...p, mood, onboarded: true }));
+}
+export function restartOnboarding(library: LocalLibrary): LocalLibrary {
+  return updateActive(library, profile => ({...profile, onboarded:false, mood:"All", interests:[]}));
+}
+export function setProfileName(library: LocalLibrary, name: string): LocalLibrary {
+  const trimmed = max(name,40);
+  return trimmed ? updateActive(library, profile => ({...profile, name:trimmed})) : library;
 }
 export function setMood(library: LocalLibrary, mood: Mood): LocalLibrary {
   if (!MOODS.includes(mood)) return library;
@@ -139,6 +151,19 @@ export function toggleFavorite(library: LocalLibrary, track: LibraryTrack): Loca
       notices: isFavorite || !p.preferences.notificationsEnabled ? p.notices :
         [notice("Added " + track.title + " to Liked Songs"), ...p.notices].slice(0, 100) };
   });
+}
+function normalizeAlbum(album: SavedAlbum): SavedAlbum[] {
+  if (!album || typeof album.id !== "string" || !/^[A-Za-z0-9_-]{4,160}$/.test(album.id) ||
+      typeof album.title !== "string" || !album.title.trim()) return [];
+  return [{id:album.id, title:max(album.title,200), artist:typeof album.artist==="string" ? max(album.artist,200) : "",
+    artwork:typeof album.artwork==="string" && /^https?:\/\//i.test(album.artwork) ? album.artwork : null}];
+}
+export function toggleSavedAlbum(library: LocalLibrary, album: SavedAlbum): LocalLibrary {
+  const [item] = normalizeAlbum(album);
+  if (!item) return library;
+  return updateActive(library, profile => ({...profile,
+    albums:profile.albums.some(existing=>existing.id===item.id)
+      ? profile.albums.filter(existing=>existing.id!==item.id) : [item,...profile.albums].slice(0,400)}));
 }
 const SIGNAL_TYPES: readonly ListeningKind[] = [
   "like", "skip", "replay", "complete", "add_to_playlist",
@@ -265,6 +290,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
       SIGNAL_TYPES.includes(e.kind) && Number.isFinite(e.timestampMs) &&
       e.timestampMs > 0 && e.timestampMs <= Date.now()
       && Date.now() - e.timestampMs <= SIGNAL_TTL_MS).slice(-MAX_SIGNALS) : [],
+    albums: Array.isArray(p.albums) ? p.albums.slice(0,400).flatMap(normalizeAlbum) : [],
     savedTracks: Array.isArray(p.savedTracks) ? p.savedTracks.filter(allowedTrack).slice(0, 1000) : [],
     pinnedTrackIds: Array.isArray(p.pinnedTrackIds) ?
       [...new Set(p.pinnedTrackIds.filter((id): id is string =>

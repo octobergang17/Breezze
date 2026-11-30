@@ -103,7 +103,7 @@ for(const width of [320,375,768,1024,1600]){
     await installMockCatalog(page);
     await page.goto("/");
     const onboard=page.getByRole("button",{name:"Explore everything"});
-    if(await onboard.isVisible()) await onboard.click();
+    await onboard.click();
 
     const mobile=width<=920;
     await expect(page.locator(".app")).toHaveAttribute(
@@ -137,13 +137,13 @@ for(const width of [320,375,768,1024,1600]){
     await page.getByRole("button",{name:"All moods & genres"}).click();
     await assertNoDocumentOverflow(page);
 
-    await page.locator(".platform-samples-tile").click();
+    await (mobile ? nav.getByRole("button",{name:"Samples",exact:true}) : page.locator(".platform-samples-tile")).click();
     await expect(page.getByRole("heading",{name:"Samples",level:2})).toBeVisible();
     await expect(page.locator(".sample-story")).toBeVisible();
     await capture(page,testInfo,`samples-${width}`);
     await assertNoDocumentOverflow(page);
 
-    await nav.getByRole("button",{name:"Search",exact:true}).click();
+    await (mobile ? page.getByRole("button",{name:"Search songs, artists and albums"}) : nav.getByRole("button",{name:"Search",exact:true})).click();
     const input=page.locator("#music-search");
     await expect(input).toBeVisible();
     await input.fill("Rivers");
@@ -168,9 +168,8 @@ test("real radio API adds provider tracks to Up Next without inventing playback"
   await installMockCatalog(page);
   await page.goto("/");
   const onboarding=page.getByRole("button",{name:"Explore everything"});
-  if(await onboarding.isVisible())await onboarding.click();
-  await page.getByRole("navigation",{name:"Mobile navigation"})
-    .getByRole("button",{name:"Search",exact:true}).click();
+  await onboarding.click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.locator("#music-search").fill("Rivers");
   await page.getByRole("button",{name:"Play Rivers of Sound by Breezze QA Artist"}).first().click();
   const radio=page.getByRole("button",{name:"Start song radio"});
@@ -189,16 +188,18 @@ test("a mood playlist opens real provider song IDs before playback",async({page}
   await installMockCatalog(page);
   await page.goto("/");
   const onboard=page.getByRole("button",{name:"Explore everything"});
-  if(await onboard.isVisible())await onboard.click();
+  await onboard.click();
   await page.getByRole("navigation",{name:"Mobile navigation"})
     .getByRole("button",{name:"Explore",exact:true}).click();
   await page.getByRole("button",{name:/Dance & Electronic/}).click();
   await page.locator(".provider-mood-results")
     .getByRole("button",{name:/Tracks for Today/}).click();
-  await expect(page.getByRole("heading",{name:"Tracks for Today"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Tracks for Today",level:1})).toBeVisible();
   await expect(page.getByRole("button",{
     name:"Play Rivers of Sound by Breezze QA Artist",
   }).first()).toBeVisible();
+  await page.getByRole("button",{name:"Back",exact:true}).click();
+  await expect(page.locator(".provider-mood-results")).toContainText("Tracks for Today");
 });
 
 test("artist See all song and album actions use provider IDs",async({page})=>{
@@ -206,9 +207,8 @@ test("artist See all song and album actions use provider IDs",async({page})=>{
   await installMockCatalog(page);
   await page.goto("/");
   const onboard=page.getByRole("button",{name:"Explore everything"});
-  if(await onboard.isVisible())await onboard.click();
-  await page.getByRole("navigation",{name:"Mobile navigation"})
-    .getByRole("button",{name:"Search",exact:true}).click();
+  await onboard.click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.locator("#music-search").fill("Breezze");
   await page.getByRole("group",{name:"Result types"})
     .getByRole("button",{name:"Artists"}).click();
@@ -232,9 +232,8 @@ test("slow queue metadata must never disable manual playback controls",async({pa
   });
   await page.goto("/");
   const onboard=page.getByRole("button",{name:"Explore everything"});
-  if(await onboard.isVisible())await onboard.click();
-  await page.getByRole("navigation",{name:"Mobile navigation"})
-    .getByRole("button",{name:"Search",exact:true}).click();
+  await onboard.click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.locator("#music-search").fill("Rivers");
   const queueStarted=page.waitForRequest(request=>
     request.url().includes("/v1/queue/") && request.method()==="GET");
@@ -246,4 +245,138 @@ test("slow queue metadata must never disable manual playback controls",async({pa
   // requires a manual Play gesture. No real YouTube audio is mocked or claimed.
   await expect(page.locator(".player .play-toggle")).toBeEnabled();
   releaseQueue();
+});
+
+test("onboarding, saved albums, activity and account switching follow the active listener",async({page})=>{
+  await page.setViewportSize({width:1024,height:850});
+  await installMockCatalog(page);
+  await page.goto("/");
+  const onboarding=page.getByRole("dialog",{name:"What do you like to hear?"});
+  await onboarding.getByLabel(/Profile name/).fill("Mika");
+  await onboarding.getByRole("button",{name:"Jazz",exact:true}).click();
+  await onboarding.getByRole("button",{name:"Relax",exact:true}).click();
+  const home=page.locator(".premium-featured-hero");
+  await home.getByRole("button",{name:/^Like /}).click();
+  await page.getByRole("button",{name:/unread activity/}).click();
+  const row=page.locator(".activity-row.unread").first();
+  await expect(row).toContainText("Liked Songs");
+  await row.click();
+  await expect(page.locator(".activity-row.unread")).toHaveCount(0);
+  const follow=page.locator(".suggested-follow button").filter({hasText:/^Follow$/}).first();
+  await follow.click();
+  await expect(page.locator(".suggested-follow button[aria-pressed=true]")).toContainText("Following");
+  await page.getByRole("button",{name:"Mark all read"}).click();
+  await page.getByRole("button",{name:"Clear",exact:true}).click();
+  await expect(page.locator(".activity-row")).toHaveCount(0);
+
+  const nav=page.getByRole("navigation",{name:"Primary"});
+  await nav.getByRole("button",{name:"Home",exact:true}).click();
+  await page.getByRole("button",{name:"Open album Discovery Sessions"}).click();
+  await page.getByRole("button",{name:"Save album",exact:true}).click();
+  await page.reload();
+  await expect(onboarding).toHaveCount(0);
+  await nav.getByRole("button",{name:"Your Library"}).click();
+  const tabs=page.getByRole("group",{name:"Library subsections"});
+  await tabs.getByRole("button",{name:"Albums",exact:true}).click();
+  await expect(page.getByRole("button",{name:/Discovery Sessions/})).toBeVisible();
+
+  const profile=page.getByRole("button",{name:"Open profile and settings"});
+  await profile.click();
+  await page.getByLabel("New local profile (up to 5)").fill("Nia");
+  await page.getByRole("button",{name:"Add",exact:true}).click();
+  await onboarding.getByRole("button",{name:"Explore everything"}).click();
+  await nav.getByRole("button",{name:"Your Library"}).click();
+  await tabs.getByRole("button",{name:"Albums",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Find albums"})).toBeVisible();
+  await profile.click();
+  await page.getByRole("button",{name:"Mika",exact:true}).click();
+  await expect(onboarding).toHaveCount(0);
+  await profile.click();
+  await page.getByRole("button",{name:"Choose my music preferences again"}).click();
+  await expect(onboarding.getByRole("button",{name:"Jazz",exact:true})).toHaveAttribute("aria-pressed","false");
+  await onboarding.getByRole("button",{name:"Explore everything"}).click();
+  await nav.getByRole("button",{name:"Your Library"}).click();
+  await tabs.getByRole("button",{name:"Songs",exact:true}).click();
+  await expect(page.locator(".vertical-results .track-row")).toHaveCount(1);
+  await tabs.getByRole("button",{name:"Albums",exact:true}).click();
+  await page.getByRole("button",{name:/Discovery Sessions/}).click();
+  await expect(page.getByRole("button",{name:"Saved album"})).toHaveAttribute("aria-pressed","true");
+});
+
+test("one playlist has the same four covers on Home, in the sidebar, and in its editor",async({page})=>{
+  await page.setViewportSize({width:1280,height:850});
+  await installMockCatalog(page);
+  const saved=[...tracks,song("M7lc1UVf-VE","Fourth song")].map(t=>({
+    id:t.videoId,title:t.title,artist:t.artists[0].name,artwork:t.thumbnails[0].url
+  }));
+  await page.addInitScript(saved=>{
+    if(localStorage.getItem("breezze.v8.local-accounts"))return;
+    localStorage.setItem("breezze.v8.local-accounts",JSON.stringify({version:2,activeId:"listener",profiles:[{
+      id:"listener",name:"Listener",onboarded:true,savedTracks:saved,
+      playlists:[{id:"four",name:"Evening walk",trackIds:saved.map(t=>t.id),createdAt:1}]
+    }]}));
+  },saved);
+  await page.goto("/");
+  const rail=page.getByRole("button",{name:/Evening walk.*4 songs/});
+  const home=page.getByRole("button",{name:"Open playlist Evening walk"});
+  for(const artwork of [rail,home]){
+    await expect(artwork.locator(".mosaic-tile img")).toHaveCount(4);
+    expect(await artwork.locator(".mosaic-tile img").evaluateAll(images=>images.map(img=>img.src)))
+      .toEqual(saved.map(t=>t.artwork));
+  }
+  await rail.click();
+  const detail=page.locator(".playlist-large-cover");
+  await expect(detail.locator(".mosaic-tile img")).toHaveCount(4);
+  const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=","base64");
+  await page.getByLabel("Upload a custom playlist cover").setInputFiles({name:"my-cover.png",mimeType:"image/png",buffer:png});
+  await expect(detail.locator(".custom-art")).toBeVisible();
+  await expect(rail.locator(".custom-art")).toBeVisible();
+  await page.getByRole("button",{name:"Reset cover"}).click();
+  await expect(detail.locator(".mosaic-tile img")).toHaveCount(4);
+  await page.getByRole("button",{name:"Play Night Signals by Breezze QA Artist"}).click();
+  const previous=page.getByRole("button",{name:"Previous track"});
+  await expect(previous).toBeEnabled();
+  await previous.click();
+  await expect(page.locator(".player-title")).toContainText("Rivers of Sound");
+});
+
+test("desktop shelf arrows scroll records without moving the page sideways",async({page})=>{
+  await installMockCatalog(page);
+  const albums=Array.from({length:12},(_,i)=>({browseId:"MPREbShelf"+i,title:"Album "+i,thumbnails:[{url:art}]}));
+  await page.route("**/api/v1/explore",route=>route.fulfill({json:{new_releases:albums}}));
+  await page.setViewportSize({width:1024,height:768});
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  const more=page.getByRole("button",{name:"Next in New albums & singles"});
+  await more.click();
+  const rail=page.locator(".shelf").filter({has:more}).locator(".catalog-rail");
+  await expect.poll(()=>rail.evaluate(el=>el.scrollLeft)).toBeGreaterThan(10);
+  await assertNoDocumentOverflow(page);
+  await page.getByRole("button",{name:"Previous in New albums & singles"}).click();
+  await expect.poll(()=>rail.evaluate(el=>el.scrollLeft)).toBeLessThanOrEqual(3);
+});
+
+test("a landscape touch tablet retains mobile navigation and artwork",async({browser})=>{
+  const tablet=await browser.newContext({viewport:{width:1180,height:820},hasTouch:true});
+  try {
+    const page=await tablet.newPage();await installMockCatalog(page);await page.goto("/");
+    await page.getByRole("button",{name:"Explore everything"}).click();
+    await expect(page.locator(".app")).toHaveAttribute("data-shell","mobile");
+    const nav=page.getByRole("navigation",{name:"Mobile navigation"});
+    await nav.getByRole("button",{name:"Explore",exact:true}).click();
+    await expect(page.getByRole("button",{name:"Explore Breezze QA Artist"})).toBeVisible();
+    await assertNoDocumentOverflow(page);
+  } finally {await tablet.close();}
+});
+
+test("first launch remains usable on WebViews without native modal dialogs",async({page})=>{
+  await page.addInitScript(()=>{if(window.HTMLDialogElement)
+    Object.defineProperty(HTMLDialogElement.prototype,"showModal",{value:undefined,configurable:true});});
+  await installMockCatalog(page);await page.goto("/");
+  const dialog=page.getByRole("dialog",{name:"What do you like to hear?"});
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("main")).toHaveAttribute("aria-hidden","true");
+  await dialog.getByRole("button",{name:"Explore everything"}).click();
+  await expect(page.locator("main")).not.toHaveAttribute("aria-hidden","true");
+  await expect(page.getByRole("heading",{name:"Listen now"})).toBeVisible();
 });

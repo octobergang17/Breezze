@@ -1,0 +1,86 @@
+"""Operator-approved full recordings for exact catalog IDs. No media I/O."""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .core import VIDEO_ID_RE
+
+
+def public_https(value: object) -> str:
+    if not isinstance(value, str) or len(value) > 2048 or re.search(r"[\s\\\x00-\x1f]", value):
+        raise ValueError("Expected a public HTTPS URL")
+    url = urlsplit(value)
+    host = (url.hostname or "").lower()
+    if (url.scheme != "https" or url.username is not None or url.password is not None
+            or url.port not in (None, 443) or url.fragment
+            or not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,63}", host)
+            or host.endswith((".localhost", ".local", ".internal", ".test", ".invalid"))):
+        raise ValueError("Expected a public HTTPS URL")
+    return value
+
+
+@dataclass(frozen=True)
+class RecordingGrant:
+    audio_url: str
+    mime_type: str
+    credit: str
+    source_url: str
+    license_url: str
+    expires_at: datetime | None
+
+    def descriptor(self) -> dict | None:
+        if self.expires_at and datetime.now(timezone.utc) >= self.expires_at:
+            return None
+        return {"url": self.audio_url, "mimeType": self.mime_type, "credit": self.credit,
+                "sourceUrl": self.source_url, "licenseUrl": self.license_url}
+
+
+def load_recording_grants(path: str | None) -> dict[str, RecordingGrant]:
+    """Trust only publisher grants installed by the operator, never request input."""
+    if not path:
+        return {}
+    with Path(path).open("rb") as source:
+        raw = source.read(2_000_001)
+    if len(raw) > 2_000_000:
+        raise ValueError("The recording grant file is too large")
+    rows = json.loads(raw)
+    if not isinstance(rows, list):
+        raise ValueError("The recording grant file must contain an array")
+    grants: dict[str, RecordingGrant] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Expected a recording grant")
+        videos = row.get("videoIds")
+        mime = row.get("mimeType")
+        if (not isinstance(videos, list) or not 1 <= len(videos) <= 100
+                or any(not isinstance(v, str) or not VIDEO_ID_RE.fullmatch(v) for v in videos)
+                or len(set(videos)) != len(videos) or any(v in grants for v in videos)
+                or row.get("scope") != "worldwide-full-stream"
+                or mime not in ("audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm", "audio/flac", "audio/wav")):
+            raise ValueError("Invalid recording identity, stream scope or audio format")
+        url = public_https(row.get("url"))
+        host = urlsplit(url).hostname or ""
+        if any(host == domain or host.endswith("." + domain) for domain in
+               ("youtube.com", "youtube-nocookie.com", "youtu.be", "googlevideo.com")):
+            raise ValueError("Use the publisher's independently licensed master")
+        credit = row.get("credit")
+        if not isinstance(credit, str) or not 1 <= len(credit.strip()) <= 240:
+            raise ValueError("A recording credit is required")
+        expires = row.get("expiresAt")
+        end = None
+        if expires is not None:
+            if not isinstance(expires, str):
+                raise ValueError("Expected an expiry with a time zone")
+            end = datetime.fromisoformat(expires.replace("Z", "+00:00"))
+            if end.tzinfo is None:
+                raise ValueError("Expected an expiry with a time zone")
+        grant = RecordingGrant(url, mime, credit.strip(),
+                               public_https(row.get("sourceUrl")),
+                               public_https(row.get("licenseUrl")), end)
+        grants.update(dict.fromkeys(videos, grant))
+    return grants

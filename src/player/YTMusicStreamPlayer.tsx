@@ -1,21 +1,19 @@
+import { ArtworkImage } from "../ui/ArtworkImage";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { MediaDescriptor } from "../api/ytmusic";
 import type { YouTubePlayerHandle, YouTubePlayerSignal } from "./YouTubePlayer";
 import { clampPlayerVolume } from "../domain/playerVolume";
 
-/** Native HTML media renderer for a direct format returned by ytmusicapi.get_song.
- * No YouTube Data API credentials, extraction, file storage, proxying or DRM work.
- * Direct signed URLs are short-lived; playback success is only an actual media event.
- */
+/** Shared HTML media renderer for catalog audio, publisher masters, and local media. */
 export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   stream: MediaDescriptor;
   kind: "audio" | "video";
   startSeconds?: number;
   volume?: number;
-  sourceName?: "YTMusic" | "Local offline";
+  artwork?: string | null;
   onSignal: (signal: YouTubePlayerSignal) => void;
 }>(function YTMusicStreamPlayer({
-  stream, kind, startSeconds = 0, volume = 100, sourceName = "YTMusic", onSignal,
+  stream, kind, startSeconds = 0, volume = 100, artwork, onSignal,
 }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const notifyRef = useRef(onSignal);
@@ -61,6 +59,15 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     const signal = (message: YouTubePlayerSignal) => {
       if (!destroyed) notifyRef.current(message);
     };
+    let stallTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearStall = () => { clearTimeout(stallTimer); stallTimer = undefined; };
+    const watchStall = () => {
+      if (stallTimer !== undefined || element.paused || element.ended) return;
+      stallTimer = setTimeout(() => {
+        if (!element.paused && !element.ended)
+          signal({ type:"ERROR", message:"The recording stopped loading. Retry or choose another version." });
+      }, 25000);
+    };
     const ready = () => {
       try {
         if (Number.isFinite(startSeconds) && startSeconds > 0)
@@ -76,17 +83,17 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
           ...(Number.isFinite(durationSeconds) && durationSeconds >= 0 ?
             { durationSeconds } : {}) });
     };
-    const playing = () => signal({ type: "PLAYING" });
-    const paused = () => signal({ type: "PAUSED" });
-    const waiting = () => signal({ type: "BUFFERING" });
-    const ended = () => signal({ type: "ENDED" });
+    const playing = () => { clearStall(); signal({ type: "PLAYING" }); };
+    const paused = () => { clearStall(); signal({ type: "PAUSED" }); };
+    const waiting = () => { watchStall(); signal({ type: "BUFFERING" }); };
+    const ended = () => { clearStall(); signal({ type: "ENDED" }); };
     const error = () => signal({
       type: "ERROR",
       message: "This media file could not play on this device. Check the format or try another file.",
     });
     const handlers: [string, EventListener][] = [
       ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["playing", playing],
-      ["pause", paused], ["waiting", waiting], ["ended", ended], ["error", error],
+      ["play", watchStall], ["pause", paused], ["waiting", waiting], ["ended", ended], ["error", error],
     ];
     handlers.forEach(([event, fn]) => element.addEventListener(event, fn));
     // An explicit media URL was chosen based on codec/browser capabilities.
@@ -97,6 +104,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     });
     return () => {
       destroyed = true;
+      clearStall();
       handlers.forEach(([event, fn]) => element.removeEventListener(event, fn));
       element.pause();
       // React owns src. Manually removing it breaks the dev StrictMode
@@ -108,15 +116,14 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   }, [stream.url, kind, startSeconds]);
 
   return <div className={"breezze-native-surface " + (kind === "audio" ? "audio-only" : "video-mode")}
-    aria-label={sourceName+(kind === "audio" ? " audio playback" : " video playback")}>
+    aria-label={kind === "audio" ? "Song playback" : "Video playback"}>
     {kind === "video"
       ? <video key={stream.url} ref={el => { mediaRef.current = el; }}
           src={stream.url} controls playsInline preload="metadata"/>
       : <audio key={stream.url} ref={el => { mediaRef.current = el; }}
           src={stream.url} preload="metadata"/>}
     {kind === "audio" && <div className="audio-visualization" aria-hidden="true">
-      <img src="/brand/breezze-symbol-white.svg" alt=""/>
-      <span>{sourceName} Audio</span>
+      <ArtworkImage sizes="(max-width:800px) 86vw, 620px" className={artwork?"now-cover":"now-mark"} src={artwork || "/brand/breezze-symbol-white.svg"} alt="" referrerPolicy="no-referrer"/>
     </div>}
   </div>;
 });

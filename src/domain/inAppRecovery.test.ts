@@ -20,3 +20,10 @@ test("do not offer failed/current video again, fake metadata or oversized lists"
   assert.deepEqual(inAppVideoAlternatives([video(B),video(C)],A,1).map(x=>x.id),[B]);
   assert.deepEqual(inAppVideoAlternatives([video(B)],A,0),[]);
 });
+
+test("Song recovery excludes unrelated search results and same-title songs by other artists",()=>{
+  const track={title:"Free Mind",artist:"Tems"};
+  const card={...video(B,"Free Mind"),category:"songs" as const,subtitle:"Tems"};
+  const wrong=[{...card,id:C,subtitle:"Other artist"},{...card,id:C,title:"What You Need"}];
+  assert.deepEqual(inAppVideoAlternatives([...wrong,card],A,8,"songs",track),[card]);
+});

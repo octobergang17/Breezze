@@ -22,17 +22,17 @@ test("backend status differentiates saturated gateway from ready gateway without
   });
   await page.goto("/");
   const onboarding=page.getByRole("button",{name:"Explore everything"});
-  if(await onboarding.isVisible())await onboarding.click();
+  await onboarding.click();
   await page.getByRole("button",{name:"Open profile and settings"}).click();
-  const section=page.getByRole("region",{name:"Music backend diagnostics"});
+  const section=page.getByRole("region",{name:"Music connection"});
   // The backend's 503 must never masquerade as an empty music catalog.
-  await expect(section.getByText("Gateway unavailable")).toBeVisible();
+  await expect(section.getByText("Couldn’t connect")).toBeVisible();
   await expect(section).toContainText("busy");
   // React StrictMode may mount effects twice. State, not request count,
   // controls the deterministic simulated provider recovery.
   saturated=false;
   await section.getByRole("button",{name:"Check again"}).click();
-  await expect(section.getByText("Gateway accepts requests")).toBeVisible();
-  await expect(section).toContainText("not verified");
+  await expect(section.getByText("Connected")).toBeVisible();
+  await expect(section).not.toContainText(/gateway|ytmusicapi|backend/i);
   expect(checks).toBeGreaterThanOrEqual(2);
 });

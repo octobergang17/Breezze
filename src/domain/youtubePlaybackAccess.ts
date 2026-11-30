@@ -1,21 +1,22 @@
 /** Player-error explanations and an explicit provider-hosted fallback.
  * We do not bypass YouTube embedding permissions or resolve signature ciphers.
  */
-export function explainYoutubeEmbedError(code: number | undefined): string {
+export function explainYoutubeEmbedError(code: number | undefined, albumRecording = false): string {
+  const kind = albumRecording ? "recording" : "video";
   switch (code) {
     case 2:
-      return "YouTube rejected this video ID. Choose another track.";
+      return "This version is unavailable. Choose another track.";
     case 5:
-      return "YouTube cannot play this video in this device's HTML5 player. Try another public version inside Breezze.";
+      return `This device cannot play this ${kind}. Choose another version.`;
     case 100:
-      return "This YouTube video is unavailable or private. Choose another track.";
+      return `This ${kind} is unavailable or private. Choose another track.`;
     case 101:
     case 150:
-      return "This video cannot be embedded because its owner does not allow it. Choose another version inside Breezze.";
+      return `This ${kind} cannot be embedded because its owner does not allow it. Choose another version inside Breezze.`;
     case 153:
-      return "YouTube did not receive the required embedding client identity. Check the app's HTTPS origin/referrer configuration.";
+      return "The video service couldn’t identify Breezze. Try another recording.";
     default:
-      return "The YouTube player could not play this track. Try another public version inside Breezze.";
+      return `Breezze could not play this ${kind}. Choose another version.`;
   }
 }
 

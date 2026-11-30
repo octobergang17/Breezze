@@ -32,9 +32,9 @@ export function MobileSamples({cards,loading,error,onPlay,onLike,liked,onBrowse,
   }
   return <section className="mobile-samples" aria-labelledby="samples-heading">
     <div className="samples-topline">
-      <div><span className="eyebrow">DISCOVER BY VIDEO</span>
+      <div>
         <h2 id="samples-heading">Samples</h2>
-        <p>Discover actual music videos. Playback opens in Breezze.</p></div>
+        <p>Swipe to browse music videos.</p></div>
       <button type="button" onClick={onBrowse} className="samples-search">
         <img src={iconUrl("search")} alt=""/> Search music
       </button>
@@ -42,8 +42,8 @@ export function MobileSamples({cards,loading,error,onPlay,onLike,liked,onBrowse,
     {error&&<div className="samples-error" role="alert">{error}
       <button type="button" onClick={onRetry}>Retry videos</button></div>}
     {!item ? <div className="samples-empty">
-      {loading?<p role="status">Loading videos from the music source…</p>:
-        <p>Public music video results aren't available right now.</p>}
+      {loading?<p role="status">Finding videos…</p>:
+        <p>No videos to show yet.</p>}
       <button type="button" onClick={onBrowse}>Explore music</button>
     </div> : <>
       <div className="samples-viewport" role="region" tabIndex={0}

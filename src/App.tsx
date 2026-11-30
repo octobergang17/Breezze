@@ -1,8 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
-import { SOURCES, SOURCE_LABELS } from "./domain/sourceCapabilities";
+import { ArtworkImage } from "./ui/ArtworkImage";
+import { ExploreMoodGrid } from "./ui/ExploreMoodGrid";
+import { AmbientArtwork } from "./ui/AmbientArtwork";
+import { PlaylistArtwork } from "./ui/PlaylistArtwork";
 import { makeHomeMixes, quickPickTracks, speedDialTracks } from "./domain/homeCuration";
 import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { FeaturedHero } from "./ui/FeaturedHero";
@@ -27,19 +30,19 @@ import { clampPlayerVolume } from "./domain/playerVolume";
 import { bindMediaSessionActions, getMediaSession, updateMediaSessionMetadata,
   updateMediaSessionPosition, type MediaTransportControls } from "./domain/mediaSession";
 import { nextCandidate, restoreQueue, transportCandidates,
-  type TransportCandidate, type TransportMode } from "./domain/playbackRecovery";
+  type TransportCandidate } from "./domain/playbackRecovery";
 import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExploreFeed, getHome, getCharts, getRelated, getLyrics, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
+import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getPlayback, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
   searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
-  type Playback, type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
+  type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
-  setMood, setPlaylistCover, setPreference, switchLocalProfile, toggleFavorite,
-  toggleSpeedDialPin,
-  toggleInterest, GENRES, MOODS, type LocalLibrary, type LibraryPlaylist, type Mood } from "./domain/localLibrary";
+  restartOnboarding, setProfileName, setMood, setPlaylistCover, setPreference, switchLocalProfile, toggleFavorite,
+  toggleSpeedDialPin, toggleSavedAlbum,
+  toggleInterest, GENRES, MOODS, type LocalLibrary, type Mood } from "./domain/localLibrary";
 
 type Page = AppPage;
 // Desktop workspace and mobile tab navigation deliberately have different
@@ -52,7 +55,8 @@ function tauriDesktop(): boolean {
 }
 function initialMobileShell(): boolean {
   return selectPlatformShell(Capacitor.getPlatform(),tauriDesktop(),
-    typeof window !== "undefined" ? window.innerWidth : 1280)==="mobile";
+    typeof window !== "undefined" ? window.innerWidth : 1280,
+    typeof window !== "undefined" && window.matchMedia("(hover: none) and (pointer: coarse)").matches)==="mobile";
 }
 
 function Glyph({ name, cls = "" }: { name: BreezzeIconName; cls?: string }) {
@@ -60,23 +64,12 @@ function Glyph({ name, cls = "" }: { name: BreezzeIconName; cls?: string }) {
 }
 function Cover({ track }: { track: Track }) {
   return track.artwork
-    ? <img src={track.artwork} alt="" loading="lazy" referrerPolicy="no-referrer"/>
+    ? <ArtworkImage src={track.artwork} loading="lazy" sizes="(max-width:600px) 140px, 195px"/>
     : <span className="no-cover" aria-hidden="true"><img className="empty-mark"
       src="/brand/breezze-symbol-white.svg" alt=""/></span>;
 }
 const CloudAccountPanel = lazy(() => import("./cloud/CloudAccountPanel").then(module => ({ default: module.CloudAccountPanel })));
 
-function ArtworkMosaic({ playlist, catalog }: { playlist: LibraryPlaylist; catalog: Track[] }) {
-  if (playlist.customCover) return <img src={playlist.customCover} className="custom-art" alt=""/>;
-  const index = new Map(catalog.map(t => [t.id, t]));
-  const tracks = playlist.trackIds.slice(0, 4).map(id => index.get(id));
-  return <div className="playlist-mosaic" aria-hidden="true">
-    {Array.from({ length: 4 }, (_, i) => <div key={i} className="mosaic-tile">
-      {tracks[i]?.artwork ? <img src={tracks[i].artwork!} alt=""/> :
-        <img className="mosaic-symbol" src="/brand/breezze-symbol-white.svg" alt=""/>}
-    </div>)}
-  </div>;
-}
 function TrackRow({ track, active, onPlay, onLike, liked }: {
   track: Track; active: boolean; onPlay: (track: Track) => void;
   onLike?: (track: Track) => void; liked?: boolean;
@@ -88,17 +81,18 @@ function TrackRow({ track, active, onPlay, onLike, liked }: {
       <span className="track-meta"><strong>{track.title}</strong><small>{track.artist}</small></span>
     </button>
     {onLike && <button type="button" className="icon-plain" onClick={() => onLike(track)}
-      aria-label={liked ? "Remove from Liked Songs" : "Add to Liked Songs"}>
+      aria-pressed={liked??false} aria-label={liked ? "Remove from Liked Songs" : "Add to Liked Songs"}>
       <Glyph name={liked ? "heart-filled" : "heart"}/></button>}
     {track.duration && <span className="duration">{track.duration}</span>}
   </div>;
 }
-function TrackCards({ tracks, onPlay, activeId, onPin, pinned }: {
+function TrackCards({ tracks, onPlay, activeId, onPin, pinned, railRef }: {
+  railRef?: React.Ref<HTMLDivElement>;
   tracks: Track[];
   onPlay: (t: Track) => void; activeId?: string;
   onPin?: (t:Track)=>void; pinned?: ReadonlySet<string>;
 }) {
-  return <div className="card-grid" role="list">
+  return <div ref={railRef} className="card-grid" role="list">
     {tracks.map(track => <article role="listitem" key={track.id}
       className={"music-card" + (activeId === track.id ? " selected" : "")}>
       <button type="button" className="music-card-main"
@@ -122,12 +116,41 @@ function Shelf({ title, subtitle, tracks, onPlay, activeId, onPin, pinned,
   activeId?: string; onPin?: (track:Track)=>void; pinned?: ReadonlySet<string>;
   cards?: CatalogCard[]; onCatalog?: (card: CatalogCard)=>void;
 }) {
+  const rail = useRef<HTMLDivElement>(null);
+  const railId = useId();
+  const [edges,setEdges] = useState({left:false,right:false});
+  useEffect(()=>{
+    const element=rail.current;
+    if(!element) return;
+    function measure() {
+      const left=element!.scrollLeft>4;
+      const right=element!.scrollWidth-element!.clientWidth-element!.scrollLeft>4;
+      setEdges(old=>old.left===left&&old.right===right ? old : {left,right});
+    }
+    const resized=new ResizeObserver(measure);
+    resized.observe(element);measure();
+    element.addEventListener("scroll",measure,{passive:true});
+    return ()=>{resized.disconnect();element.removeEventListener("scroll",measure);};
+  },[tracks.length,cards?.length]);
+  function scrollPage(direction:number) {
+    const element=rail.current;
+    if(element) element.scrollBy({left:direction*element.clientWidth*.9,behavior:"auto"});
+  }
   if (!tracks.length && !cards?.length) return null;
   return <section className="shelf">
-    <div className="shelf-heading"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div></div>
-    {!!tracks.length && <TrackCards tracks={tracks} onPlay={onPlay} activeId={activeId}
+    <div className="shelf-heading"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
+      {(edges.left || edges.right)&&<div className="shelf-pager" role="group" aria-label={title+" navigation"}>
+        <button type="button" aria-label={"Previous in "+title} aria-controls={railId} disabled={!edges.left}
+          onClick={()=>scrollPage(-1)}><Glyph name="chevron-left"/></button>
+        <button type="button" aria-label={"Next in "+title} aria-controls={railId} disabled={!edges.right}
+          onClick={()=>scrollPage(1)}><Glyph name="chevron-right"/></button>
+      </div>}
+    </div>
+    <div id={railId}>
+    {!!tracks.length && <TrackCards railRef={rail} tracks={tracks} onPlay={onPlay} activeId={activeId}
       onPin={onPin} pinned={pinned}/>}
-    {!!cards?.length && onCatalog && <div className="catalog-grid home-source-cards">
+    {!!cards?.length && onCatalog && <div ref={tracks.length ? undefined : rail}
+      className={"catalog-grid home-source-cards"+(!tracks.length?" catalog-rail":"")}>
       {cards.map(card=><button className="catalog-card" key={card.id} type="button"
         onClick={()=>onCatalog(card)}
         aria-label={"Open "+card.category.slice(0,-1)+" "+card.title}>
@@ -137,6 +160,7 @@ function Shelf({ title, subtitle, tracks, onPlay, activeId, onPin, pinned,
         </span><strong>{card.title}</strong><small>{card.subtitle}</small>
       </button>)}
     </div>}
+    </div>
   </section>;
 }
 function LoadingShelves() {
@@ -186,7 +210,35 @@ export function App() {
   const [library, setLibrary] = useState<LocalLibrary>(loadLibrary);
   const profile = currentProfile(library);
   const [storageWarning, setStorageWarning] = useState(false);
+  const [onboardName, setOnboardName] = useState("");
+  const onboarding = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(()=>{
+    const dialog=onboarding.current;
+    if(profile.onboarded || !dialog || dialog.open) return;
+    if(typeof dialog.showModal==="function"){dialog.showModal();return;}
+    // iOS 15.0–15.3 WebViews predate the native modal dialog.
+    dialog.setAttribute("open","");dialog.classList.add("legacy-dialog");
+    const background=Array.from(dialog.parentElement?.children??[]).filter(node=>node!==dialog);
+    const previousHidden=background.map(node=>node.getAttribute("aria-hidden"));
+    background.forEach(node=>node.setAttribute("aria-hidden","true"));
+    dialog.querySelector<HTMLElement>("input,button")?.focus();
+    function trapFocus(event:KeyboardEvent){
+      if(event.key!=="Tab" || !dialog) return;
+      const controls=dialog.querySelectorAll<HTMLElement>("input,button:not(:disabled)");
+      const first=controls[0],last=controls[controls.length-1];
+      if(event.shiftKey && document.activeElement===first){event.preventDefault();last?.focus();}
+      else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
+    }
+    dialog.addEventListener("keydown",trapFocus);
+    return ()=>{dialog.removeEventListener("keydown",trapFocus);
+      dialog.removeAttribute("open");dialog.classList.remove("legacy-dialog");
+      background.forEach((node,i)=>{if(previousHidden[i]===null)node.removeAttribute("aria-hidden");
+        else node.setAttribute("aria-hidden",previousHidden[i]!);});};
+  },[profile.id,profile.onboarded]);
   const [page, setPage] = useState<Page>("home");
+  const [detailOrigin,setDetailOrigin] = useState<Page>("home");
+  const onDetailPage = page==="artist" || page==="album" || page==="providerPlaylist";
+  const navigationPage = onDetailPage ? detailOrigin : page;
   const [mobileShell,setMobileShell] = useState(initialMobileShell);
   const [libraryView,setLibraryView] = useState<LibraryView>("all");
   const [offlineEntries,setOfflineEntries] = useState<OfflineMediaEntry[]>([]);
@@ -215,13 +267,16 @@ export function App() {
       return;
     }
     const query=window.matchMedia("(max-width: "+MOBILE_BREAKPOINT+"px)");
+    const touch=window.matchMedia("(hover: none) and (pointer: coarse)");
     const listener=()=>setMobileShell(
-      selectPlatformShell(platform,false,window.innerWidth)==="mobile");
+      selectPlatformShell(platform,false,window.innerWidth,touch.matches)==="mobile");
     listener();
     query.addEventListener("change",listener);
-    return ()=>query.removeEventListener("change",listener);
+    touch.addEventListener("change",listener);
+    return ()=>{query.removeEventListener("change",listener);touch.removeEventListener("change",listener);};
   },[]);
   const [shelves, setShelves] = useState<Shelf[]>([]);
+  const [newVideos, setNewVideos] = useState<Track[]>([]);
   const [newMusic, setNewMusic] = useState<Track[]>([]);
   const [tasteState, setTasteState] = useState<{profileId: string; tracks: Track[]}>({
     profileId: "", tracks: [],
@@ -230,6 +285,7 @@ export function App() {
   const lastRefreshRef = useRef(Date.now());
   const [newAlbums, setNewAlbums] = useState<CatalogCard[]>([]);
   const [charts, setCharts] = useState<Track[]>([]);
+  const [chartVideos,setChartVideos] = useState<Track[]>([]);
   const [relatedShelves, setRelatedShelves] = useState<Shelf[]>([]);
   const [lyrics, setLyrics] = useState<LyricSheet | null>(null);
   const [showLyrics, setShowLyrics] = useState(false);
@@ -238,6 +294,7 @@ export function App() {
     profileId:string; cards:CatalogCard[];
   }>({profileId:"",cards:[]});
   const [moodTracks, setMoodTracks] = useState<Track[]>([]);
+  const publicMoodCache=useRef(new Map<string,Shelf[]>());
   const [providerMoods,setProviderMoods] = useState<MusicMoodCategory[]>([]);
   const [selectedProviderMood,setSelectedProviderMood] = useState<MusicMoodCategory|null>(null);
   const [providerMoodShelves,setProviderMoodShelves] = useState<Shelf[]>([]);
@@ -265,18 +322,22 @@ export function App() {
   useEffect(()=>()=>artistMoreRequests.current.cancel(),[]);
   const [detailError,setDetailError] = useState<string|null>(null);
   const [detailTarget,setDetailTarget] = useState<CatalogCard|null>(null);
+  const detailTrail=useRef<CatalogCard[]>([]);
   const detailRequests = useRef(new LatestRequest());
   useEffect(()=>()=>detailRequests.current.cancel(),[]);
   const [albumDetail, setAlbumDetail] = useState<AlbumDetail | null>(null);
   const [providerPlaylistDetail,setProviderPlaylistDetail] =
     useState<ProviderPlaylistDetail | null>(null);
   const [selectedPlaylist, setSelectedPlaylist] = useState<string | null>(null);
+  useLayoutEffect(()=>{
+    window.scrollTo(0,0);
+  },[page,libraryView,selectedPlaylist,detailTarget?.id]);
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [newProfileName, setNewProfileName] = useState("");
   const [renameValue, setRenameValue] = useState("");
   const [playlistPicker, setPlaylistPicker] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
   const [searchError,setSearchError] = useState<string|null>(null);
   const [searchRevision,setSearchRevision] = useState(0);
@@ -290,10 +351,8 @@ export function App() {
   const [queueCursorId,setQueueCursorId] = useState<string | null>(null);
   const [alternate, setAlternate] = useState<Track | null>(null);
   const [alternateType, setAlternateType] = useState<string | null>(null);
-  const [sourceType, setSourceType] = useState<string | null>(null);
   const [session, setSession] = useState({ ...idleSession });
   const [playerId, setPlayerId] = useState<string | null>(null);
-  const [streamInfo, setStreamInfo] = useState<Playback | null>(null);
   const [candidates, setCandidates] = useState<TransportCandidate[]>([]);
   const [candidateIndex, setCandidateIndex] = useState(0);
   const currentCandidateRef = useRef(0);
@@ -301,7 +360,6 @@ export function App() {
   const playRecordedRef = useRef<number>(-1);
   const curatedQueueRef = useRef<Track[] | null>(null);
   const activeCandidate = candidates[candidateIndex] || null;
-  const streamMode = activeCandidate?.mode ?? "embed";
   const [resumeAt, setResumeAt] = useState(0);
   const [working, setWorking] = useState(false);
   const [expandedPlayer, setExpandedPlayer] = useState(false);
@@ -338,7 +396,7 @@ export function App() {
         ["INPUT","TEXTAREA","SELECT"].includes(focus.tagName) ||
         focus.isContentEditable);
       const action=desktopWorkspaceShortcut(event,editing,
-        !!document.querySelector('[aria-modal="true"]'));
+        !!document.querySelector('dialog[open],[aria-modal="true"]'));
       if(!action) return;
       event.preventDefault();
       if(action==="search"){
@@ -370,7 +428,7 @@ export function App() {
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [showQueue]);
 
-  // Browse alternate provider video versions only after a real playback
+  // Browse alternate recordings in the selected mode after a playback
   // failure. Search stays inside Breezze and never declares a result playable.
   useEffect(()=>{
     const failed=active&&["blocked","error"].includes(session.phase);
@@ -381,17 +439,18 @@ export function App() {
     const controller=new AbortController();
     const id=active.id;
     setRecoverySearch({forId:id,loading:true,results:[]});
-    void searchCatalog((active.title+" "+active.artist+" music video").slice(0,150),
-      "videos",controller.signal).then(cards=>{
+    const filter = session.mode==="audio" ? "songs" : "videos";
+    void searchCatalog((active.title+" "+active.artist).slice(0,150),
+      filter,controller.signal).then(cards=>{
       if(controller.signal.aborted)return;
       setRecoverySearch({forId:id,loading:false,
-        results:inAppVideoAlternatives(cards,id)});
+        results:inAppVideoAlternatives(cards,id,8,filter,filter === "songs" ? active : undefined)});
     }).catch(()=>{
       if(!controller.signal.aborted)
         setRecoverySearch({forId:id,loading:false,results:[]});
     });
     return ()=>controller.abort();
-  },[active?.id,session.phase]);
+  },[active?.id,session.phase,session.mode]);
 
   const apply = useCallback((fn: (previous: LocalLibrary) => LocalLibrary) => setLibrary(fn), []);
   useEffect(() => { setStorageWarning(!saveLibrary(library)); }, [library]);
@@ -459,22 +518,29 @@ export function App() {
   const followedMusic = useMemo(() => tasteTracks.filter(track =>
     profile.following.some(artist => track.artist.toLocaleLowerCase().includes(
       artist.toLocaleLowerCase()))), [tasteTracks,profile.following]);
+  const trackIndex = useMemo(() => new Map(allTracks.map(t => [t.id, t])), [allTracks]);
+  const savedSongs = useMemo(() => {
+    const ids = new Set([...profile.favorites.map(t=>t.id),...profile.pinnedTrackIds,
+      ...profile.playlists.flatMap(list=>list.trackIds)]);
+    return [...ids].flatMap(id=>trackIndex.get(id) ?? []);
+  },[profile.favorites,profile.pinnedTrackIds,profile.playlists,trackIndex]);
   const selected = profile.playlists.find(x => x.id === selectedPlaylist) || null;
   const selectedTracks = selected ? selected.trackIds.flatMap(id =>
-    allTracks.find(track => track.id === id) ? [allTracks.find(track => track.id === id)!] : []) : [];
+    trackIndex.get(id) ?? []) : [];
   // Artist pictures must come from real artist entities, not song thumbnails.
   const featuredArtists = useMemo(() => {
     const unique = new Set<string>();
     const personal = personalArtistsState.profileId===profile.id
       ? personalArtistsState.cards : [];
-    return [...personal,...spotlight].filter(card => {
+    return [...personal,...spotlight,...shelves.flatMap(s=>s.cards??[])].filter(card => {
       if(card.category!=="artists" || !card.id || !card.title.trim()) return false;
       const key=card.id.toLowerCase();
       if(unique.has(key)) return false;
       unique.add(key);
       return true;
     }).slice(0,16);
-  }, [personalArtistsState, spotlight,profile.id]);
+  }, [personalArtistsState, spotlight,shelves,profile.id]);
+  const artistImages = useMemo(() => new Map(featuredArtists.map(a => [a.title.toLowerCase(), a.artwork])), [featuredArtists]);
   const activeIndex = resolveQueueCursor(queue,active?.id??null,queueCursorId);
   const previous = activeIndex > 0 ? queue[activeIndex - 1] : null;
   const next = activeIndex >= 0 && activeIndex < queue.length - 1 ? queue[activeIndex + 1] : null;
@@ -487,14 +553,17 @@ export function App() {
     void Promise.allSettled([
       getHome(cancel.signal).then(setShelves),
       getExploreFeed(cancel.signal).then(feed => {
-        setNewMusic(feed.tracks); setNewAlbums(feed.albums);
+        setNewMusic(feed.songs); setNewAlbums(feed.albums); setNewVideos(feed.videos);
       }),
-      getCharts("ZZ", cancel.signal).then(setCharts),
-      searchCatalog("music", "artists", cancel.signal).then(setSpotlight),
+      getChartFeed("ZZ", cancel.signal).then(feed=>{
+        setCharts(feed.tracks.filter(t=>t.recordingKind!=="video"));
+        setChartVideos(feed.tracks.filter(t=>t.recordingKind==="video"));
+        setSpotlight(feed.artists);
+      }),
     ]).then(results => {
       if (!cancel.signal.aborted) {
         const failed = results.filter(x => x.status === "rejected");
-        if (failed.length === results.length) setError("Music discovery gateway unavailable. Check the connection and try again.");
+        if (failed.length === results.length) setError("Music couldn’t load. Check your connection and try again.");
         setLoading(false);
       }
     });
@@ -574,8 +643,10 @@ export function App() {
       });
     }else{
       setProviderMoodLoading(true);setProviderMoodShelves([]);
-      void getMoodShelves(selectedProviderMood.params,controller.signal).then(shelves=>{
-        if(!controller.signal.aborted)setProviderMoodShelves(shelves);
+      const params=selectedProviderMood.params;
+      const cached=publicMoodCache.current.get(params);
+      void (cached?Promise.resolve(cached):getMoodShelves(params,controller.signal)).then(shelves=>{
+        if(!controller.signal.aborted){publicMoodCache.current.set(params,shelves);setProviderMoodShelves(shelves);}
       }).catch(error=>{
         if(!controller.signal.aborted)setProviderMoodError(safeError(error));
       }).finally(()=>{
@@ -645,7 +716,7 @@ export function App() {
     detailRequests.current.cancel();
     artistMoreRequests.current.cancel();
     setArtistMore(null);setArtistMoreLoading(null);setArtistMoreError(null);
-    setDetailError(null);setDetailTarget(null);
+    setDetailError(null);setDetailTarget(null);detailTrail.current=[];
     if(destination!=="new"){
       setSelectedProviderMood(null);setProviderMoodShelves([]);
     }
@@ -664,7 +735,7 @@ export function App() {
   }
   function openCreatePlaylist() {
     switchPage("library");setLibraryView("playlists");
-    // The existing create form is kept visible, not a decorative dialog.
+    window.requestAnimationFrame(()=>document.getElementById("playlist-name")?.focus());
   }
   function offlineTrack(entry:OfflineMediaEntry):Track {
     return {id:entry.id,source:"local",title:entry.title,
@@ -688,7 +759,7 @@ export function App() {
       if(active?.id===entry.id){
         ++requestSeq.current;
         setPlayerId(null);setActive(null);setQueue([]);setQueueCursorId(null);
-        setSession({...idleSession});setSourceType(null);
+        setSession({...idleSession});
         if(offlineBlobUrlRef.current){
           URL.revokeObjectURL(offlineBlobUrlRef.current);
           offlineBlobUrlRef.current=null;
@@ -747,8 +818,7 @@ export function App() {
         if(seen.has(track.id))return false;
         seen.add(track.id);return true;
       });
-      if(!upcoming.length)throw new Error(
-        "YouTube Music did not return radio tracks for this song.");
+      if(!upcoming.length)throw new Error("No radio is available for this song yet.");
       // Replace only Up Next: keep real current playback, volume and seek.
       setQueue([active,...upcoming].slice(0,100));
       setQueueCursorId(currentId);
@@ -765,6 +835,7 @@ export function App() {
       }
     }
   }
+  function playVideo(track:Track) { return play(track,0,false,undefined,true,"video"); }
   function playCollection(tracks: Track[]) {
     if (!tracks.length) return;
     void play(tracks[0],0,false,tracks);
@@ -773,8 +844,11 @@ export function App() {
     apply(l=>toggleSpeedDialPin(l,track));
   }
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
-                      curatedQueue?: Track[], expandOnSelect = true) {
+                      curatedQueue?: Track[], expandOnSelect = true,
+                      mode: "audio" | "video" = "audio", catalogOnly = false) {
+    const alreadyRecorded = catalogOnly && active?.id === track.id && playRecordedRef.current === requestSeq.current;
     setSoundCloudTrack("");
+    if (!preserveQueue) pairedModes.current=null;
     const requestId = ++requestSeq.current;
     radioAbortRef.current?.abort();
     radioAbortRef.current=null;
@@ -792,20 +866,19 @@ export function App() {
       curatedQueueRef.current = curatedQueue ?? null;
       radioQueueOverrideRef.current=false;
     }
-    playRecordedRef.current = -1;
+    playRecordedRef.current = alreadyRecorded ? requestId : -1;
     setPlayerId(null);
     if(offlineBlobUrlRef.current){
       URL.revokeObjectURL(offlineBlobUrlRef.current);
       offlineBlobUrlRef.current=null;
     }
-    setStreamInfo(null);
     setCandidates([]);
     setCandidateIndex(0);
     currentCandidateRef.current=0;
     attemptedCandidatesRef.current=new Set();
     setLyrics(null);
     setRelatedShelves([]);
-    setSourceType(null);
+
     setAlternate(null);
     setAlternateType(null);
     // Show the selected track even if a provider denies every playable format.
@@ -819,7 +892,7 @@ export function App() {
     }
     setSession(previous => advanceSession(previous, {
       type:"SELECT",videoId:track.id,requestId,
-      ...(isOfflineMediaId(track.id)?{mode:"audio" as const}:{}),
+      mode,
     }));
     try {
       if(isOfflineMediaId(track.id)){
@@ -840,23 +913,21 @@ export function App() {
         };
         setCandidates([option]);setCandidateIndex(0);
         setResumeAt(Math.max(0,Math.floor(atSeconds)));
-        setSourceType("local_file");setPlayerId(track.id);
+        setPlayerId(track.id);
         setSession(previous=>advanceSession(previous,{
           type:"SWITCH",requestId,mode:offline.entry.kind,
         }));
         return;
       }
-      // Prefer directly usable media where available. Otherwise the provider-
-      // restricted YouTube embed remains a best-effort, explicitly unverified option.
-      const info = await getPlaybackOrGuest(track.id);
+      // Song may use the distributor's album recording with artwork. Only Video opens a music video.
+      const info = mode === "audio" ? await getPlayback(track.id, catalogOnly) : await getPlaybackOrGuest(track.id);
       if (requestId !== requestSeq.current) return;
-      const options = transportCandidates(info, (kind, mime) =>
-        document.createElement(kind).canPlayType(mime) !== "");
-      if (!options.length)
-        throw new Error("ytmusicapi returned no compatible playable media (" + info.status + ").");
-      // Codec alternatives are tried before the provider-restricted iframe
-      // renderer. No other data provider or YouTube API credentials are used.
-      setStreamInfo(info);
+      const canDecode = (kind: "audio" | "video", mime: string) => document.createElement(kind).canPlayType(mime) !== "";
+      let options = transportCandidates(info, canDecode, mode);
+      if (mode === "audio" && !catalogOnly && info.mode === "publisher_audio" && !options.length) {
+        options = transportCandidates(await getPlayback(track.id, true), canDecode, mode);
+        if (requestId !== requestSeq.current) return;
+      }
       setCandidates(options);
       setCandidateIndex(0);
       currentCandidateRef.current=0;
@@ -874,7 +945,6 @@ export function App() {
         }
         setAlternate(context.counterpart);
         setAlternateType(context.counterpartType);
-        setSourceType(context.currentType);
         if (context.lyricsBrowseId) {
           void getLyrics(context.lyricsBrowseId).then(value => {
             if (requestId === requestSeq.current) setLyrics(value);
@@ -889,6 +959,9 @@ export function App() {
         // Playback remains responsive with the discovered track/queue even
         // when the optional provider watch queue is slow or unavailable.
       });
+      if (!options.length) throw new Error(mode === "audio"
+        ? "Audio is unavailable for this recording. You can choose to watch the video."
+        : "Video is unavailable for this recording.");
     } catch (failure) {
       if (requestId === requestSeq.current) {
         const msg = safeError(failure);
@@ -905,19 +978,25 @@ export function App() {
     setCandidateIndex(index);
     setSession(previous => advanceSession(previous, {
       type:"SWITCH", requestId:previous.requestId,
-      mode:candidates[index].mode === "audio" ? "audio" : "video",
+      mode:previous.mode,
     }));
     setError(""); setFailedPlaybackVideoId(null);
   }
-  function chooseStreamMode(mode: TransportMode) {
-    const index = candidates.findIndex(candidate => candidate.mode === mode);
-    if (index < 0) return;
-    attemptedCandidatesRef.current = new Set();
-    if (index === currentCandidateRef.current) {
-      player.current?.play();
-      return;
+  const pairedModes = useRef<{audio:Track;video:Track} | null>(null);
+  function switchRecordingMode(mode:"audio"|"video") {
+    if (!active || mode === session.mode) return;
+    const pair = pairedModes.current;
+    let target = active;
+    if (pair && pair[session.mode].id === active.id) {
+      target = pair[mode];
+    } else if (alternate && (mode==="audio"
+      ? /^(?:song|audio|MUSIC_VIDEO_TYPE_ATV)$/i.test(alternateType??"")
+      : /^(?:video|MUSIC_VIDEO_TYPE_(?:OMV|UGC))$/i.test(alternateType??""))) {
+      target = alternate;
+      pairedModes.current = mode === "video"
+        ? {audio:active,video:alternate} : {audio:alternate,video:active};
     }
-    selectCandidate(index);
+    void play(target,session.positionSeconds,true,undefined,true,mode);
   }
   function handleMediaSignal(
     signal: import("./player/YouTubePlayer").YouTubePlayerSignal,
@@ -927,6 +1006,10 @@ export function App() {
     if (emittedRequestId !== requestSeq.current ||
         emittedCandidate !== currentCandidateRef.current) return;
     if (signal.type==="ERROR" || signal.type==="BLOCKED") {
+      if (candidates[emittedCandidate]?.credits && active) {
+        void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", true);
+        return;
+      }
       attemptedCandidatesRef.current.add(emittedCandidate);
       const fallback = nextCandidate(candidates, attemptedCandidatesRef.current,
         emittedCandidate);
@@ -950,6 +1033,7 @@ export function App() {
       }
     }
     if(signal.type==="ENDED") {
+      if (playRecordedRef.current !== requestId) return;
       if (active) apply(l=>recordListeningSignal(l,active.id,"complete"));
       if(repeatOne){
         setSession(previous=>advanceSession(previous,{type:"RESTART",requestId}));
@@ -966,13 +1050,14 @@ export function App() {
     play: () => {
       if (!active) return;
       if (session.phase==="blocked"||session.phase==="error")
-        void play(active,0,true,undefined,false);
+        void play(active,0,true,undefined,false,session.mode);
       else player.current?.play();
     },
     pause: () => player.current?.pause(),
     previous: () => {
-      if(previous && !working)
-        void play(previous,0,true,undefined,false);
+      if(working)return;
+      if(session.positionSeconds>=3 || !previous) player.current?.seek(0);
+      else void play(previous,0,true,undefined,false);
     },
     next: () => {
       if(next && !working)
@@ -992,12 +1077,12 @@ export function App() {
         mediaControlsRef.current?.seekTo(session.positionSeconds+seconds);
     },
   };
-  function restoreCloudSnapshot(snapshot: LocalLibrary) {
+  function activateLibrary(snapshot: LocalLibrary) {
     if(offlineBlobUrlRef.current){
       URL.revokeObjectURL(offlineBlobUrlRef.current);
       offlineBlobUrlRef.current=null;
     }
-    // A user-approved cloud restore must never leave the previous profile's
+    // A profile change must never leave the previous profile's
     // active audio, queue, lyrics, search or pending network jobs running.
     detailRequests.current.cancel();
     artistMoreRequests.current.cancel();
@@ -1005,7 +1090,7 @@ export function App() {
     setRadioLoading(false);setArtistMore(null);setArtistMoreError(null);
     ++requestSeq.current;
     curatedQueueRef.current=null;playRecordedRef.current=-1;
-    setPlayerId(null);setStreamInfo(null);setCandidates([]);
+    setPlayerId(null);setCandidates([]);
     setActive(null);setQueue([]);setQueueCursorId(null);
     setAlternate(null);setLyrics(null);setRelatedShelves([]);
     setShowQueue(false);setExpandedPlayer(false);setShowLyrics(false);
@@ -1015,39 +1100,34 @@ export function App() {
     setPersonalArtistsState({profileId:"",cards:[]});
     setError("");setFailedPlaybackVideoId(null);
     setSession({...idleSession});
-    setLibrary(snapshot);
+    setWorking(false);setRadioError(null);setSoundCloudTrack("");setMoodTracks([]);
+    setSampleError(null);setSampleLoading(false);setCategory("songs");setPlaylistPicker(false);
+    setSelectedPlaylist(null);setRenameValue("");setNewPlaylistName("");setOnboardName("");
+    setNewProfileName("");setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
+    setOfflineEntries([]);setOfflineError(null);setArtistMoreLoading(null);
+    pairedModes.current=null;radioQueueOverrideRef.current=false;
+    setLibrary(snapshot);switchPage("home");
   }
   function changeProfile(id: string) {
-    if(offlineBlobUrlRef.current){
-      URL.revokeObjectURL(offlineBlobUrlRef.current);
-      offlineBlobUrlRef.current=null;
-    }
-    ++requestSeq.current;
-    artistMoreRequests.current.cancel();
-    radioAbortRef.current?.abort();radioAbortRef.current=null;
-    setRadioLoading(false);setArtistMore(null);setArtistMoreError(null);
-    curatedQueueRef.current=null;
-    playRecordedRef.current = -1;
-    setPlayerId(null); setStreamInfo(null); setCandidates([]); setShowQueue(false);
-    setActive(null); setQueue([]); setQueueCursorId(null); setAlternate(null);
-    setSession({ ...idleSession }); setExpandedPlayer(false); setSelectedPlaylist(null);
-    // In addition to isolating storage, remove any last-profile ephemeral UI
-    // content immediately. Public discovery shelves may remain visible.
-    setRelatedShelves([]); setLyrics(null); setSourceType(null);
-    setSampleCards([]);setSampleError(null);setSampleLoading(false);
-    setSearchResults([]); setCatalogResults([]); setArtistResults([]);
-    setSearchText(""); setMoodTracks([]);
-    setArtistDetail(null); setAlbumDetail(null);
-    setTasteState({ profileId: "", tracks: [] });
-    setPersonalArtistsState({profileId:"",cards:[]});
-    setFailedPlaybackVideoId(null); setError("");
-    apply(previous => switchLocalProfile(previous, id)); switchPage("home");
+    if(id!==library.activeId) activateLibrary(switchLocalProfile(library,id));
   }
-  function openArtist(card: CatalogCard) {
+  function beginDetail(card:CatalogCard,remember:boolean) {
+    if(!onDetailPage){setDetailOrigin(page);detailTrail.current=[];}
+    else if(remember && detailTarget && detailTarget.id!==card.id) detailTrail.current.push(detailTarget);
+    setError("");setDetailError(null);setDetailTarget(card);
+  }
+  function leaveDetail() {
+    const parent=detailTrail.current.pop();
+    if(!parent) return switchPage(detailOrigin);
+    if(parent.category==="artists")openArtist(parent,false);
+    else if(parent.category==="albums")openAlbum(parent,false);
+    else openProviderPlaylist(parent,false);
+  }
+  function openArtist(card: CatalogCard,remember=true) {
     if (card.category !== "artists") return;
     artistMoreRequests.current.cancel();
     setArtistMore(null);setArtistMoreLoading(null);setArtistMoreError(null);
-    setError("");setDetailError(null);setDetailTarget(card);
+    beginDetail(card,remember);
     setPage("artist");setArtistDetail(null);
     detailRequests.current.run(signal=>getArtistDetail(card.id,signal),
       setArtistDetail,error=>setDetailError(safeError(error)));
@@ -1061,16 +1141,16 @@ export function App() {
       error=>{setArtistMoreError(safeError(error));setArtistMoreLoading(null);}
     );
   }
-  function openAlbum(card: CatalogCard) {
+  function openAlbum(card: CatalogCard,remember=true) {
     if (card.category !== "albums") return;
-    setError("");setDetailError(null);setDetailTarget(card);
+    beginDetail(card,remember);
     setPage("album");setAlbumDetail(null);
     detailRequests.current.run(signal=>getAlbumDetail(card.id,signal),
       setAlbumDetail,error=>setDetailError(safeError(error)));
   }
-  function openProviderPlaylist(card: CatalogCard) {
+  function openProviderPlaylist(card: CatalogCard,remember=true) {
     if(card.category!=="playlists") return;
-    setError("");setDetailError(null);setDetailTarget(card);
+    beginDetail(card,remember);
     setPage("providerPlaylist");setProviderPlaylistDetail(null);
     detailRequests.current.run(signal=>getProviderPlaylistDetail(card.id,signal),
       setProviderPlaylistDetail,error=>setDetailError(safeError(error)));
@@ -1087,7 +1167,7 @@ export function App() {
     if (card.category === "playlists") return openProviderPlaylist(card);
     if (card.playable) void play({
       id: card.id, title:card.title,artist:card.subtitle,artwork:card.artwork,
-    });
+    },0,false,undefined,true,card.category==="videos"?"video":"audio");
   }
   function createList() {
     if (!newPlaylistName.trim()) return;
@@ -1102,59 +1182,54 @@ export function App() {
     try {
       const url = await convertCustomCover(file);
       const id = selected.id;
-      apply(l => setPlaylistCover(l,id,url));
+      apply(l => l.activeId===profile.id ? setPlaylistCover(l,id,url) : l);
     } catch (e) { setError(safeError(e)); }
     finally { if (fileInputRef.current) fileInputRef.current.value = ""; }
   }
   const moodSelect = (mood: Mood) => apply(l => setMood(l,mood));
   // A recent, followed or provider-discovered recording is the featured
   // visual. Never show cover art for one track alongside another track's title.
-  const heroTrack = profile.history[0] || personalizedMix[0] ||
-    homeQuickPicks[0] || newMusic[0] || shelves.flatMap(s => s.tracks)[0] || null;
+  const heroTrack = profile.history.find(track=>track.recordingKind!=="video" && track.recordingKind!=="episode") ||
+    homeQuickPicks.find(track=>track.recordingKind==="song") || personalizedMix.find(track=>track.recordingKind==="song") ||
+    homeQuickPicks[0] || personalizedMix[0] || null;
 
-  return <div data-shell={mobileShell?"mobile":"desktop"}
+  const pageArtwork = page==="artist" ? artistDetail?.artwork : page==="album" ? albumDetail?.artwork :
+    page==="providerPlaylist" ? providerPlaylistDetail?.artwork : page==="new" ? featuredArtists.find(a=>a.artwork)?.artwork :
+    page==="home" ? heroTrack?.artwork : null;
+  function finishOnboarding(mood:Mood) {
+    apply(l => completeOnboarding(setProfileName(l,onboardName),mood));
+    setOnboardName("");
+  }
+
+  return <div data-page={page} data-player-mode={active ? session.mode : undefined} data-album-player={activeCandidate?.mode === "album-embed" || undefined} data-player-active={Boolean(active)} data-shell={mobileShell?"mobile":"desktop"}
     className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
     <a className="skip-to-main" href="#main">Skip to main content</a>
-    {profile.preferences.ambientEffects && heroTrack?.artwork &&
-      <div className="ambient-backdrop" aria-hidden="true"
-        style={{ backgroundImage: "url(" + JSON.stringify(heroTrack.artwork).slice(1,-1) + ")" }}/>}
     <aside className="sidebar" aria-label="Desktop main navigation">
       <div className="wordmark"><img src="/brand/breezze-logo-white.svg"
         alt="Breezze" className="brand-lockup"/></div>
       <nav className="nav-items" aria-label="Primary">
-        {DESKTOP_NAV.map(item => <button type="button" key={item.id}
-          aria-current={page === item.id ? "page" : undefined}
+        {DESKTOP_NAV.map(item => <button type="button" key={item.id} aria-label={item.label} title={item.label}
+          aria-current={navigationPage === item.id ? "page" : undefined}
           onClick={() => switchPage(item.id)}>
           <Glyph name={item.icon}/><span>{item.label}</span>
         </button>)}
       </nav>
-      <div className="library-shortcuts legacy-library-shortcuts">
-        <div className="shortcut-head"><strong>Your playlists</strong>
-          <button type="button" className="icon-plain" aria-label="Create playlist"
-            onClick={() => switchPage("library")}><Glyph name="plus"/></button>
-        </div>
-        {profile.playlists.slice(0,8).map(list => <button type="button" key={list.id}
-          onClick={() => {switchPage("library");setSelectedPlaylist(list.id);}}>
-          <Glyph name="playlists"/><span>{list.name}</span>
-        </button>)}
-      </div>
-      <DesktopLibraryPanel playlists={profile.playlists} favorites={profile.favorites}
+      <DesktopLibraryPanel tracks={trackIndex} artistImages={artistImages} playlists={profile.playlists} favorites={profile.favorites}
         history={profile.history} following={profile.following}
         offlineCount={offlineEntries.length}
         onView={openLibraryView} onCreate={openCreatePlaylist}
         onOpenPlaylist={openSavedPlaylist} onPlay={track=>void play(track)}
         onArtist={openArtistSearch}/>
-      <p className="sidebar-foot">Breezze V8 · Your music, in one place</p>
     </aside>
 
     <main id="main" className="main" tabIndex={-1}>
+      {profile.preferences.ambientEffects && pageArtwork && <AmbientArtwork src={pageArtwork}/>}
       <header className="top-bar">
         <div className="header-title">
           <div className="mobile-brand"><img src="/brand/breezze-logo-white.svg" alt="Breezze"/></div>
-          <span className="eyebrow">BREEZZE · YOUR MUSIC</span>
           <h1>{page==="home"?"Listen now":page==="new"?"Explore":page==="library"?"Your Library":
             page==="search"?"Search":page==="samples"?"Samples":page==="activity"?"Activity":page==="profile"?"Your profile":
-            page==="artist"?(artistDetail?.title||"Artist"):albumDetail?.title||"Album"}</h1>
+            page==="artist"?(artistDetail?.title||"Artist"):page==="providerPlaylist"?(providerPlaylistDetail?.title||"Playlist"):albumDetail?.title||"Album"}</h1>
         </div>
         <div className="top-actions">
           <button type="button" className="header-icon mobile-top-search"
@@ -1186,42 +1261,26 @@ export function App() {
       </div>}
 
       {page==="home" && <>
-        <FeaturedHero track={heroTrack} recent={profile.history.some(t=>t.id===heroTrack?.id)}
-          onPlay={track=>void play(track)}
-          onDiscover={()=>switchPage("search")}/>
-        <div className="platform-home-actions" role="group" aria-label="Explore music">
-          <button type="button" onClick={()=>switchPage("samples")}>
-            <Glyph name="samples"/> Video Samples
-          </button>
-          <button type="button" onClick={()=>switchPage("new")}>
-            <Glyph name="new"/> New releases & charts
-          </button>
-          <button type="button" onClick={()=>openLibraryView("liked")}>
-            <Glyph name="liked"/> Liked music
+        {loading&&!heroTrack ? <div className="hero premium-featured-hero hero-skeleton" role="status" aria-label="Loading featured music">
+          <span className="skeleton skeleton-line"/><span className="skeleton skeleton-title"/>
+        </div> : <FeaturedHero track={heroTrack} recent={profile.history.some(t=>t.id===heroTrack?.id)}
+          liked={Boolean(heroTrack&&likedIds.has(heroTrack.id))} onLike={track=>apply(l=>toggleFavorite(l,track))}
+          onPlay={track=>void play(track)} onDiscover={()=>switchPage("search")}/>}
+        <div className="home-browse-controls">
+          <div className="mood-scroll" role="group" aria-label="Listening moods">
+            {MOODS.map(mood => <button key={mood} type="button"
+              aria-pressed={profile.mood===mood} onClick={()=>moodSelect(mood)}>{mood}</button>)}
+          </div>
+          <button type="button" className="refresh-feed" disabled={loading}
+            aria-label="Refresh music recommendations" title="Refresh music"
+            onClick={()=>{lastRefreshRef.current=Date.now();setFeedRevision(n=>n+1);}}>
+            <Glyph name="refresh"/>
           </button>
         </div>
-        <div className="feed-controls">
-          <p aria-live="polite">
-            {loading ? "Refreshing public music discovery…" :
-              "Recommendations based on this Breezze profile, not another person's YouTube account."}
-          </p>
-          <button type="button" className="action" disabled={loading}
-            aria-label="Refresh music recommendations"
-            onClick={() => {
-              lastRefreshRef.current = Date.now();
-              setFeedRevision(revision=>revision+1);
-            }}>Refresh music</button>
-        </div>
-        {!!profile.interests.length && <p className="interests-caption">
-          Your genres: {profile.interests.join(" · ")} · Edit in Profile
-        </p>}
-        <div className="mood-scroll" role="group" aria-label="Listening moods">
-          {MOODS.map(mood => <button key={mood} type="button"
-            aria-pressed={profile.mood===mood} onClick={() => moodSelect(mood)}>{mood}</button>)}
-        </div>
-        <HomeSpeedDial tracks={speedDial} pinned={pinnedIds}
+        {loading && !heroTrack && <LoadingShelves/>}
+        {speedDial.length>0 && <HomeSpeedDial tracks={speedDial} pinned={pinnedIds}
           onPlay={play} onPin={togglePin}
-          onDiscover={()=>switchPage("search")}/>
+          onDiscover={()=>switchPage("search")}/>}
         <HomeQuickPicks tracks={homeQuickPicks} pinned={pinnedIds}
           onPlay={play} onPin={togglePin} onPlayAll={playCollection}/>
         <HomeMixRail mixes={homeMixes} onPlayMix={playCollection}/>
@@ -1244,7 +1303,7 @@ export function App() {
               className="home-playlist-card" type="button" key={list.id}
               onClick={()=>{switchPage("library");setSelectedPlaylist(list.id);}}
               aria-label={"Open playlist "+list.name}>
-              <span className="home-playlist-art"><ArtworkMosaic playlist={list} catalog={allTracks}/></span>
+              <span className="home-playlist-art"><PlaylistArtwork playlist={list} tracks={trackIndex}/></span>
               <strong>{list.name}</strong>
               <small>{list.trackIds.length} saved tracks</small>
             </button>)}
@@ -1253,49 +1312,36 @@ export function App() {
         {!!personalizedMix.length && <Shelf
           title={profile.favorites.length || historyForRanking.length || profile.following.length
             ? "Made for you" : "Discover something new"}
-          subtitle="Fresh real YouTube Music results ranked for this local profile"
           tracks={personalizedMix} onPlay={play} activeId={active?.id}
           onPin={togglePin} pinned={pinnedIds}/>}
-        {profile.mood!=="All" && <Shelf title={profile.mood+" discovery"} subtitle={"Real search results for "+profile.mood+" music"}
+        {profile.mood!=="All" && <Shelf title={profile.mood+" discovery"}
           tracks={moodTracks} onPlay={play} activeId={active?.id}
           onPin={togglePin} pinned={pinnedIds}/>}
-        {loading && !shelves.length && <LoadingShelves/>}
-        {shelves.map((shelf,index)=><Shelf key={shelf.title+index} title={shelf.title}
+        {shelves.filter(shelf=>!(homeQuickPicks.length && shelf.title.trim().toLowerCase()==="quick picks")).map((shelf,index)=><Shelf key={shelf.title+index} title={shelf.title}
           tracks={personalize(shelf.tracks)}
           onPlay={play} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}
           cards={shelf.cards} onCatalog={onCatalogClick}/>)}
         <Shelf title="Global music charts"
-          subtitle="Public worldwide YouTube Music charts (not your Google account)"
           tracks={charts} onPlay={play} activeId={active?.id}
           onPin={togglePin} pinned={pinnedIds}/>
         <Shelf title="Trending you might like"
-          subtitle="Public charts and trending music ranked from your listening and likes"
+          subtitle="Based on your favorite artists and songs"
           tracks={trendingForProfile} onPlay={play} activeId={active?.id}
           onPin={togglePin} pinned={pinnedIds}/>
         {!!followedMusic.length && <Shelf title="Because you follow these artists"
-          subtitle="Songs from artists followed by this Breezze profile"
+          subtitle="From artists you follow"
           tracks={personalize(followedMusic)} onPlay={play} activeId={active?.id}
           onPin={togglePin} pinned={pinnedIds}/>}
         {relatedShelves.map((s,i)=><Shelf key={"related"+i+s.title} title={s.title}
           tracks={s.tracks} onPlay={play} activeId={active?.id}
           onPin={togglePin} pinned={pinnedIds}/>)}
-        {!!newAlbums.length&&<section className="shelf" aria-label="New albums and singles">
-          <h2>New albums & singles</h2>
-          <div className="catalog-grid">{newAlbums.slice(0,12).map(item=><button
-            className="catalog-card" key={item.id} type="button" onClick={()=>openAlbum(item)}>
-            <span className="catalog-art">{item.artwork?<img src={item.artwork} alt=""/>:
-              <Glyph name="albums"/>}</span>
-            <strong>{item.title}</strong><small>{item.subtitle}</small>
-          </button>)}</div>
-        </section>}
-        <Shelf title="Trending music videos & discoveries" tracks={personalize(newMusic)}
-          onPlay={play} activeId={active?.id}
+        <Shelf title="New albums & singles" tracks={[]} cards={newAlbums} onCatalog={openAlbum} onPlay={play}/>
+        <Shelf title="Music videos" tracks={personalize([...newVideos,...chartVideos,...shelves.flatMap(s=>s.videos??[])])}
+          onPlay={playVideo} activeId={active?.id}
           onPin={togglePin} pinned={pinnedIds}/>
         <section className="home-genres-section" aria-labelledby="home-genres-title">
           <div className="home-section-head"><div>
-            <span className="home-eyebrow">PICK YOUR NEXT SOUND</span>
             <h2 id="home-genres-title">Moods & genres</h2>
-            <p>Find real releases and tracks in the styles you enjoy</p>
           </div></div>
           <div className="home-genre-scroll">
             {GENRES.map(genre=><button className="home-genre-tile" type="button" key={genre}
@@ -1306,49 +1352,52 @@ export function App() {
           </div>
         </section>
         {!!featuredArtists.length && <section className="shelf artist-spotlight">
-          <h2>Artists in your music</h2><p>Genuine provider artwork and artist names</p>
+          <h2>{profile.following.length?"Artists in your music":"Discover artists"}</h2>
           <div className="artist-grid">{featuredArtists.map((card,i)=><button className="artist-card" type="button"
             key={card.id+i} onClick={()=>openArtist(card)}>
             <span className="artist-photo">{card.artwork?<img src={card.artwork} alt=""/>:
               <img src="/brand/breezze-symbol-white.svg" alt=""/>}</span>
             <strong>{card.title}</strong></button>)}</div>
         </section>}
+        {trendingForProfile.length>0 && <section className="home-track-list" aria-labelledby="home-tracks-heading">
+          <h2 id="home-tracks-heading">More to listen to</h2>
+          {trendingForProfile.slice(0,12).map(track=><TrackRow key={track.id} track={track}
+            liked={likedIds.has(track.id)} active={active?.id===track.id}
+            onLike={song=>apply(l=>toggleFavorite(l,song))}
+            onPlay={song=>void play(song,0,false,trendingForProfile)}/>)}
+        </section>}
         {!loading&&!shelves.length&&!profile.history.length&&!newMusic.length&&
-          <p className="empty">No tracks returned. Start with Search or check the YouTube Music gateway.</p>}
+          <p className="empty">Nothing to play here yet. Search for a song or refresh your music.</p>}
       </>}
 
       {page==="new" && <>
+        {!selectedProviderMood && featuredArtists.length>0 && <section className="explore-portraits" aria-label="Artist spotlight">
+          <h2>Artist spotlight</h2>
+          <div className="portrait-rail">{featuredArtists.slice(0,8).map(artist=>
+            <button type="button" key={artist.id} onClick={()=>openArtist(artist)} aria-label={"Explore "+artist.title}>
+              {artist.artwork && <ArtworkImage src={artist.artwork} sizes="(max-width:600px) 52vw, 280px" loading="lazy"/>}
+              <span><strong>{artist.title}</strong><Glyph name="arrow-right"/></span>
+            </button>)}</div>
+        </section>}
         <section className="provider-moods" aria-labelledby="provider-moods-title">
           <div className="home-section-head"><div>
-            <span className="home-eyebrow">FROM YOUTUBE MUSIC</span>
             <h2 id="provider-moods-title">
               {selectedProviderMood?selectedProviderMood.title:"Moods & genres"}
             </h2>
-            <p>{selectedProviderMood
-              ?"Real YouTube Music playlists — open one to browse and play its songs"
-              :"Browse genuine music categories from ytmusicapi"}</p>
           </div></div>
           {selectedProviderMood&&<button type="button"
             className="provider-mood-back" onClick={()=>setSelectedProviderMood(null)}>
             <Glyph name="arrow-left"/> All moods & genres
           </button>}
           {providerMoodLoading&&<p role="status" className="loading">
-            Loading YouTube Music categories…</p>}
+            Loading categories…</p>}
           {providerMoodError&&<div role="alert" className="platform-search-failure">
             <span>{providerMoodError}</span>
             <button type="button" onClick={()=>setProviderMoodRevision(x=>x+1)}>
               <Glyph name="refresh"/> Retry
             </button></div>}
           {!selectedProviderMood
-            ?<div className="provider-mood-grid">
-              {providerMoods.map(category=><button type="button"
-                key={category.params} className="provider-mood-tile"
-                onClick={()=>setSelectedProviderMood(category)}>
-                <span>{category.group}</span>
-                <strong>{category.title}</strong>
-                <Glyph name="chevron-right"/>
-              </button>)}
-            </div>
+            ?<ExploreMoodGrid categories={providerMoods} cache={publicMoodCache.current} onSelect={setSelectedProviderMood}/>
             :<div className="provider-mood-results">
               {providerMoodShelves.map((shelf,index)=><div key={shelf.title+"-"+index}>
                 {!!shelf.tracks.length&&<Shelf title={shelf.title} tracks={shelf.tracks}
@@ -1365,29 +1414,21 @@ export function App() {
                 </section>}
               </div>)}
               {!providerMoodLoading&&!providerMoodError&&!providerMoodShelves.length&&
-                <p className="empty">No provider playlists are available in this category.</p>}
+                <p className="empty">There are no playlists in this category yet.</p>}
             </div>}
         </section>
         <div className="platform-explore-actions">
           <button type="button" className="platform-samples-tile"
             onClick={()=>switchPage("samples")}>
-            <span><Glyph name="samples"/> MUSIC VIDEO DISCOVERY</span>
+            <span><Glyph name="samples"/> Music videos</span>
             <strong>Samples</strong>
-            <small>Explore real videos, then play them inside Breezze.</small>
+            <small>Browse and watch music videos.</small>
             <Glyph name="chevron-right"/>
           </button>
           <button type="button" className="platform-explore-search"
             onClick={()=>{switchPage("search");setCategory("songs");}}>
             <Glyph name="search"/> Search songs, artists and albums
           </button>
-        </div>
-        <div className="explore-hero">
-          <div><span className="eyebrow">DISCOVER MORE</span><h2>Fresh finds, real artists.</h2>
-            <p>Explore videos, new releases, familiar favorites and creators.</p></div>
-          <div className="explore-artist-collage">
-            {featuredArtists.slice(0,4).map((item,i)=><div key={item.id+i}>
-              {item.artwork&&<img src={item.artwork} alt=""/>}</div>)}
-          </div>
         </div>
         {loading&&!newMusic.length&&<LoadingShelves/>}
         {!!newAlbums.length&&<section className="shelf" aria-label="Fresh album releases">
@@ -1399,19 +1440,15 @@ export function App() {
             <strong>{item.title}</strong><small>{item.subtitle}</small>
           </button>)}</div>
         </section>}
-        <Shelf title="Trending tracks & new music videos" tracks={newMusic} onPlay={play} activeId={active?.id}/>
-        <Shelf title="YouTube Music charts" tracks={charts} onPlay={play} activeId={active?.id}/>
-        {!!featuredArtists.length && <section className="shelf"><h2>Featured artists</h2>
-          <div className="artist-grid">{featuredArtists.map((card,i)=><button className="artist-card" type="button" key={card.id+i}
-            onClick={()=>openArtist(card)}>
-            <span className="artist-photo">{card.artwork?<img src={card.artwork} alt=""/>:
-              <img src="/brand/breezze-symbol-white.svg" alt=""/>}</span><strong>{card.title}</strong></button>)}
-          </div></section>}
+        <Shelf title="Trending songs" tracks={newMusic} onPlay={play} activeId={active?.id}/>
+        <Shelf title="New music videos" tracks={newVideos} onPlay={playVideo} activeId={active?.id}/>
+        <Shelf title="Global song chart" tracks={charts} onPlay={play} activeId={active?.id}/>
+        <Shelf title="Global music video chart" tracks={chartVideos} onPlay={playVideo} activeId={active?.id}/>
       </>}
 
       {page==="samples" && <MobileSamples
         cards={sampleCards} loading={sampleLoading} error={sampleError}
-        onPlay={track=>void play(track)}
+        onPlay={playVideo}
         onLike={track=>apply(l=>toggleFavorite(l,track))}
         liked={likedIds} onBrowse={()=>{
           switchPage("search");setCategory("videos");setSearchText("");
@@ -1421,7 +1458,7 @@ export function App() {
       {page==="search" && <section>
         <label htmlFor="music-search" className="search-label">Search music</label>
         <div className="search-box"><Glyph name="search"/>
-          <input id="music-search" type="search" autoComplete="off" placeholder="Search music or paste a SoundCloud track link"
+          <input id="music-search" type="search" autoComplete="off" placeholder="Songs, artists, albums or a track link"
             value={searchText} onChange={e=>setSearchText(e.target.value)}/></div>
         {soundCloudUrl && <section aria-label="SoundCloud playback">
           {soundCloudTrack === soundCloudUrl
@@ -1450,7 +1487,7 @@ export function App() {
           <h2>Explore moods & genres</h2><div className="genre-grid">{MOODS.filter(m=>m!=="All").map(m=>
             <button type="button" key={m} onClick={() => {setSearchText(m+" music");setCategory("songs");}}>
               <Glyph name="sparkles"/>{m}</button>)}</div>
-          <Shelf title="Explore from YouTube Music" tracks={newMusic} onPlay={play} activeId={active?.id}/>
+          <Shelf title="Popular songs" tracks={newMusic} onPlay={play} activeId={active?.id}/>
         </div>:<>
           {category!=="artists"&&artistResults.length>0&&<section className="shelf">
             <h2>Artists</h2><div className="catalog-grid">
@@ -1479,7 +1516,7 @@ export function App() {
         <div className="library-toolbar"><h2>Your Library</h2>
           <span>Saved on this device · {profile.name}</span></div>
         <div className="platform-library-tabs" role="group" aria-label="Library subsections">
-          {(["all","playlists","liked","history","artists","downloads"] as LibraryView[]).map(view=>
+          {(["all","playlists","songs","albums","artists","liked","history","downloads"] as LibraryView[]).map(view=>
             <button type="button" key={view} aria-pressed={libraryView===view}
               onClick={()=>{setLibraryView(view);setSelectedPlaylist(null);}}>
               {libraryViewLabel(view)}
@@ -1497,9 +1534,11 @@ export function App() {
           <button className="text-back" type="button" onClick={()=>setSelectedPlaylist(null)}>
             <Glyph name="chevron-left"/> All playlists</button>
           <div className="playlist-head">
-            <div className="playlist-large-cover"><ArtworkMosaic playlist={selected} catalog={allTracks}/></div>
+            <div className="playlist-large-cover"><PlaylistArtwork playlist={selected} tracks={trackIndex}/></div>
             <div className="playlist-edit"><span className="eyebrow">YOUR PLAYLIST</span>
               <h2>{selected.name}</h2><p>{selected.trackIds.length} tracks · {profile.name}</p>
+              {selectedTracks.length>0&&<button type="button" className="primary-action"
+                onClick={()=>playCollection(selectedTracks)}><Glyph name="play"/> Play playlist</button>}
               <label htmlFor="rename-playlist">Rename</label>
               <div className="inline-actions"><input id="rename-playlist" value={renameValue}
                 placeholder={selected.name} onChange={e=>setRenameValue(e.target.value)}/>
@@ -1520,7 +1559,7 @@ export function App() {
           </div>
           <div className="vertical-results"><h3>Tracks</h3>
             {selectedTracks.map(t=><div key={t.id} className="playlist-track">
-              <TrackRow track={t} active={active?.id===t.id} onPlay={play}/>
+              <TrackRow track={t} active={active?.id===t.id} onPlay={song=>void play(song,0,false,selectedTracks)}/>
               <button type="button" className="icon-plain" aria-label={"Remove "+t.title+" from playlist"}
                 onClick={()=>apply(l=>removePlaylistTrack(l,selected.id,t.id))}><Glyph name="close"/></button>
             </div>)}
@@ -1529,9 +1568,26 @@ export function App() {
         </section>:<div className="playlist-grid">
           {profile.playlists.map(list=><button type="button" className="playlist-card" key={list.id}
             onClick={()=>{setSelectedPlaylist(list.id);setRenameValue("");}}>
-            <div className="playlist-cover"><ArtworkMosaic playlist={list} catalog={allTracks}/></div>
+            <div className="playlist-cover"><PlaylistArtwork playlist={list} tracks={trackIndex}/></div>
             <strong>{list.name}</strong><span>{list.trackIds.length} songs</span></button>)}
         </div>)}
+        {(libraryView==="albums" || (libraryView==="all" && profile.albums.length>0)) &&
+          <section className="vertical-results" aria-label="Saved albums"><h2>Saved albums</h2>
+            {profile.albums.length ? <div className="catalog-grid">{profile.albums.map(album=>
+              <button type="button" className="catalog-card" key={album.id} onClick={()=>openAlbum({
+                id:album.id,title:album.title,subtitle:album.artist,artwork:album.artwork,category:"albums",playable:false
+              })}><span className="catalog-art">{album.artwork ? <img src={album.artwork} alt=""/> : <Glyph name="albums"/>}</span>
+                <strong>{album.title}</strong><small>{album.artist}</small></button>)}</div> :
+              <p className="empty">Albums you save appear here. <button type="button" className="action"
+                onClick={()=>{switchPage("search");setCategory("albums");}}>Find albums</button></p>}
+          </section>}
+        {libraryView==="songs"&&<section className="vertical-results"><h2>Saved songs</h2>
+          {savedSongs.map(track=><TrackRow key={track.id} track={track} active={track.id===active?.id}
+            liked={likedIds.has(track.id)} onPlay={song=>void play(song,0,false,savedSongs)}
+            onLike={song=>apply(l=>toggleFavorite(l,song))}/>)}
+          {!savedSongs.length && <p className="empty">Like a song, pin it, or add it to a playlist to find it here.
+            <button className="action" type="button" onClick={()=>switchPage("search")}>Find songs</button></p>}
+        </section>}
         {(libraryView==="all"||libraryView==="downloads")&&
           <OfflineLibraryPanel key={profile.id} entries={offlineEntries} loading={offlineLoading}
             busy={offlineBusy} error={offlineError}
@@ -1542,7 +1598,7 @@ export function App() {
           <section className="platform-library-subsection">
             <Shelf title="Liked Songs" tracks={profile.favorites} onPlay={play} activeId={active?.id}/>
             {!profile.favorites.length&&<p className="empty">
-              Like a real track to save it here.
+              Save your favorite songs here.
               <button type="button" className="action" onClick={()=>switchPage("search")}>Find music</button>
             </p>}
           </section>}
@@ -1555,20 +1611,21 @@ export function App() {
         {(libraryView==="all"||libraryView==="artists")&&
           <section className="platform-followed-artists">
             <div className="home-section-head"><div><h2>Following artists</h2>
-              <p>Your followed artist names, private to this device</p></div></div>
+              <p>Artists you follow</p></div></div>
             {profile.following.length ? <div className="platform-followed-artists-list">
               {profile.following.map(name=><button type="button" key={name}
                 onClick={()=>openArtistSearch(name)}>
-                <span className="platform-artist-avatar"><Glyph name="artists"/></span>
-                <span><strong>{name}</strong><small>View matching real artist pages</small></span>
+                <span className="platform-artist-avatar">{artistImages.get(name.toLowerCase())
+                  ? <img src={artistImages.get(name.toLowerCase())!} alt=""/> : <Glyph name="artists"/>}</span>
+                <span><strong>{name}</strong><small>View artist</small></span>
                 <Glyph name="chevron-right"/>
               </button>)}
-            </div> : <p className="empty">Follow real artists from Search to see them here.</p>}
+            </div> : <p className="empty">Follow artists from Search to see them here.</p>}
           </section>}
       </section>}
 
       {page==="artist"&&<section className="detail-screen">
-        <button type="button" className="text-back" onClick={()=>switchPage("search")}><Glyph name="chevron-left"/> Search</button>
+        <button type="button" className="text-back" onClick={leaveDetail}><Glyph name="chevron-left"/> Back</button>
         {artistDetail?<><div className="detail-hero">
           <div className="detail-art circular">{artistDetail.artwork?<img src={artistDetail.artwork} alt=""/>:
             <Glyph name="artists"/>}</div><div><span className="eyebrow">ARTIST</span>
@@ -1589,7 +1646,7 @@ export function App() {
             onPlay={play} activeId={active?.id}/>
           {!!artistDetail.videos.length&&<Shelf title="Music videos"
             subtitle="Open video playback inside Breezze" tracks={artistDetail.videos}
-            onPlay={play} activeId={active?.id}/>}
+            onPlay={playVideo} activeId={active?.id}/>}
           {!!artistDetail.albums.length&&<section className="shelf" aria-label="Artist albums">
             <h2>Albums</h2><div className="catalog-grid">
               {artistDetail.albums.map(card=><button type="button" className="catalog-card"
@@ -1623,7 +1680,7 @@ export function App() {
               </button>)}
             </div>
             {artistMoreLoading&&<p role="status" className="loading">
-              Loading more {artistMoreLoading} from YouTube Music…</p>}
+              Loading more {artistMoreLoading}…</p>}
             {artistMoreError&&<div role="alert" className="platform-search-failure">
               <span>{artistMoreError}</span>
               <button type="button" onClick={()=>{
@@ -1635,7 +1692,7 @@ export function App() {
             {artistMore&&<div className="artist-more-results">
               {artistMore.tracks.length>0&&<Shelf
                 title={"All "+artistMore.kind} tracks={artistMore.tracks}
-                onPlay={play} activeId={active?.id}/>}
+                onPlay={artistMore.kind==="videos"?playVideo:play} activeId={active?.id}/>}
               {artistMore.cards.length>0&&<div className="catalog-grid">
                 {artistMore.cards.map(card=><button type="button"
                   key={card.id} className="catalog-card" onClick={()=>openAlbum(card)}>
@@ -1645,7 +1702,7 @@ export function App() {
                 </button>)}
               </div>}
               {!artistMore.tracks.length&&!artistMore.cards.length&&
-                <p className="empty">No additional releases returned by the provider.</p>}
+                <p className="empty">No more releases to show.</p>}
             </div>}
           </section>}
           {!!artistDetail.relatedArtists.length&&<section className="shelf"
@@ -1667,7 +1724,7 @@ export function App() {
         </div>:<p role="status" className="loading">Loading artist information…</p>}
       </section>}
       {page==="album"&&<section className="detail-screen">
-        <button type="button" className="text-back" onClick={()=>switchPage("search")}><Glyph name="chevron-left"/> Search</button>
+        <button type="button" className="text-back" onClick={leaveDetail}><Glyph name="chevron-left"/> Back</button>
         {albumDetail?<><div className="detail-hero">
           <div className="detail-art">{albumDetail.artwork?<img src={albumDetail.artwork} alt=""/>:
             <Glyph name="albums"/>}</div><div><span className="eyebrow">ALBUM</span><h2>{albumDetail.title}</h2></div></div>
@@ -1677,8 +1734,14 @@ export function App() {
               onClick={()=>playCollection(albumDetail.tracks)}>
               <Glyph name="play"/> Play album
             </button>
+            {detailTarget&&<button type="button" className="action" aria-pressed={profile.albums.some(a=>a.id===detailTarget.id)}
+              onClick={()=>apply(l=>toggleSavedAlbum(l,{id:detailTarget.id,title:albumDetail.title,
+                artwork:albumDetail.artwork||detailTarget.artwork,artist:detailTarget.subtitle}))}>
+              <Glyph name={profile.albums.some(a=>a.id===detailTarget.id)?"check":"plus"}/>
+              {profile.albums.some(a=>a.id===detailTarget.id)?"Saved album":"Save album"}
+            </button>}
           </div>
-          <Shelf title="Tracklist" tracks={albumDetail.tracks} onPlay={play} activeId={active?.id}/>
+          <Shelf title="Tracklist" tracks={albumDetail.tracks} onPlay={song=>void play(song,0,false,albumDetail.tracks)} activeId={active?.id}/>
         </>:detailError?<div className="platform-detail-failure" role="alert">
           <h2>Album unavailable</h2><p>{detailError}</p>
           <button type="button" className="primary-action" onClick={retryDetail}>
@@ -1688,16 +1751,16 @@ export function App() {
       </section>}
 
       {page==="providerPlaylist"&&<section className="detail-screen">
-        <button type="button" className="text-back" onClick={()=>switchPage("home")}>
-          <Glyph name="chevron-left"/> Home</button>
+        <button type="button" className="text-back" onClick={leaveDetail}>
+          <Glyph name="chevron-left"/> Back</button>
         {providerPlaylistDetail?<><div className="detail-hero">
           <div className="detail-art">
             {providerPlaylistDetail.artwork?<img src={providerPlaylistDetail.artwork} alt=""/>:
               <Glyph name="playlists"/>}
           </div>
-          <div><span className="eyebrow">PUBLIC YOUTUBE MUSIC PLAYLIST</span>
+          <div><span className="eyebrow">PLAYLIST</span>
             <h2>{providerPlaylistDetail.title}</h2>
-            <p>{providerPlaylistDetail.creator} · {providerPlaylistDetail.tracks.length} tracks</p>
+            <p>{providerPlaylistDetail.creator&&providerPlaylistDetail.creator+" · "}{providerPlaylistDetail.tracks.length} tracks</p>
             <button type="button" className="primary-action"
               disabled={!providerPlaylistDetail.tracks.length}
               onClick={()=>playCollection(providerPlaylistDetail.tracks)}>
@@ -1705,7 +1768,7 @@ export function App() {
             </button>
           </div></div>
           <Shelf title="Tracklist" tracks={providerPlaylistDetail.tracks}
-            onPlay={play} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}/>
+            onPlay={song=>void play(song,0,false,providerPlaylistDetail.tracks)} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}/>
         </>:detailError?<div className="platform-detail-failure" role="alert">
           <h2>Playlist unavailable</h2><p>{detailError}</p>
           <button type="button" className="primary-action" onClick={retryDetail}>
@@ -1715,7 +1778,7 @@ export function App() {
       </section>}
 
       {page==="activity"&&<section className="activity-view">
-        <div className="section-toolbar"><h2>Activity</h2>
+        <div className="section-toolbar"><h2>{unread ? unread+" unread" : "Notifications"}</h2>
           <div><button type="button" className="action" disabled={!unread}
             onClick={()=>apply(l=>markActivityRead(l))}>Mark all read</button>
             <button type="button" className="action" disabled={!profile.notices.length}
@@ -1727,11 +1790,11 @@ export function App() {
           {!note.read&&<span className="unread-dot"/>}</button>)}
         {!profile.notices.length&&<p className="empty">No activity yet. Your follows and playlist updates appear here.</p>}
         <div className="suggested-follow"><h2>Suggested for you</h2>
-          <p>Follow artists from actual YouTube Music discovery results.</p>
+          {!featuredArtists.length&&<p className="empty">Artist suggestions will appear here as you discover music.</p>}
           {featuredArtists.slice(0,7).map((item,i)=><div className="follow-row" key={item.id+i}>
             <div className="follow-art">{item.artwork?<img src={item.artwork} alt=""/>:<Glyph name="artists"/>}</div>
-            <span>{item.title}</span>
-            <button type="button" className="action"
+            <button className="follow-name" type="button" onClick={()=>openArtist(item)}>{item.title}</button>
+            <button type="button" className="action" aria-pressed={profile.following.includes(item.title)}
               onClick={()=>apply(l=>followArtist(l,item.title))}>
               {profile.following.includes(item.title)?"Following":"Follow"}</button>
           </div>)}
@@ -1740,30 +1803,15 @@ export function App() {
 
       {page==="profile"&&<section className="profile-view">
         <div className="profile-hero"><img src="/brand/breezze-symbol-white.svg" alt=""/>
-          <div><span className="eyebrow">ON-DEVICE PROFILE</span><h2>{profile.name}</h2>
-            <p>Each local profile has independent favorites, history, playlists and mood settings.</p></div></div>
+          <div><span className="eyebrow">BREEZZE PROFILE</span><h2>{profile.name}</h2>
+            <p>{profile.playlists.length} playlists · {profile.favorites.length} liked songs · {profile.following.length} artists followed</p></div></div>
         <section className="setting-group"><h3>Switch profile</h3>
-          <p>These are separate ON-DEVICE profiles, not cloud accounts. Each profile has
-            its own likes, history, playlists and recommendation signals. Your Google
-            Music cookies are never shared with these profiles or sent to the browser.
-            Cloud sign-in is separate and optional; local profiles work without it.</p>
-          <div className="interests-settings">
-            <h3>Favorite genres</h3>
-            <p>Pick up to four. Breezze searches real new releases and songs for your taste.</p>
-            <div className="interest-options" role="group" aria-label="Your music genres">
-              {GENRES.map(genre=><button type="button" key={genre}
-                aria-pressed={profile.interests.includes(genre)}
-                disabled={!profile.interests.includes(genre)&&profile.interests.length>=4}
-                onClick={()=>apply(l=>toggleInterest(l,genre))}>{genre}</button>)}
-            </div>
-          </div>
+          <p>Choose who’s listening on this device.</p>
           <div className="profile-list">{library.profiles.map(p=><button type="button" key={p.id}
             className={p.id===profile.id?"active-profile":""} onClick={()=>changeProfile(p.id)}>
             <Glyph name="account-switch"/>{p.name}{p.id===profile.id?" · Current":""}</button>)}</div>
           <form onSubmit={event=>{event.preventDefault();if(newProfileName.trim()) {
-            apply(l=>addLocalProfile(l,newProfileName));setNewProfileName("");switchPage("home");
-            setPlayerId(null);setActive(null);setQueue([]);setQueueCursorId(null);setAlternate(null);
-            curatedQueueRef.current=null;++requestSeq.current;
+            activateLibrary(addLocalProfile(library,newProfileName));
           }}} className="create-inline">
             <label htmlFor="profile-create">New local profile (up to 5)</label>
             <div><input id="profile-create" maxLength={40} value={newProfileName}
@@ -1772,12 +1820,24 @@ export function App() {
                 <Glyph name="plus"/> Add</button></div>
           </form>
           {library.profiles.length>1&&<button className="danger-action" type="button"
-            onClick={()=>{apply(l=>removeLocalProfile(l,profile.id));switchPage("home");
-              setPlayerId(null);setActive(null);setQueue([]);setQueueCursorId(null);setAlternate(null);
-              curatedQueueRef.current=null;++requestSeq.current;}}>
+            onClick={()=>{if(window.confirm("Remove "+profile.name+" and its library from this device?"))
+              activateLibrary(removeLocalProfile(library,profile.id));}}>
             Remove current local profile</button>}
         </section>
         <section className="setting-group"><h3>Settings & privacy</h3>
+          <div className="interests-settings">
+            <h3>Favorite genres</h3>
+            <p>Choose up to four genres for your recommendations.</p>
+            <div className="interest-options" role="group" aria-label="Your music genres">
+              {GENRES.map(genre=><button type="button" key={genre}
+                aria-pressed={profile.interests.includes(genre)}
+                disabled={!profile.interests.includes(genre)&&profile.interests.length>=4}
+                onClick={()=>apply(l=>toggleInterest(l,genre))}>{genre}</button>)}
+            </div>
+          </div>
+          <button type="button" className="action setup-again" onClick={()=>{
+            setOnboardName("");switchPage("home");apply(restartOnboarding);
+          }}><Glyph name="sliders"/> Choose my music preferences again</button>
           {([
             ["historyEnabled","Save listening history","Keep a local record only after actual playback starts"],
             ["ambientEffects","Ambient artwork effects","Use subtle blur/tint on the OLED-black background"],
@@ -1794,40 +1854,9 @@ export function App() {
               onClick={()=>apply(l=>clearActivity(l))}><Glyph name="notifications"/> Clear activity</button></div>
         </section>
         <Suspense fallback={<section className="setting-group" role="status">Loading cloud account settings…</section>}>
-          <CloudAccountPanel library={library} onRestore={restoreCloudSnapshot}/>
+          <CloudAccountPanel library={library} onRestore={activateLibrary}/>
         </Suspense>
         <GatewayDiagnostics/>
-        <section className="setting-group">
-          <h3>Music sources & playback capabilities</h3>
-          <p>Each service grants its own playback and offline rights. A song found
-            in search does not automatically mean it can stream or download.
-            The sources below show implementation readiness, not account connection.</p>
-          <div className="source-capability-list" aria-label="Source readiness">
-            <div className="source-capability-row">
-              <div><strong>On-device music and video</strong><small>Imported files · In-app playback · Offline available</small></div>
-              <span className="source-ready is-ready">Local integration</span>
-            </div>
-            {Object.values(SOURCES).map(source=><div className="source-capability-row"
-              key={source.id}>
-              <div>
-                <strong>{SOURCE_LABELS[source.id]}</strong>
-                <small>{source.discovery?"Search / discovery":"No active discovery adapter"}
-                  {" · "}{source.transports.filter(t=>t!=="none").join(", ")||"No media transport"}
-                  {" · "}{source.offline?"Offline capability planned":"No offline downloads"}</small>
-              </div>
-              <span className={"source-ready"+(source.configured?" is-ready":"")}
-                aria-label={source.configured?"Basic integration available":"Not connected"}>
-                {source.configured?"Basic integration":"Not connected"}
-              </span>
-            </div>)}
-          </div>
-          <p className="source-privacy-note">These on-device profiles are not signed-in
-            Spotify, Apple or Google accounts. No provider's private login
-            or developer session is shared with other Breezze users.
-            Full-length provider audio and licensed downloads require separate
-            authorized integrations. Optional manual cloud metadata sync needs
-            configured Supabase and has not been device-verified.</p>
-        </section>
       </section>}
     </main>
 
@@ -1837,7 +1866,7 @@ export function App() {
           onClick={()=>setShowQueue(x=>!x)}><Glyph name={showQueue?"albums":"queue"}/></button></div>
       {active?<><div className="right-pane-art"><Cover track={active}/></div>
         <h3>{active.title}</h3><p className="right-pane-artist">{active.artist}</p>
-        <p className="right-pane-note">Provider-supported playback · {session.phase}</p>
+
         <h3 className="queue-heading">Up Next</h3>
         <ol className="queue-list">{queue.map((t,i)=><li key={t.id+i}>
           <button type="button"
@@ -1846,10 +1875,11 @@ export function App() {
             <span className="queue-thumb"><Cover track={t}/></span>
             <span className="queue-text"><strong>{t.title}</strong><small>{t.artist}</small></span>
           </button></li>)}</ol>
-      </>:<p className="right-pane-empty">Play any track to see verified source details, artwork and the live queue.</p>}
+      </>:<p className="right-pane-empty">Choose a song to start your queue.</p>}
     </aside>
 
-    {active&&<section className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
+    {active&&<section data-mode={session.mode} data-album-player={activeCandidate?.mode === "album-embed" || undefined} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
+      {expandedPlayer && profile.preferences.ambientEffects && active.artwork && <AmbientArtwork src={active.artwork}/>}
       <button type="button" className="player-view-toggle"
         aria-label={expandedPlayer?"Minimize Now Playing":"Open full Now Playing"}
         aria-expanded={expandedPlayer} onClick={()=>setExpandedPlayer(value=>!value)}>
@@ -1857,7 +1887,8 @@ export function App() {
       </button>
       <div className="player-details">
         <div className="small-art"><Cover track={active}/></div>
-        <div className="player-title"><strong>{active.title}</strong><span>{active.artist}</span></div>
+        <button type="button" className="player-title" aria-label={(expandedPlayer?"Minimize ":"Open ")+active.title}
+          onClick={()=>setExpandedPlayer(v=>!v)}><strong>{active.title}</strong><span>{active.artist}</span></button>
         <button type="button" className="icon-button" aria-label={isOfflineMediaId(active.id)?"Local file not synced to likes":
           likedIds.has(active.id)?"Unlike track":"Like track"}
           disabled={isOfflineMediaId(active.id)}
@@ -1867,15 +1898,15 @@ export function App() {
       </div>
       <div className="player-center">
         <div className="transport">
-          <button type="button" aria-label="Previous track" disabled={!previous||working}
-            onClick={()=>{if(previous)void play(previous,0,true,undefined,false);}}><img className="transport-glyph previous-glyph"
+          <button type="button" aria-label="Previous track" disabled={working||(!previous&&!session.positionSeconds)}
+            onClick={()=>mediaControlsRef.current?.previous()}><img className="transport-glyph previous-glyph"
               src="/icons/skip-previous.svg" alt=""/></button>
           <button type="button" className="play-toggle"
             aria-label={["error","blocked"].includes(session.phase)?"Retry playback":
               session.phase==="playing"?"Pause":"Play"}
             disabled={working}
             onClick={()=>{
-              if(["error","blocked"].includes(session.phase)) void play(active,0,true);
+              if(["error","blocked"].includes(session.phase)) void play(active,0,true,undefined,true,session.mode);
               else if(session.phase==="playing") player.current?.pause();
               else player.current?.play();
             }}>
@@ -1914,35 +1945,24 @@ export function App() {
           onClick={()=>setPlaylistPicker(true)}><Glyph name="add-to-playlist"/></button>
         <button type="button" className="icon-plain" aria-label={showQueue?"Hide queue":"Show queue"}
           onClick={()=>setShowQueue(v=>!v)}><Glyph name="queue"/></button>
-        <button type="button" className="icon-plain" aria-label={expandedPlayer?"Minimize player":"Expand video player"}
+        <button type="button" className="icon-plain" aria-label={expandedPlayer?"Minimize player":"Expand Now Playing"}
           onClick={()=>setExpandedPlayer(v=>!v)}><Glyph name={expandedPlayer?"minimize":"fullscreen"}/></button>
       </div>
       <div className="video">
         <div className="media-mode-toolbar">
-          <span><Glyph name={streamMode==="audio"?"audio":"video"}/>
-            {isOfflineMediaId(active.id)?"Local file · on-device offline playback":
-              streamMode === "embed"
-              ? "Public YouTube video · embedding subject to provider restrictions"
-              : "Experimental media stream · verified only after actual playback"}</span>
+          {isOfflineMediaId(active.id)&&<span className="local-mode-label"><Glyph name="downloads"/> Local file</span>}
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
-            {candidates.some(item=>item.mode==="audio")&&<button type="button" className="mode-switch"
-              aria-pressed={streamMode==="audio"} onClick={()=>chooseStreamMode("audio")}>
-              <Glyph name="audio"/> Audio</button>}
-            {candidates.some(item=>item.mode==="video")&&<button type="button" className="mode-switch"
-              aria-pressed={streamMode==="video"} onClick={()=>chooseStreamMode("video")}>
-              <Glyph name="video"/> Video</button>}
-            {candidates.some(item=>item.mode==="embed")&&<button type="button" className="mode-switch"
-              aria-pressed={streamMode==="embed"} onClick={()=>chooseStreamMode("embed")}>
-              <Glyph name="video"/> Embedded video</button>}
+            {!isOfflineMediaId(active.id)&&<div className="recording-modes" role="group" aria-label="Recording format">
+              {(["audio","video"] as const).map(mode=><button key={mode} type="button"
+                aria-pressed={session.mode===mode} onClick={()=>switchRecordingMode(mode)}>
+                <Glyph name={mode}/>{mode==="audio"?"Song":"Video"}</button>)}
+            </div>}
             {!isOfflineMediaId(active.id)&&<button type="button"
               className="mode-switch" disabled={radioLoading}
               onClick={()=>void startSongRadio()}>
               <Glyph name="radio"/> {radioLoading?"Loading radio…":"Start song radio"}
             </button>}
-            {alternate&&<button type="button" className="mode-switch"
-              onClick={()=>void play(alternate,session.positionSeconds,true)}>
-              <Glyph name="shuffle"/> Paired {alternateType?.toLowerCase().includes("video")?"video":
-                alternateType?.toLowerCase().includes("song")?"song":"song/video"}</button>}
+
           </div>
         </div>
         {isOfflineMediaId(active.id)&&["blocked","error"].includes(session.phase) ?
@@ -1950,20 +1970,21 @@ export function App() {
             <Glyph name="info"/>
             <p>{session.message||"Local file playback failed on this device."}</p>
             <button type="button" className="action"
-              onClick={()=>void play(active,0,true)}>
+              onClick={()=>void play(active,0,true,undefined,true,session.mode)}>
               <Glyph name="refresh"/> Retry local file
             </button>
           </div> :
         ["blocked","error"].includes(session.phase) ?
-          <InAppPlaybackRecovery track={active}
+          <InAppPlaybackRecovery track={active} mode={session.mode} message={session.message}
             loading={recoverySearch.forId===active.id&&recoverySearch.loading}
             alternatives={recoverySearch.forId===active.id?recoverySearch.results:[]}
-            onRetry={()=>void play(active,0,true)}
+            onRetry={()=>void play(active,0,true,undefined,true,session.mode)}
             onChoose={card=>void play({
               id:card.id,title:card.title,artist:card.subtitle,artwork:card.artwork,
-            },0,false)}/> :
-          playerId && activeCandidate?.mode === "embed"
-          ? <YouTubePlayer ref={player} key={playerId+"-"+session.requestId+"-embed"}
+            },0,false,undefined,true,session.mode)}/> :
+          playerId && (activeCandidate?.mode === "embed" || activeCandidate?.mode === "album-embed")
+          ? <YouTubePlayer ref={player} albumRecording={activeCandidate.mode === "album-embed"}
+              key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
               videoId={playerId} startSeconds={resumeAt} volume={volume} onSignal={signal=>{
                 handleMediaSignal(signal,candidateIndex,session.requestId);
               }}/>
@@ -1971,7 +1992,7 @@ export function App() {
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
                 stream={activeCandidate.stream}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt}
-                volume={volume} sourceName={isOfflineMediaId(active.id)?"Local offline":"YTMusic"}
+                volume={volume} artwork={active.artwork}
                 onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex,session.requestId);
                 }}/>
@@ -1979,17 +2000,19 @@ export function App() {
               <img src="/brand/breezze-symbol-white.svg" alt=""/>
               <p>Preparing playback inside Breezze…</p>
             </div>}
+        {activeCandidate?.credits && <p className="recording-credit">
+          <a href={activeCandidate.credits.sourceUrl} target="_blank" rel="noopener noreferrer">{activeCandidate.credits.credit}</a>
+          <span aria-hidden="true"> · </span>
+          <a href={activeCandidate.credits.licenseUrl} target="_blank" rel="noopener noreferrer">Recording license</a>
+        </p>}
         {radioError&&<p className="player-radio-error" role="alert">
           {radioError} <button type="button" onClick={()=>void startSongRadio()}>
             Retry radio</button>
         </p>}
         {/* Actual playback status is derived from HTMLMediaElement/iframe events only. */}
         <div className="player-status" role="status">Playback: {session.phase}
-          {sourceType&&<span> · {sourceType.replace(/_/g," ")}</span>}
-          {streamInfo?.mode==="embedded_video_attempt"&&<span> · Public video attempt; playback unverified</span>}
-          {candidates.length>1&&<span> · Source {candidateIndex+1}/{candidates.length}</span>}
           {(session.phase==="error"||session.phase==="blocked")&&active&&
-            <button type="button" className="retry-playback" onClick={()=>void play(active,session.positionSeconds,true)}>
+            <button type="button" className="retry-playback" onClick={()=>void play(active,session.positionSeconds,true,undefined,true,session.mode)}>
               <Glyph name="refresh"/> Retry</button>}
         </div>
       </div>
@@ -2000,7 +2023,7 @@ export function App() {
       <section className="queue-drawer" role="dialog" aria-modal="true" aria-label="Now Playing queue"
         onClick={event=>event.stopPropagation()}>
         <div className="section-toolbar">
-          <div><h2>Up Next</h2><p>{queue.length} real tracks in your queue</p></div>
+          <div><h2>Up Next</h2><p>{queue.length} tracks</p></div>
           <button type="button" className="icon-plain" aria-label="Close queue"
             onClick={()=>setShowQueue(false)}><Glyph name="close"/></button>
         </div>
@@ -2042,7 +2065,7 @@ export function App() {
               session.positionSeconds*1000>=line.startMs &&
               (line.endMs===undefined||session.positionSeconds*1000<line.endMs)
               ? "current-line" : ""}>{line.text || " "}</p>)}
-        </div>:<p className="empty">Lyrics unavailable for this track from ytmusicapi.</p>}
+        </div>:<p className="empty">Lyrics aren’t available for this song yet.</p>}
         {lyrics?.source&&<p className="lyrics-source">{lyrics.source}</p>}
       </section>
     </div>}
@@ -2066,12 +2089,16 @@ export function App() {
       </section>
     </div>}
 
-    {!profile.onboarded&&<div className="onboarding-shade">
-      <section className="onboarding-panel" role="dialog" aria-modal="true" aria-labelledby="onboard-title">
+    {!profile.onboarded&&<dialog ref={onboarding} className="onboarding-dialog" aria-labelledby="onboard-title"
+      onCancel={event=>{event.preventDefault();finishOnboarding("All");}}>
+      <section className="onboarding-panel">
         <img className="onboarding-mark" src="/brand/breezze-symbol-white.svg" alt="Breezze"/>
-        <h2 id="onboard-title">Make music yours.</h2>
-        <p>Pick a few genres (optional), then choose a mood. Your feed begins with real public
-          YouTube Music results and learns from your likes and listening.</p>
+        <h2 id="onboard-title">What do you like to hear?</h2>
+        <p>Choose up to four genres, then pick a mood.</p>
+        <label className="onboard-name">Profile name <span>(optional)</span>
+          <input maxLength={40} value={onboardName} placeholder={profile.name} autoComplete="nickname"
+            onChange={e=>setOnboardName(e.target.value)}/>
+        </label>
         <div className="interest-options" role="group" aria-label="Choose up to four music genres">
           {GENRES.map(genre=><button type="button" key={genre}
             aria-pressed={profile.interests.includes(genre)}
@@ -2080,15 +2107,15 @@ export function App() {
         </div>
         <h3>Choose a mood to continue</h3>
         <div className="onboarding-moods">{MOODS.filter(m=>m!=="All").map(m=>
-          <button key={m} type="button" onClick={()=>apply(l=>completeOnboarding(l,m))}>{m}</button>)}</div>
+          <button key={m} type="button" onClick={()=>finishOnboarding(m)}>{m}</button>)}</div>
         <button type="button" className="action onboarding-skip"
-          onClick={()=>apply(l=>completeOnboarding(l,"All"))}>Explore everything</button>
+          onClick={()=>finishOnboarding("All")}>Explore everything</button>
       </section>
-    </div>}
+    </dialog>}
 
     <nav className="bottom-nav" aria-label="Mobile navigation">
       {MOBILE_NAV.map(item=><button type="button" key={item.id}
-        aria-current={activeMobileNavigation(page)===item.id?"page":undefined}
+        aria-current={activeMobileNavigation(navigationPage)===item.id?"page":undefined}
         onClick={()=>switchPage(item.id)}><Glyph name={item.icon}/><span>{item.label}</span></button>)}
     </nav>
   </div>;

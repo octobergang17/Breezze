@@ -43,7 +43,7 @@ export function CloudAccountPanel({library,onRestore}:{
     await perform(async()=>{
       const {error}=await client.auth.signInWithOtp({email:address});
       if(error)throw error;
-      setStatus("Sign-in email requested. Check your inbox; enter the code if your email template provides one, or use the secure sign-in link.");
+      setStatus("Check your inbox. Follow the sign-in link or enter the code from your email.");
     });
   }
   async function verifyCode(){
@@ -103,13 +103,10 @@ export function CloudAccountPanel({library,onRestore}:{
   return <section className="setting-group cloud-accounts"
     aria-labelledby="breezze-cloud-title">
     <h3 id="breezze-cloud-title">Breezze cloud account & library sync</h3>
-    <p>Local-first, optional cloud backup of profiles, playlists, likes and history.
-      Music files, provider passwords, YouTube cookies and streaming URLs are never synced.
-      Upload and Restore are manual, never automatic.</p>
+    <p>Back up or restore your playlists, likes and history. Music files stay on this device.</p>
     {!client ? <div className="cloud-not-configured" role="status">
-      <strong>Cloud service is not configured.</strong>
-      <span>Continue with on-device profiles. Cloud accounts need an active Supabase project,
-        the Breezze owner-only database policy and public client configuration.</span>
+      <strong>Cloud sign-in is unavailable in this build.</strong>
+      <span>Your on-device profile is ready to use.</span>
     </div> : user ? <>
       <div className="cloud-account-status">
         <strong>Signed in to Breezze cloud</strong>
@@ -126,8 +123,6 @@ export function CloudAccountPanel({library,onRestore}:{
           onClick={()=>void deleteRemoteSnapshot()}>Delete cloud backup</button>
       </div>
     </> : <>
-      <p>Your Breezze cloud sign-in is separate from YouTube Music. Never enter
-        your Google/YouTube password into Breezze.</p>
       <form className="cloud-account-form" onSubmit={event=>{
         event.preventDefault();void sendCode();
       }}>
@@ -142,7 +137,7 @@ export function CloudAccountPanel({library,onRestore}:{
       <form className="cloud-account-form" onSubmit={event=>{
         event.preventDefault();void verifyCode();
       }}>
-        <label htmlFor="cloud-code">Email code (if provided by your email template)</label>
+        <label htmlFor="cloud-code">Code from your email</label>
         <div>
           <input id="cloud-code" type="text" inputMode="numeric"
             autoComplete="one-time-code" maxLength={8}

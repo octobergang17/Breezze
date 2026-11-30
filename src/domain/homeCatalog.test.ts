@@ -28,6 +28,6 @@ test("Home browse cards never invent catalog artwork or accept malformed ids",()
   assert.equal(cards[0].artwork,null);
 });
 test("provider playlist API rejects unsafe IDs before making requests",async()=>{
-  await assert.rejects(getProviderPlaylistDetail("../other"),/Invalid provider playlist/);
-  await assert.rejects(getProviderPlaylistDetail("dQw4w9WgXcQ"),/Invalid provider playlist/);
+  await assert.rejects(getProviderPlaylistDetail("../other"),/playlist is unavailable/i);
+  await assert.rejects(getProviderPlaylistDetail("dQw4w9WgXcQ"),/playlist is unavailable/i);
 });

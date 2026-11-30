@@ -29,7 +29,7 @@ const LOCAL_OFFLINE_ID = /^local:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab]
 const MAX_POSITION = 60 * 60 * 24;
 export const idleSession: SessionState = Object.freeze({
   phase: "idle", videoId: null, requestId: 0,
-  positionSeconds: 0, durationSeconds: null, mode: "video", message: null,
+  positionSeconds: 0, durationSeconds: null, mode: "audio", message: null,
 });
 
 export function advanceSession(state: SessionState, signal: PlayerSignal): SessionState {
@@ -41,7 +41,7 @@ export function advanceSession(state: SessionState, signal: PlayerSignal): Sessi
     return {
       phase: "resolving", videoId: signal.videoId, requestId: signal.requestId,
       positionSeconds: 0, durationSeconds: null,
-      mode: signal.mode || "video", message: null,
+      mode: signal.mode || "audio", message: null,
     };
   }
   // Late events from previous requests cannot control a newer player's UI.
