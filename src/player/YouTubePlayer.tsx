@@ -92,15 +92,18 @@ function obtainPlayerAPI(): Promise<YouTubeNamespace> {
   });
   return pendingAPI;
 }
+/** Start loading YouTube's player API alongside Breezze's video lookup. */
+export function warmYouTubePlayer(): void {
+  void obtainPlayerAPI().catch(() => { /* Mount retries the API load with player state handling. */ });
+}
 function validId(value: string): boolean { return /^[A-Za-z0-9_-]{11}$/.test(value); }
 
 export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
   videoId: string;
-  albumRecording?: boolean;
   startSeconds?: number;
   volume?: number;
   onSignal: (signal: YouTubePlayerSignal) => void;
-}>(function YouTubePlayer({ videoId, albumRecording = false, startSeconds = 0, volume = 100, onSignal }, ref) {
+}>(function YouTubePlayer({ videoId, startSeconds = 0, volume = 100, onSignal }, ref) {
   const container = useRef<HTMLDivElement>(null);
   const player = useRef<YouTubePlayerInstance | null>(null);
   const canStart = useRef(true);
@@ -137,10 +140,10 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
     let startupTimer: ReturnType<typeof setTimeout> | null = null;
     let didReady = false;
     let didPlay = false;
-    let startWhenVisible = albumRecording;
+    let startWhenVisible = false;
     let bufferingTimer: ReturnType<typeof setTimeout> | undefined;
     const clearBuffering = () => { clearTimeout(bufferingTimer); bufferingTimer = undefined; };
-    canStart.current = !albumRecording;
+    canStart.current = true;
     const tryStart = () => {
       if (startWhenVisible && didReady && canStart.current && !document.hidden && player.current) {
         startWhenVisible = false;
@@ -177,7 +180,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
       const instance = new api.Player(mount, {
         videoId, width: "100%", height: "100%",
         playerVars: {
-          autoplay: albumRecording ? 0 : 1, controls: 1, playsinline: 1,
+          autoplay: 1, controls: 1, playsinline: 1,
           ...(Number.isFinite(startSeconds) && startSeconds > 0 ? { start: Math.floor(startSeconds) } : {}),
           ...(window.location.protocol === "https:" || window.location.protocol === "http:"
             ? { origin: window.location.origin } : {}),
@@ -241,7 +244,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
             readyTimer = null;
             if (!abandoned) latestSignal.current({
               type: "ERROR",
-              message: explainYoutubeEmbedError(event.data, albumRecording),
+              message: explainYoutubeEmbedError(event.data),
             });
           },
           onAutoplayBlocked: () => {
@@ -274,9 +277,9 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
       player.current = null;
       element.replaceChildren();
     };
-  }, [videoId, startSeconds, albumRecording]);
+  }, [videoId, startSeconds]);
 
-  return <div className="breezze-youtube-surface" aria-label={albumRecording ? "Album recording player" : "Music video player"}>
+  return <div className="breezze-youtube-surface" aria-label="Music video player">
     <div ref={container} />
   </div>;
 });

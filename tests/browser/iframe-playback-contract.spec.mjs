@@ -128,11 +128,11 @@ test("Song and Video use the paired recording and return to the original song",a
   await expect(page.locator(".player iframe")).toHaveCount(0);
 });
 
-test("Song keeps the confirmed album player visible when minimized; Video stays opt-in",async({page})=>{
+test("Song never mounts YouTube; Video opens the YouTube player",async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await installHarness(page);
   await page.route("**/api/v1/playback/**",route=>route.fulfill({json:{
-    videoId:SONG_ID, mode:"embedded_video",status:"OK",albumRecordingEmbed:true,
+    videoId:SONG_ID, mode:"embedded_video",status:"OK",
     embedUrl:"https://www.youtube.com/embed/"+SONG_ID+"?enablejsapi=1"
   }}));
   await page.goto("/");
@@ -140,18 +140,15 @@ test("Song keeps the confirmed album player visible when minimized; Video stays 
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.getByLabel("Search music",{exact:true}).fill("Original QA Playback");
   await page.getByRole("button",{name:"Play Original QA Playback by QA Composer"}).first().click();
-  const album=page.getByLabel("Album recording player");
-  await expect(album.locator("iframe")).toBeVisible();
+  await expect(page.getByLabel("In-app playback recovery")).toBeVisible();
+  await expect(page.locator(".player iframe")).toHaveCount(0);
   await expect(page.locator(".player")).toHaveAttribute("data-mode","audio");
-  await expect(page.locator(".player-status")).toContainText("playing");
-  await page.getByRole("button",{name:"Minimize Now Playing",exact:true}).click();
-  const box=await album.locator("iframe").boundingBox();
-  expect(box?.width).toBeGreaterThanOrEqual(200);
-  expect(box?.height).toBeGreaterThanOrEqual(200);
-  await expect(page.getByLabel("Music video player")).toHaveCount(0);
+  await page.getByRole("group",{name:"Recording format"}).getByRole("button",{name:"Video",exact:true}).click();
+  await expect(page.getByLabel("Music video player").locator("iframe")).toBeVisible();
+  await expect(page.locator(".player")).toHaveAttribute("data-mode","video");
 });
 
-test("an unreachable publisher master falls back once to the same catalog recording",async({page})=>{
+test("an unreachable publisher master falls back once without mounting YouTube as audio",async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await installHarness(page);
   const requests=[];
@@ -160,7 +157,7 @@ test("an unreachable publisher master falls back once to the same catalog record
     const catalog=new URL(route.request().url()).searchParams.has("catalog");
     requests.push(catalog);
     return route.fulfill({json:catalog?{
-      videoId:SONG_ID,mode:"embedded_video",status:"OK",albumRecordingEmbed:true,
+      videoId:SONG_ID,mode:"embedded_video",status:"OK",
       embedUrl:"https://www.youtube.com/embed/"+SONG_ID+"?enablejsapi=1"
     }:{
       videoId:SONG_ID,mode:"publisher_audio",status:"PUBLISHER_AUTHORIZED",publisherAudio:{
@@ -174,7 +171,8 @@ test("an unreachable publisher master falls back once to the same catalog record
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.getByLabel("Search music",{exact:true}).fill("Original QA Playback");
   await page.getByRole("button",{name:"Play Original QA Playback by QA Composer"}).first().click();
-  await expect(page.getByLabel("Album recording player").locator("iframe")).toBeVisible();
+  await expect(page.getByLabel("In-app playback recovery")).toBeVisible();
+  await expect(page.locator(".player iframe")).toHaveCount(0);
   await expect(page.locator(".player")).toHaveAttribute("data-mode","audio");
   expect(requests).toEqual([false,true]);
 });

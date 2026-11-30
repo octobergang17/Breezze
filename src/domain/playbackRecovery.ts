@@ -1,7 +1,7 @@
 /** Deterministic transport candidates. This does not fetch or store media. */
 import type { PublisherAudio } from "../api/ytmusic.ts";
 
-export type TransportMode = "audio" | "video" | "embed" | "album-embed";
+export type TransportMode = "audio" | "video" | "embed";
 export interface FormatCandidate {
   url: string;
   mimeType: string;
@@ -19,7 +19,6 @@ export interface PlaybackFormats {
   audioOptions?: FormatCandidate[] | null;
   videoOptions?: FormatCandidate[] | null;
   embedUrl?: string;
-  albumRecordingEmbed?: boolean;
   publisherAudio?: PublisherAudio;
 }
 
@@ -30,6 +29,12 @@ export function transportCandidates(
 ): TransportCandidate[] {
   const result: TransportCandidate[] = [];
   const used = new Set<string>();
+  if (requested === "video") {
+    // Video playback always belongs to YouTube's visible embed player.
+    // Direct provider media descriptors remain audio-only in Breezze's UX.
+    if (info.embedUrl) result.push({ mode:"embed", key:"embed", stream:null });
+    return result;
+  }
   const from = (kind: "audio" | "video") => {
     const options = kind === "audio" ? info.audioOptions : info.videoOptions;
     const fallback = kind === "audio" ? info.audio : info.video;
@@ -42,7 +47,7 @@ export function transportCandidates(
       result.push({ mode: kind, key: kind + ":" + result.length, stream: candidate });
     }
   };
-  if (requested !== "video") {
+  {
     const master = info.publisherAudio;
     if (master && canPlay("audio", master.mimeType)) {
       result.push({mode:"audio", key:"publisher-audio", stream:master, credits:master});
@@ -50,11 +55,9 @@ export function transportCandidates(
     }
     from("audio");
   }
-  if (requested !== "audio") {
+  if (requested === undefined) {
     from("video");
     if (info.embedUrl) result.push({ mode:"embed", key:"embed", stream:null });
-  } else if (info.albumRecordingEmbed && info.embedUrl) {
-    result.push({ mode:"album-embed", key:"album-embed", stream:null });
   }
   return result;
 }

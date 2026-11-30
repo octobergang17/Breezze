@@ -1,8 +1,8 @@
 /** Player-error explanations and an explicit provider-hosted fallback.
  * We do not bypass YouTube embedding permissions or resolve signature ciphers.
  */
-export function explainYoutubeEmbedError(code: number | undefined, albumRecording = false): string {
-  const kind = albumRecording ? "recording" : "video";
+export function explainYoutubeEmbedError(code: number | undefined): string {
+  const kind = "video";
   switch (code) {
     case 2:
       return "This version is unavailable. Choose another track.";

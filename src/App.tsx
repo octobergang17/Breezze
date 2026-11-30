@@ -31,7 +31,7 @@ import { bindMediaSessionActions, getMediaSession, updateMediaSessionMetadata,
   updateMediaSessionPosition, type MediaTransportControls } from "./domain/mediaSession";
 import { nextCandidate, restoreQueue, transportCandidates,
   type TransportCandidate } from "./domain/playbackRecovery";
-import { YouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
+import { YouTubePlayer, warmYouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
 import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getPlayback, getPlaybackOrGuest, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
   searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
@@ -846,6 +846,7 @@ export function App() {
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true,
                       mode: "audio" | "video" = "audio", catalogOnly = false) {
+    if (mode === "video") warmYouTubePlayer();
     const alreadyRecorded = catalogOnly && active?.id === track.id && playRecordedRef.current === requestSeq.current;
     setSoundCloudTrack("");
     if (!preserveQueue) pairedModes.current=null;
@@ -919,11 +920,14 @@ export function App() {
         }));
         return;
       }
-      // Song may use the distributor's album recording with artwork. Only Video opens a music video.
+      // Video always opens YouTube's in-app player; Song uses the Breezze audio source only.
       const info = mode === "audio" ? await getPlayback(track.id, catalogOnly) : await getPlaybackOrGuest(track.id);
       if (requestId !== requestSeq.current) return;
       const canDecode = (kind: "audio" | "video", mime: string) => document.createElement(kind).canPlayType(mime) !== "";
       let options = transportCandidates(info, canDecode, mode);
+      if (mode === "video") {
+        options = options.filter(candidate => candidate.mode === "embed");
+      }
       if (mode === "audio" && !catalogOnly && info.mode === "publisher_audio" && !options.length) {
         options = transportCandidates(await getPlayback(track.id, true), canDecode, mode);
         if (requestId !== requestSeq.current) return;
@@ -1201,7 +1205,7 @@ export function App() {
     setOnboardName("");
   }
 
-  return <div data-page={page} data-player-mode={active ? session.mode : undefined} data-album-player={activeCandidate?.mode === "album-embed" || undefined} data-player-active={Boolean(active)} data-shell={mobileShell?"mobile":"desktop"}
+  return <div data-page={page} data-player-mode={active ? session.mode : undefined} data-player-active={Boolean(active)} data-shell={mobileShell?"mobile":"desktop"}
     className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
     <a className="skip-to-main" href="#main">Skip to main content</a>
     <aside className="sidebar" aria-label="Desktop main navigation">
@@ -1878,7 +1882,7 @@ export function App() {
       </>:<p className="right-pane-empty">Choose a song to start your queue.</p>}
     </aside>
 
-    {active&&<section data-mode={session.mode} data-album-player={activeCandidate?.mode === "album-embed" || undefined} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
+    {active&&<section data-mode={session.mode} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
       {expandedPlayer && profile.preferences.ambientEffects && active.artwork && <AmbientArtwork src={active.artwork}/>}
       <button type="button" className="player-view-toggle"
         aria-label={expandedPlayer?"Minimize Now Playing":"Open full Now Playing"}
@@ -1982,8 +1986,8 @@ export function App() {
             onChoose={card=>void play({
               id:card.id,title:card.title,artist:card.subtitle,artwork:card.artwork,
             },0,false,undefined,true,session.mode)}/> :
-          playerId && (activeCandidate?.mode === "embed" || activeCandidate?.mode === "album-embed")
-          ? <YouTubePlayer ref={player} albumRecording={activeCandidate.mode === "album-embed"}
+          playerId && activeCandidate?.mode === "embed"
+          ? <YouTubePlayer ref={player}
               key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
               videoId={playerId} startSeconds={resumeAt} volume={volume} onSignal={signal=>{
                 handleMediaSignal(signal,candidateIndex,session.requestId);

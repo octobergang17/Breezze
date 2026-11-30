@@ -146,14 +146,6 @@ def normalize_playback(video: str, response: Mapping[str, Any], *,
     if not embed_allowed:
         return result
 
-    # Only the matched distributor-supplied album recording has this path.
-    # A search category or a generic embeddable video is insufficient.
-    details = response.get("videoDetails")
-    if (status_info.get("playableInEmbed") is True and isinstance(details, Mapping)
-            and details.get("videoId") == video
-            and details.get("musicVideoType") == "MUSIC_VIDEO_TYPE_ATV"):
-        result["albumRecordingEmbed"] = True
-
     if direct_audio and (audio_options or video_options):
         result["mode"] = "ytmusicapi_direct"
         result["audio"] = audio_options[0] if audio_options else None

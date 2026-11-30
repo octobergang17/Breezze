@@ -20,7 +20,7 @@ export interface PublisherAudio extends MediaDescriptor {
   licenseUrl: string;
 }
 export type Playback = {
-  albumRecordingEmbed?: boolean; publisherAudio?: PublisherAudio;
+  publisherAudio?: PublisherAudio;
   mode: string; status: string; videoId: string; embedUrl?: string;
   audio: MediaDescriptor | null; video: MediaDescriptor | null;
   audioOptions: MediaDescriptor[]; videoOptions: MediaDescriptor[];
@@ -349,8 +349,6 @@ function parsePlayback(id: string, value: unknown): Playback {
     throw new Error("Invalid playback response");
   return {
     mode: raw.mode,
-    albumRecordingEmbed: raw.videoId === id && raw.albumRecordingEmbed === true && raw.status === "OK" &&
-      ["ytmusicapi_direct","embedded_video"].includes(raw.mode),
     publisherAudio: raw.videoId === id ? publisherAudio(raw.publisherAudio) : undefined,
     status: typeof raw.status === "string" ? raw.status : "UNKNOWN",
     videoId: id,

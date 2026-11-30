@@ -27,22 +27,13 @@ def load(rows):
 
 
 class CatalogAudioTests(unittest.TestCase):
-    def test_only_confirmed_album_recording_for_requested_id_gets_song_embed(self):
-        for kind, video, status, allowed, expected in (
-            ("MUSIC_VIDEO_TYPE_ATV", ID, "OK", True, True),
-            ("MUSIC_VIDEO_TYPE_ATV", OTHER, "OK", True, False),
-            ("MUSIC_VIDEO_TYPE_ATV", ID, "OK", False, False),
-            ("MUSIC_VIDEO_TYPE_ATV", ID, "OK", None, False),
-            ("MUSIC_VIDEO_TYPE_ATV", ID, "LOGIN_REQUIRED", True, False),
-            ("MUSIC_VIDEO_TYPE_OMV", ID, "OK", True, False),
-            ("MUSIC_VIDEO_TYPE_UGC", ID, "OK", True, False),
-        ):
-            data = normalize_playback(ID, {
-                "videoDetails": {"videoId": video, "musicVideoType": kind},
-                "playabilityStatus": {"status": status, "playableInEmbed": allowed},
-            })
-            self.assertEqual(bool(data.get("albumRecordingEmbed")), expected)
-            self.assertFalse(data["streamVerified"])
+    def test_catalog_embed_is_never_reported_as_breezze_song_audio(self):
+        data = normalize_playback(ID, {
+            "videoDetails": {"videoId": ID, "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"},
+            "playabilityStatus": {"status": "OK", "playableInEmbed": True},
+        })
+        self.assertNotIn("albumRecordingEmbed", data)
+        self.assertFalse(data["streamVerified"])
 
     def test_plain_progressive_audio_and_drm_formats_are_distinguished(self):
         media = {"mimeType": "audio/mp4", "url": "https://r.googlevideo.com/format"}
