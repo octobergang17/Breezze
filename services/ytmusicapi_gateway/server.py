@@ -67,6 +67,7 @@ def dispatch(source: YTMusicSource, target: str, *,
             "/ready": frozenset(),
             "/v1/catalog-status": frozenset(),
             "/v1/search": frozenset(("q", "filter")),
+            "/v1/open-tracks/search": frozenset(("q",)),
             "/v1/suggestions": frozenset(("q",)),
             "/v1/home": frozenset(("limit",)),
             "/v1/explore": frozenset(),
@@ -101,6 +102,20 @@ def dispatch(source: YTMusicSource, target: str, *,
                 "offlineCatalogAvailable": False,
                 "publicPageCache": stats,
             }
+        if uri.path == "/v1/open-tracks/search":
+            adapter = getattr(source, "audio_fallback", None)
+            if adapter is None:
+                return 503, {"error": "Open catalog is not configured"}
+            return 200, adapter.search_public(one("q"))
+        if uri.path.startswith("/v1/open-tracks/"):
+            if q:
+                raise ProviderInputError("Unexpected open recording options")
+            adapter = getattr(source, "audio_fallback", None)
+            if adapter is None:
+                return 503, {"error": "Open catalog is not configured"}
+            recording = adapter.playback_public(uri.path[len("/v1/open-tracks/"):])
+            return (200, recording) if recording else (
+                404, {"error": "Open recording is not available"})
         if uri.path == "/v1/search":
             return 200, source.search(one("q"), one("filter", None))
         if uri.path == "/v1/suggestions":

@@ -192,6 +192,115 @@ class InternetArchiveAudioSource:
         return None
 
 
+    @staticmethod
+    def _public_phrase(query: str) -> str:
+        """A bounded Lucene literal, never user-supplied query operators."""
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 120:
+            raise ValueError("Invalid open music search")
+        cleaned = re.sub(r'([+\-&|!(){}\[\]^"~*?:\\/])', r'\\\1', query.strip())
+        return '"' + cleaned + '"'
+
+    def search_public(self, query: str) -> list[dict[str, str | None]]:
+        """Independent, explicitly licensed Archive item discovery.
+
+        Search metadata is not proof that any item has a compatible file:
+        playback_public validates the complete item again at play time.
+        """
+        phrase = self._public_phrase(query)
+        search = "mediatype:audio AND (title:" + phrase + " OR creator:" + phrase + ")"
+        params = urlencode([
+            ("q", search), ("fl[]", "identifier"), ("fl[]", "title"),
+            ("fl[]", "creator"), ("fl[]", "licenseurl"),
+            ("rows", "50"), ("page", "1"), ("output", "json"),
+        ])
+        data = self._json(SEARCH_URL + "?" + params)
+        result = data.get("response") if isinstance(data, Mapping) else None
+        docs = result.get("docs") if isinstance(result, Mapping) else None
+        if not isinstance(docs, list):
+            return []
+        tracks: list[dict[str, str | None]] = []
+        seen: set[str] = set()
+        for item in docs[:50]:
+            if not isinstance(item, Mapping) or _license_url(item.get("licenseurl")) is None:
+                continue
+            identifier = _safe_identifier(item.get("identifier"))
+            title = _text(item.get("title"))
+            if (not identifier or identifier.startswith(".") or ".." in identifier
+                    or identifier in seen or not title):
+                continue
+            seen.add(identifier)
+            tracks.append({
+                "id": "archive:" + identifier,
+                "title": title[:200],
+                "artist": (_text(item.get("creator")) or "Unknown artist")[:200],
+                "source": "internet_archive",
+                "recordingKind": "song",
+                "artwork": "https://archive.org/services/img/" + quote(identifier, safe=""),
+            })
+            if len(tracks) >= 15:
+                break
+        return tracks
+
+    def playback_public(self, identifier: str) -> dict[str, object] | None:
+        """Resolve by Archive's *own* ID; never require a YouTube match/login."""
+        if (not isinstance(identifier, str) or
+                not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", identifier) or
+                ".." in identifier):
+            raise ValueError("Invalid Archive recording ID")
+        data = self._json(METADATA_URL.format(quote(identifier, safe="")))
+        meta = data.get("metadata") if isinstance(data, Mapping) else None
+        files = data.get("files") if isinstance(data, Mapping) else None
+        if not isinstance(meta, Mapping) or not isinstance(files, list):
+            return None
+        license_url = _license_url(meta.get("licenseurl"))
+        if license_url is None or _text(meta.get("mediatype")) != "audio":
+            return None
+        title = _text(meta.get("title"))
+        if not title:
+            return None
+        artist = _text(meta.get("creator")) or "Unknown artist"
+        choices: list[tuple[int, str, str]] = []
+        preferred = {".mp3": 0, ".m4a": 1, ".ogg": 2, ".oga": 3,
+                     ".wav": 4, ".flac": 5}
+        for file in files[:200]:
+            if not isinstance(file, Mapping):
+                continue
+            name = _text(file.get("name"))
+            if not name or len(name) > 300 or not _EXTENSION.search(name):
+                continue
+            if (name.startswith("/") or "\\" in name or
+                    any(part in (".", "..", "") for part in name.split("/"))):
+                continue
+            suffix = "." + name.rsplit(".", 1)[-1].lower()
+            if suffix not in _AUDIO_TYPES or _text(file.get("private")).lower() == "true":
+                continue
+            length = _duration(file.get("size"))
+            if length is not None and length < 64_000:
+                continue
+            choices.append((preferred[suffix], name, suffix))
+        if not choices:
+            return None
+        _, name, suffix = min(choices)
+        media_url = ARCHIVE_DOWNLOAD.format(
+            quote(identifier, safe=""), quote(name, safe="/"))
+        if not _valid_archive_url(media_url):
+            return None
+        return {
+            "provider": "internet_archive",
+            "videoId": "archive:" + identifier,
+            "mode": "publisher_audio",
+            "status": "OPEN_LICENSED",
+            "streamVerified": False,
+            "publisherAudio": {
+                "url": media_url, "mimeType": _AUDIO_TYPES[suffix],
+                "credit": (artist + " · Internet Archive")[:240],
+                "sourceUrl": SEARCH_PAGE.format(quote(identifier, safe="")),
+                "licenseUrl": license_url,
+                "sourceProvider": "internet_archive",
+            },
+        }
+
+
 def _valid_archive_url(value: str) -> bool:
     try:
         parsed = urlsplit(value)
