@@ -1506,7 +1506,7 @@ export function App() {
             <button key={item} type="button" aria-pressed={category===item}
               onClick={()=>{setCategory(item);setSearchResults([]);setCatalogResults([]);}}>
               {item[0].toUpperCase()+item.slice(1)}</button>)}
-        </div>
+        </div>}
         {searching&&<p className="loading" role="status">Searching live music results…</p>}
         {searchError&&<div className="platform-search-failure" role="alert">
           <span>{searchError}</span>
