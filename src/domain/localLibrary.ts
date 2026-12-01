@@ -1,3 +1,4 @@
+import { isCatalogTrackId } from "./providerTrackId.ts";
 /** Breezze local-first user metadata. No audio/video/catalog media is stored. */
 import type { ListeningKind, ListeningSignal } from "./recommendations";
 export interface LibraryTrack {
@@ -65,7 +66,6 @@ export interface LocalLibrary {
   profiles: LocalProfile[];
 }
 export const STORAGE_KEY = "breezze.v8.local-accounts";
-const TRACK_ID = /^[A-Za-z0-9_-]{11}$/;
 const DEFAULT_SETTINGS: UserPreferences = Object.freeze({
   historyEnabled: true, ambientEffects: true, notificationsEnabled: true,
   reduceMotion: false,
@@ -73,7 +73,7 @@ const DEFAULT_SETTINGS: UserPreferences = Object.freeze({
 const max = (value: string, count: number): string => value.trim().slice(0, count);
 const generateId = () =>
   globalThis.crypto?.randomUUID?.() || "breezze-" + Date.now() + "-" + Math.random().toString(36).slice(2);
-export const validVideoId = (id: string) => TRACK_ID.test(id);
+export const validVideoId = (id: string) => isCatalogTrackId(id);
 
 export function createProfile(name: string = "Guest", id: string = generateId()): LocalProfile {
   return { id, name: max(name, 40) || "Guest", mood: "All", interests: [], onboarded: false,

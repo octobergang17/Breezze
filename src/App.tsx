@@ -23,6 +23,7 @@ import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
   removeLocalMedia, type OfflineMediaEntry } from "./offline/offlineMedia";
 import { selectPlatformShell } from "./domain/platformShell";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
+import { isArchiveTrackId } from "./domain/providerTrackId";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
 import { nextQueueCursor, resolveQueueCursor } from "./domain/queueCursor";
@@ -34,7 +35,7 @@ import { nextCandidate, restoreQueue, transportCandidates,
 import { YouTubePlayer, warmYouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
 import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getPlayback, getPlaybackOrGuest, getOpenAudioPlayback, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
-  searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
+  searchSongs, searchCatalog, searchOpenTracks, getOpenTrackPlayback, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
@@ -311,6 +312,7 @@ export function App() {
   const soundCloudLink = searchText.trim().match(/^https:\/\/(?:www\.)?soundcloud\.com\/([a-z0-9_-]+\/[a-z0-9_-]+)\/?(?:\?[^#]*)?$/i);
   const soundCloudUrl = soundCloudLink ? "https://soundcloud.com/" + soundCloudLink[1] : "";
   const [category, setCategory] = useState<CatalogCategory>("songs");
+  const [searchProvider,setSearchProvider] = useState<"ytmusic"|"internet_archive">("ytmusic");
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
   const [artistResults, setArtistResults] = useState<CatalogCard[]>([]);
@@ -432,7 +434,7 @@ export function App() {
   // failure. Search stays inside Breezze and never declares a result playable.
   useEffect(()=>{
     const failed=active&&["blocked","error"].includes(session.phase);
-    if(!failed || !active || isOfflineMediaId(active.id)) {
+    if(!failed || !active || isOfflineMediaId(active.id) || isArchiveTrackId(active.id)) {
       setRecoverySearch({forId:"",loading:false,results:[]});
       return;
     }
@@ -690,13 +692,13 @@ export function App() {
     const query = searchText.trim();
     const timer = window.setTimeout(() => {
       const primary = category === "songs"
-        ? searchSongs(query,controller.signal).then(items=>{
+        ? (searchProvider==="internet_archive" ? searchOpenTracks(query,controller.signal) : searchSongs(query,controller.signal)).then(items=>{
           if(!controller.signal.aborted)setSearchResults(items);
         })
         : searchCatalog(query,category,controller.signal).then(items=>{
           if(!controller.signal.aborted)setCatalogResults(items);
         });
-      const related = category !== "artists"
+      const related = category !== "artists" && searchProvider === "ytmusic"
         ? searchCatalog(query,"artists",controller.signal).then(items=>{
           if(!controller.signal.aborted)setArtistResults(items);
         }).catch(()=>{/* artist suggestions are supplementary only */})
@@ -709,7 +711,7 @@ export function App() {
       });
     }, 320);
     return () => {clearTimeout(timer);controller.abort();};
-  }, [page, searchText, category,searchRevision]);
+  }, [page, searchText, category,searchProvider,searchRevision]);
 
   function switchPage(destination: Page) {
     // Any previous artist/album/playlist query is no longer relevant.
@@ -803,7 +805,7 @@ export function App() {
     }finally{setOfflineBusy(false)}
   }
   async function startSongRadio() {
-    if(!active||isOfflineMediaId(active.id)||radioLoading)return;
+    if(!active||isOfflineMediaId(active.id)||isArchiveTrackId(active.id)||radioLoading)return;
     const currentId=active.id;
     const requestId=requestSeq.current;
     radioAbortRef.current?.abort();
@@ -921,10 +923,14 @@ export function App() {
         }));
         return;
       }
-      // Video always opens YouTube's in-app player; Song uses the Breezze audio source only.
-      const info = mode === "audio"
-        ? await (openAudioOnly ? getOpenAudioPlayback(track.id) : getPlayback(track.id, catalogOnly))
-        : await getPlaybackOrGuest(track.id);
+      // Provider-specific media IDs are never sent to YouTube player-data routes.
+      if (isArchiveTrackId(track.id) && mode === "video")
+        throw new Error("This open recording is audio-only.");
+      const info = isArchiveTrackId(track.id)
+        ? await getOpenTrackPlayback(track.id)
+        : mode === "audio"
+          ? await (openAudioOnly ? getOpenAudioPlayback(track.id) : getPlayback(track.id, catalogOnly))
+          : await getPlaybackOrGuest(track.id);
       if (requestId !== requestSeq.current) return;
       const canDecode = (kind: "audio" | "video", mime: string) => document.createElement(kind).canPlayType(mime) !== "";
       let options = transportCandidates(info, canDecode, mode);
@@ -945,7 +951,7 @@ export function App() {
       // Never hold transport controls in a busy state while those HTTP calls
       // are pending: browser autoplay may need a manual Play tap immediately.
       // Guard every late result against song/profile changes.
-      void getQueueContext(track.id).then((context: QueueContext) => {
+      if (!isArchiveTrackId(track.id)) void getQueueContext(track.id).then((context: QueueContext) => {
         if (requestId !== requestSeq.current) return;
         if (!preserveQueue && !curatedQueue?.length && !radioQueueOverrideRef.current) {
           setQueue(restoreQueue(track, context.tracks, allTracks));
@@ -991,7 +997,7 @@ export function App() {
   }
   const pairedModes = useRef<{audio:Track;video:Track} | null>(null);
   function switchRecordingMode(mode:"audio"|"video") {
-    if (!active || mode === session.mode) return;
+    if (!active || isArchiveTrackId(active.id) || mode === session.mode) return;
     const pair = pairedModes.current;
     let target = active;
     if (pair && pair[session.mode].id === active.id) {
@@ -1485,7 +1491,17 @@ export function App() {
                 setSoundCloudTrack(soundCloudUrl);
               }}>Open SoundCloud player</button>}
         </section>}
-        <div className="filter-scroll" role="group" aria-label="Result types">
+        <div className="filter-scroll" role="group" aria-label="Music sources">
+          <button type="button" aria-pressed={searchProvider==="ytmusic"}
+            onClick={()=>setSearchProvider("ytmusic")}>YouTube Music</button>
+          <button type="button" aria-pressed={searchProvider==="internet_archive"}
+            onClick={()=>{setSearchProvider("internet_archive");setCategory("songs");}}>
+            Open music · no login</button>
+        </div>
+        {searchProvider==="internet_archive"&&<p className="search-source-note">
+          Open-licensed Archive recordings. Actual playback depends on the file and your device.
+        </p>}
+        {searchProvider==="ytmusic"&&<div className="filter-scroll" role="group" aria-label="Result types">
           {(["songs","videos","artists","albums","playlists"] as CatalogCategory[]).map(item=>
             <button key={item} type="button" aria-pressed={category===item}
               onClick={()=>{setCategory(item);setSearchResults([]);setCatalogResults([]);}}>
@@ -1512,7 +1528,7 @@ export function App() {
                 <strong>{c.title}</strong><small>Artist</small></button>)}
             </div></section>}
           {category==="songs"?<div className="vertical-results">
-            <h2>Songs</h2>{searchResults.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
+            <h2>{searchProvider==="internet_archive"?"Open-licensed music":"Songs"}</h2>{searchResults.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
               onPlay={play} liked={likedIds.has(track.id)}
               onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}
             {!searching&&!searchError&&!searchResults.length&&<p className="empty">No songs found for this search.</p>}
@@ -1966,13 +1982,14 @@ export function App() {
       <div className="video">
         <div className="media-mode-toolbar">
           {isOfflineMediaId(active.id)&&<span className="local-mode-label"><Glyph name="downloads"/> Local file</span>}
+          {isArchiveTrackId(active.id)&&<span className="local-mode-label">Internet Archive · open license</span>}
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
-            {!isOfflineMediaId(active.id)&&<div className="recording-modes" role="group" aria-label="Recording format">
+            {!isOfflineMediaId(active.id)&&!isArchiveTrackId(active.id)&&<div className="recording-modes" role="group" aria-label="Recording format">
               {(["audio","video"] as const).map(mode=><button key={mode} type="button"
                 aria-pressed={session.mode===mode} onClick={()=>switchRecordingMode(mode)}>
                 <Glyph name={mode}/>{mode==="audio"?"Song":"Video"}</button>)}
             </div>}
-            {!isOfflineMediaId(active.id)&&<button type="button"
+            {!isOfflineMediaId(active.id)&&!isArchiveTrackId(active.id)&&<button type="button"
               className="mode-switch" disabled={radioLoading}
               onClick={()=>void startSongRadio()}>
               <Glyph name="radio"/> {radioLoading?"Loading radio…":"Start song radio"}

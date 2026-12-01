@@ -1,0 +1,14 @@
+/** Opaque, provider-qualified track IDs; never treat an ID as an URL. */
+const YOUTUBE = /^[A-Za-z0-9_-]{11}$/;
+const ARCHIVE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+export function isArchiveTrackId(value: unknown): value is string {
+  if (typeof value !== "string" || !value.startsWith("archive:")) return false;
+  const identifier = value.slice(8);
+  return ARCHIVE.test(identifier) && !identifier.includes("..");
+}
+export function isCatalogTrackId(value: unknown): value is string {
+  return typeof value === "string" && (YOUTUBE.test(value) || isArchiveTrackId(value));
+}
+export function archiveIdentifier(value: string): string | null {
+  return isArchiveTrackId(value) ? value.slice(8) : null;
+}
