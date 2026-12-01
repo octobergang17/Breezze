@@ -272,7 +272,8 @@ class InternetArchiveAudioSource:
                     any(part in (".", "..", "") for part in name.split("/"))):
                 continue
             suffix = "." + name.rsplit(".", 1)[-1].lower()
-            if suffix not in _AUDIO_TYPES or _text(file.get("private")).lower() == "true":
+            if (suffix not in _AUDIO_TYPES or file.get("private") is True or
+                    _text(file.get("private")).lower() == "true"):
                 continue
             length = _duration(file.get("size"))
             if length is not None and length < 64_000:

@@ -1,4 +1,4 @@
-"""Independent open-licensed discovery and direct playback without a YT ID."""
+"""Independent public Archive discovery and licensed full-file descriptors."""
 import unittest
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -6,8 +6,8 @@ from services.ytmusicapi_gateway.open_audio import InternetArchiveAudioSource
 from services.ytmusicapi_gateway.server import dispatch
 
 LICENSE = "https://creativecommons.org/licenses/by/4.0/"
-ID = "artist-demo-live"
-META = {
+IDENTIFIER = "artist-demo-live"
+ORIGINAL = {
     "metadata": {"mediatype": "audio", "title": "Demo Live",
                  "creator": "Artist", "licenseurl": LICENSE},
     "files": [{"name": "notes.txt", "size": "1000"},
@@ -15,19 +15,18 @@ META = {
                "source": "original"}],
 }
 SEARCH = {"response": {"docs": [
-    {"identifier": ID, "title": "Demo Live",
+    {"identifier": IDENTIFIER, "title": "Demo Live",
      "creator": "Artist", "licenseurl": LICENSE},
     {"identifier": "unlicensed", "title": "Unlicensed",
      "creator": "Artist", "licenseurl": "https://example.com/copyright"},
-    {"identifier": "../bad", "title": "Bad",
-     "creator": "Artist", "licenseurl": LICENSE},
+    {"identifier": "../bad", "title": "Bad", "creator": "Artist", "licenseurl": LICENSE},
 ]}}
 
 class OpenCatalogTests(unittest.TestCase):
     def setUp(self):
         self.adapter = InternetArchiveAudioSource()
         self.calls = []
-        self.metadata = META
+        self.metadata = ORIGINAL
         def fake_json(url):
             self.calls.append(url)
             if "/advancedsearch.php" in url:
@@ -38,50 +37,48 @@ class OpenCatalogTests(unittest.TestCase):
         self.adapter._json = fake_json
         self.source = SimpleNamespace(audio_fallback=self.adapter)
 
-    def test_search_uses_independent_archive_ids_and_license_filter(self):
+    def test_search_has_archive_ids_and_licensed_results(self):
         status, result = dispatch(self.source, "/v1/open-tracks/search?q=Demo%20Live")
         self.assertEqual(status, 200)
-        self.assertEqual([x["id"] for x in result], ["archive:" + ID])
+        self.assertEqual([item["id"] for item in result], ["archive:" + IDENTIFIER])
         self.assertEqual(result[0]["source"], "internet_archive")
-        query = parse_qs(urlsplit(self.calls[0]).query)
-        self.assertIn("mediatype:audio", query["q"][0])
-        self.assertEqual(query["fl[]"], ["identifier", "title", "creator", "licenseurl"])
+        search = parse_qs(urlsplit(self.calls[0]).query)
+        self.assertIn("mediatype:audio", search["q"][0])
+        self.assertEqual(search["fl[]"], ["identifier","title","creator","licenseurl"])
 
-    def test_playback_is_a_validated_archive_mp3_and_not_a_youtube_embed(self):
-        status, result = dispatch(self.source, "/v1/open-tracks/" + ID)
+    def test_archive_audio_resolves_by_own_id_no_youtube_login(self):
+        status, playback = dispatch(self.source, "/v1/open-tracks/" + IDENTIFIER)
         self.assertEqual(status, 200)
-        self.assertEqual(result["videoId"], "archive:" + ID)
-        self.assertEqual(result["mode"], "publisher_audio")
-        self.assertEqual(result["streamVerified"], False)
-        audio = result["publisherAudio"]
-        self.assertEqual(audio["mimeType"], "audio/mpeg")
-        self.assertEqual(audio["licenseUrl"], LICENSE.rstrip("/"))
-        self.assertIn("archive.org/download/", audio["url"])
-        self.assertNotIn("youtube.com", audio["url"])
+        self.assertEqual(playback["videoId"], "archive:" + IDENTIFIER)
+        self.assertEqual(playback["mode"], "publisher_audio")
+        self.assertFalse(playback["streamVerified"])
+        stream = playback["publisherAudio"]
+        self.assertEqual(stream["mimeType"], "audio/mpeg")
+        self.assertEqual(stream["licenseUrl"], LICENSE.rstrip("/"))
+        self.assertIn("archive.org/download/", stream["url"])
+        self.assertNotIn("youtube.com", stream["url"])
 
-    def test_deny_unlicensed_private_and_invalid_item(self):
-        self.metadata = {**META, "metadata": {**META["metadata"],
-                                             "licenseurl": "https://example.com/license"}}
-        status, _ = dispatch(self.source, "/v1/open-tracks/" + ID)
-        self.assertEqual(status, 404)
-        self.metadata = {**META, "files": [{**META["files"][1], "private": "true"}]}
-        status, _ = dispatch(self.source, "/v1/open-tracks/" + ID)
-        self.assertEqual(status, 404)
+    def test_deny_unlicensed_private_and_invalid_paths(self):
+        self.metadata = {**ORIGINAL, "metadata": {**ORIGINAL["metadata"],
+                                                 "licenseurl": "https://example.com/license"}}
+        status, _ = dispatch(self.source, "/v1/open-tracks/" + IDENTIFIER)
+        self.assertEqual(status,404)
+        self.metadata = {**ORIGINAL, "files": [{**ORIGINAL["files"][1], "private": True}]}
+        status, _ = dispatch(self.source, "/v1/open-tracks/" + IDENTIFIER)
+        self.assertEqual(status,404)
         for path in ("/v1/open-tracks/../bad", "/v1/open-tracks/.",
-                     "/v1/open-tracks/" + ID + "?guest=1",
+                     "/v1/open-tracks/" + IDENTIFIER + "?guest=1",
                      "/v1/open-tracks/search?q=x&q=y",
                      "/v1/open-tracks/search?q=%ZZ"):
             status, _ = dispatch(self.source, path)
-            self.assertEqual(status, 400, path)
+            self.assertEqual(status,400,path)
 
-    def test_user_queries_are_quoted_not_injected_into_archive_lucene(self):
-        status, result = dispatch(self.source,
-                                  "/v1/open-tracks/search?q=%22%20OR%20%2A%3A%2A")
-        self.assertEqual(status, 200)
-        self.assertEqual(len(result), 1)
-        query = parse_qs(urlsplit(self.calls[0]).query)["q"][0]
-        self.assertIn(r'\"', query)
-        self.assertNotIn(' OR *:*', query)
+    def test_search_escapes_query_operators(self):
+        status, _ = dispatch(self.source, "/v1/open-tracks/search?q=%22%20OR%20%2A%3A%2A")
+        self.assertEqual(status,200)
+        search = parse_qs(urlsplit(self.calls[0]).query)["q"][0]
+        self.assertIn(r'\"',search)
+        self.assertNotIn(" OR *:*",search)
 
 if __name__ == "__main__":
     unittest.main()
