@@ -2,10 +2,11 @@
 import { Capacitor } from "@capacitor/core";
 import { resolveGatewayBase } from "../domain/backendEndpoint.ts";
 import { gatewayErrorMessage } from "../domain/gatewayErrors.ts";
+import { archiveIdentifier, isArchiveTrackId } from "../domain/providerTrackId.ts";
 export interface Track {
   id: string;
   /** Only user-imported device files set this; provider IDs are unchanged. */
-  source?: "local";
+  source?: "local" | "internet_archive";
   recordingKind?: "song" | "video" | "episode";
   title: string;
   artist: string;
@@ -320,6 +321,34 @@ export async function getGuestPlayback(id: string): Promise<Playback> {
 export async function getPlayback(id: string, catalogOnly = false): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
   return parsePlayback(id, await getJson("/v1/playback/" + id + (catalogOnly ? "?catalog=1" : "")));
+}
+
+
+/** Standalone open-license tracks from Internet Archive (no YT track matching). */
+export async function searchOpenTracks(query: string, signal?: AbortSignal): Promise<Track[]> {
+  const text = query.trim();
+  if (!text || text.length > 120) return [];
+  const raw = await getJson("/v1/open-tracks/search?q=" + encodeURIComponent(text), signal);
+  if (!Array.isArray(raw)) throw new Error("Invalid open music search response");
+  const seen = new Set<string>();
+  return raw.slice(0, 30).flatMap(value => {
+    const item = object(value);
+    if (!item || !isArchiveTrackId(item.id) || item.source !== "internet_archive" ||
+        typeof item.title !== "string" || !item.title.trim() ||
+        typeof item.artist !== "string" || !item.artist.trim() ||
+        seen.has(item.id)) return [];
+    seen.add(item.id);
+    return [{ id:item.id, source:"internet_archive" as const,
+      recordingKind:"song" as const, title:item.title.slice(0,200),
+      artist:item.artist.slice(0,200), artwork:safeArtwork(item.artwork) }];
+  });
+}
+
+/** Revalidate open license and file metadata at the moment Play is selected. */
+export async function getOpenTrackPlayback(id: string): Promise<Playback> {
+  const identifier = archiveIdentifier(id);
+  if (!identifier) throw new Error("Invalid open music track");
+  return parsePlayback(id, await getJson("/v1/open-tracks/" + identifier));
 }
 
 /** Request the lazy, no-credentials open-license fallback after primary audio fails. */

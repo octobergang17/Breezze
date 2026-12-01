@@ -1,3 +1,4 @@
+import { isCatalogTrackId } from "./providerTrackId.ts";
 /** Pure player state and next-track metadata planning.
 
   Real playing status must come from the provider player, not API/iframe setup.
@@ -35,7 +36,7 @@ export const idleSession: SessionState = Object.freeze({
 export function advanceSession(state: SessionState, signal: PlayerSignal): SessionState {
   if (signal.type === "RESET") return { ...idleSession };
   if (signal.type === "SELECT") {
-    if (!(YOUTUBE_ID.test(signal.videoId) || LOCAL_OFFLINE_ID.test(signal.videoId)) ||
+    if (!(isCatalogTrackId(signal.videoId) || LOCAL_OFFLINE_ID.test(signal.videoId)) ||
       !Number.isSafeInteger(signal.requestId) ||
       signal.requestId <= state.requestId) return state;
     return {

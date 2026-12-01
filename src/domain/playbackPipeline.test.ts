@@ -102,3 +102,16 @@ test("explicit user-imported local UUID uses the same real-event player state",(
     type:"SELECT",videoId:"local:../provider",requestId:405,
   }).phase,"idle");
 });
+
+test("Archive catalog ID can be selected and only real events mark playback",()=>{
+  const id="archive:artist-demo-live";
+  let state=advanceSession(idleSession,{type:"SELECT",videoId:id,requestId:88});
+  assert.equal(state.videoId,id);
+  assert.equal(state.phase,"resolving");
+  state=advanceSession(state,{type:"READY",requestId:88});
+  assert.equal(state.phase,"ready");
+  assert.equal(advanceSession(state,{type:"PLAYING",requestId:88}).phase,"playing");
+  assert.equal(advanceSession(idleSession,{
+    type:"SELECT",videoId:"archive:../secret",requestId:89,
+  }).phase,"idle");
+});
