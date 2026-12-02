@@ -1,5 +1,5 @@
 """Bounded process-wide protection and redacted request events for loopback use."""
-from math import ceil
+from math import ceil, floor
 from threading import Lock
 from time import monotonic
 from datetime import datetime, timezone
@@ -14,6 +14,7 @@ class RequestBudget:
             raise ValueError("request_burst must be 1..min(requests_per_minute, 600)")
         self.rate = per_minute / 60
         self.burst = burst
+        self.per_minute = per_minute
         self.tokens = float(burst)
         self.clock = clock
         self.last = clock()
@@ -30,11 +31,21 @@ class RequestBudget:
             self.tokens -= 1
             return True
 
+    def remaining(self) -> int:
+        """Approximate tokens left for X-RateLimit-Remaining headers."""
+        with self.lock:
+            now = self.clock()
+            tokens = min(self.burst, self.tokens + max(0, now - self.last) * self.rate)
+            return max(0, floor(tokens))
+
+    def limit(self) -> int:
+        return self.per_minute
+
 
 def request_event(target, status, duration, request_id):
     # Never log raw URLs, query strings, recording IDs, IPs or request headers.
     path = target.split("?", 1)[0]
-    if path in ("/health", "/ready"):
+    if path in ("/health", "/ready", "/metrics"):
         route = path[1:]
     elif path.startswith("/v1/playback/") or path.startswith("/v1/open-tracks/"):
         route = "playback_or_open_catalog"
@@ -77,6 +88,7 @@ return allowed
         if not url.startswith(("redis://", "rediss://")):
             raise ValueError("Invalid shared quota URL")
         self.rate, self.burst = validated.rate, validated.burst
+        self.per_minute = per_minute
         self.retry_after = validated.retry_after
         self.key = namespace
         self.client = Redis.from_url(url, socket_timeout=0.75,
@@ -90,6 +102,13 @@ return allowed
             return self.script(keys=[self.key], args=[self.rate, self.burst]) == 1
         except RedisError:
             raise QuotaUnavailable("Shared quota unavailable") from None
+
+    def remaining(self) -> int:
+        # Approximate; exact remaining requires another script. Safe default.
+        return max(0, self.burst // 2)
+
+    def limit(self) -> int:
+        return self.per_minute
 
     def ready(self):
         from redis.exceptions import RedisError
