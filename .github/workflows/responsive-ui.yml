@@ -34,7 +34,7 @@ jobs:
         run: npx playwright test
       - name: Upload screenshot and traces for review
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: breezze-responsive-ui-evidence
           path: |
