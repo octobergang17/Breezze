@@ -37,7 +37,67 @@ Rules already enforced in code:
 
 If the `sentry-sdk` package is not installed the gateway continues to run normally.
 
-## 3. Synthetic monitoring & alerts
+## 3. Firewall & edge protection (required before any public exposure)
+
+The gateway is **loopback-only by design**. Never bind it to `0.0.0.0` or a public interface. All public traffic must go through an authenticated HTTPS edge (Cloudflare, nginx, Caddy, etc.).
+
+### 3.1 Host firewall (ufw example – Ubuntu/Debian)
+
+Run these on the machine that hosts the gateway (or the private backend network):
+
+```bash
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+
+# Allow SSH (adjust port if needed)
+sudo ufw allow 22/tcp
+
+# Allow only the private/internal interface if you have one
+# sudo ufw allow from 10.0.0.0/8 to any port 8765
+# sudo ufw allow from 172.16.0.0/12 to any port 8765
+# sudo ufw allow from 192.168.0.0/16 to any port 8765
+
+# Explicitly deny public access to the gateway port
+sudo ufw deny 8765/tcp
+
+sudo ufw enable
+sudo ufw status verbose
+```
+
+The gateway process itself already refuses non-loopback `Host` headers and cross-site requests. The OS firewall is the second line of defence.
+
+### 3.2 Cloudflare WAF / Rate Limiting (recommended edge)
+
+Put Cloudflare (or equivalent) in front of any public domain that eventually talks to the gateway.
+
+Suggested starting rules:
+
+| Rule | Match | Action |
+|------|-------|--------|
+| Block non-GET to API | Method ≠ GET on `/api/*` or `/v1/*` | Block |
+| Rate limit by IP | Path contains `/v1/` | 120 requests / minute per IP → Challenge or Block |
+| Challenge suspicious bots | Known bad bots / high threat score | Managed Challenge |
+| Block empty User-Agent on API | User-Agent empty + path starts with `/v1/` | Block |
+| Protect health endpoints | `/health` or `/ready` | Allow only from your monitoring IPs or higher rate limit |
+
+Also enable:
+- Bot Fight Mode / Super Bot Fight Mode
+- Managed WAF ruleset (Cloudflare Managed Ruleset)
+- HTTP DDoS protection (always on)
+
+Never point Cloudflare origin directly at the unauthenticated Python gateway. Put a small authenticated proxy or Cloudflare Worker in between that verifies identity / tokens before forwarding to the private gateway.
+
+### 3.3 Application-level protections already present
+
+- Loopback `Host` header enforcement
+- Allowed Origin allow-list
+- `Sec-Fetch-Site: cross-site` rejection
+- Process-wide + optional Redis rate limiting
+- Response size limits
+- Input validation (no duplicate query params, max field count, strict UTF-8)
+- No CORS wildcard
+
+## 4. Synthetic monitoring & alerts
 
 Recommended external checks (any monitoring provider):
 
@@ -53,7 +113,7 @@ Alert on:
 - Shared quota becoming unavailable
 - Cache hit ratio collapsing unexpectedly (possible upstream change)
 
-## 4. Local verification checklist
+## 5. Local verification checklist
 
 ```sh
 python -m services.ytmusicapi_gateway.server
@@ -65,7 +125,7 @@ curl -sI http://127.0.0.1:8765/v1/home | grep -i ratelimit
 curl -s http://127.0.0.1:8765/v1/catalog-status | jq .metadataCache
 ```
 
-## 5. Still required before any public edge
+## 6. Still required before any public edge
 
 - Authenticated HTTPS edge (identity, CORS, WAF, per-IP / per-account limits)
 - Two real-user RLS isolation tests on Supabase
