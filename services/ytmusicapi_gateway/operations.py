@@ -62,6 +62,66 @@ class QuotaUnavailable(RuntimeError):
     """Shared quota backend unreachable; never silently fall back to local."""
 
 
+class CircuitOpen(RuntimeError):
+    """Upstream circuit is open; reject quickly instead of waiting on a failing provider."""
+
+
+class CircuitBreaker:
+    """Simple consecutive-failure circuit breaker for the music provider.
+
+    States: closed -> open (after failure_threshold failures) -> half-open
+    (after recovery_timeout) -> closed on success.
+    """
+
+    def __init__(self, failure_threshold: int = 5, recovery_timeout: float = 30.0,
+                 *, clock=monotonic):
+        if not 1 <= failure_threshold <= 100:
+            raise ValueError("failure_threshold must be 1..100")
+        if not 1.0 <= recovery_timeout <= 600.0:
+            raise ValueError("recovery_timeout must be 1..600 seconds")
+        self.failure_threshold = failure_threshold
+        self.recovery_timeout = recovery_timeout
+        self.clock = clock
+        self.lock = Lock()
+        self.failures = 0
+        self.opened_at: float | None = None
+        self.state = "closed"  # closed | open | half_open
+
+    def allow(self) -> bool:
+        with self.lock:
+            if self.state == "closed":
+                return True
+            if self.state == "open":
+                if self.clock() - (self.opened_at or 0) >= self.recovery_timeout:
+                    self.state = "half_open"
+                    return True
+                return False
+            # half_open: allow one probe
+            return True
+
+    def record_success(self) -> None:
+        with self.lock:
+            self.failures = 0
+            self.opened_at = None
+            self.state = "closed"
+
+    def record_failure(self) -> None:
+        with self.lock:
+            self.failures += 1
+            if self.state == "half_open" or self.failures >= self.failure_threshold:
+                self.state = "open"
+                self.opened_at = self.clock()
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return {
+                "state": self.state,
+                "failures": self.failures,
+                "failureThreshold": self.failure_threshold,
+                "recoveryTimeoutSeconds": self.recovery_timeout,
+            }
+
+
 class RedisRequestBudget:
     """Atomic shared token bucket. All replicas use one namespace and Redis time."""
     SCRIPT = """
