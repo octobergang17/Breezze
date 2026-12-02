@@ -1,0 +1,51 @@
+name: Hosted CDN verification
+on:
+  workflow_dispatch:
+    inputs:
+      asset_path:
+        description: Fingerprinted public JS or CSS asset from deployed build
+        required: true
+        default: /assets/index-Gbb6UBE5.css
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/hosted-cdn-verification.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      BASE: https://breezze-protected-preview-production.up.railway.app
+      ASSET: ${{ inputs.asset_path || '/assets/index-Gbb6UBE5.css' }}
+    steps:
+      - name: Verify CDN cache hit and protected routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ASSET" =~ ^/assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8,}[.](js|css)$ ]]
+          hit=0
+          for attempt in {1..6}; do
+            curl -fsS --max-time 20 -D "$RUNNER_TEMP/asset-headers" -o /dev/null "$BASE$ASSET"
+            grep -i '^cache-control:.*immutable' "$RUNNER_TEMP/asset-headers"
+            grep -i '^x-cache:' "$RUNNER_TEMP/asset-headers" || true
+            if grep -Eiq '^x-cache:[[:space:]]*HIT([[:space:]]|$)' "$RUNNER_TEMP/asset-headers"; then
+              hit=1
+              break
+            fi
+            sleep 2
+          done
+          test "$hit" = 1
+          for path in / /api/ready; do
+            for attempt in 1 2; do
+              status="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$BASE$path")"
+              test "$status" = 401
+            done
+          done
+          curl -fsS --max-time 20 -D "$RUNNER_TEMP/health-headers" "$BASE/health" | jq -e '.ok == true and .mediaStored == false'
+          grep -i '^cache-control:.*no-store' "$RUNNER_TEMP/health-headers"
+          if grep -Eiq '^x-cache:[[:space:]]*HIT([[:space:]]|$)' "$RUNNER_TEMP/health-headers"; then
+            echo "::error::Liveness response must not be cached"
+            exit 1
+          fi
