@@ -1,0 +1,38 @@
+name: Hosted preview health monitor
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/hosted-preview-health.yml'
+permissions:
+  contents: read
+concurrency:
+  group: hosted-preview-health
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      BASE: https://breezze-protected-preview-production.up.railway.app
+    steps:
+      - name: Check HTTPS liveness and storage boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 2 --retry-delay 2 --max-time 30 "$BASE/health" -o "$RUNNER_TEMP/health.json"
+          jq -e '.ok == true and .source == "ytmusicapi" and .mediaStored == false' "$RUNNER_TEMP/health.json"
+      - name: Check that anonymous requests cannot access private preview or API
+        shell: bash
+        run: |
+          set -euo pipefail
+          for path in / /api/ready; do
+            status="$(curl --silent --show-error --max-time 30 -o /dev/null -w '%{http_code}' "$BASE$path")"
+            if [[ "$status" != 401 ]]; then
+              echo "::error::Unexpected HTTP $status on protected route $path"
+              exit 1
+            fi
+          done
