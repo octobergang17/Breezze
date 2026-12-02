@@ -20,6 +20,7 @@ from .public_cache import PublicMetadataCache
 from .operations import RequestBudget, RedisRequestBudget, QuotaUnavailable, CircuitBreaker, CircuitOpen, request_event
 from .recording_audio import RecordingGrant, load_recording_grants
 from .sentry_optional import init_sentry, capture_gateway_error
+from .identity import SupabaseIdentity, AuthUnavailable
 
 
 def _upstream_http_status(error: BaseException) -> int | None:
@@ -219,7 +220,7 @@ def make_handler(source: YTMusicSource, *,
                  max_response_bytes: int = 3_000_000,
                  requests_per_minute: int = 120,
                  request_burst: int = 30,
-                 event_sink=None, shared_budget=None):
+                 event_sink=None, shared_budget=None, identity=None, account_budget=None, require_account=False):
     if type(max_upstream) is not int or not 1 <= max_upstream <= 32:
         raise ValueError("max_upstream must be between 1 and 32")
     if type(max_response_bytes) is not int or not 65536 <= max_response_bytes <= 8_000_000:
@@ -235,6 +236,26 @@ def make_handler(source: YTMusicSource, *,
             return 0 if budget.allow() else 429
         except QuotaUnavailable:
             return 503
+
+    if require_account and (identity is None or account_budget is None):
+        raise ValueError("Required account enforcement needs identity and Redis")
+    auth_slots = BoundedSemaphore(8)
+    def account_status(token):
+        if token is None:
+            return 401 if require_account else 0
+        if identity is None or account_budget is None:
+            return 503
+        if not auth_slots.acquire(blocking=False):
+            return 503
+        try:
+            account = identity.verify(token)
+            if account is None:
+                return 401
+            return 0 if account_budget.allow(account) else 429
+        except (AuthUnavailable, QuotaUnavailable):
+            return 503
+        finally:
+            auth_slots.release()
 
     class Handler(BaseHTTPRequestHandler):
         def _deny_method(self):
@@ -289,7 +310,8 @@ def make_handler(source: YTMusicSource, *,
             elif path == "/health":
                 status, result = dispatch(source, self.path)
                 if shared_budget is not None and status == 200:
-                    result = {**result, "quotaShared": True, "quotaReady": shared_budget.ready()}
+                    result = {**result, "quotaShared": True, "quotaReady": shared_budget.ready(),
+                              "accountQuotaConfigured": identity is not None and account_budget is not None}
             elif path == "/ready":
                 if self.path != "/ready":
                     status, result = 400, {"error": "Invalid readiness request"}
@@ -333,6 +355,9 @@ def make_handler(source: YTMusicSource, *,
                 limited = quota == 429
                 busy = quota == 503
                 status, result = quota, {"error": "Gateway request limit reached. Retry shortly." if limited else "Shared quota unavailable. Retry shortly."}
+            elif (account_code := account_status(self.headers.get("X-Breezze-Session"))):
+                status = account_code
+                result = {"error": {401: "Sign in to continue.", 429: "Account request limit reached. Retry shortly.", 503: "Account verification temporarily unavailable."}[status]}
             elif (self.path.startswith("/v1/playback/") and
                   (master := publisher_playback(recording_grants, self.path[len("/v1/playback/"):]))):
                 status, result = 200, master
@@ -372,7 +397,11 @@ def make_handler(source: YTMusicSource, *,
             metrics.record(status, cache_hit=cache_hit)
 
             if event_sink is not None:
-                event_sink(request_event(self.path, status, monotonic() - started, request_id))
+                event = request_event(self.path, status, monotonic() - started, request_id)
+                event_sink(event)
+                if status >= 500:
+                    event_sink({**event, "event": "gateway_exception",
+                                "error_code": "GATEWAY_HTTP_" + str(status)})
 
             self.send_response(status)
             self.send_header("X-Request-ID", request_id)
@@ -432,6 +461,10 @@ def main():
         if os.getenv("BREEZZE_REQUIRE_SHARED_QUOTA", "0") == "1" and not redis_url:
             raise ValueError("Shared quota is required")
         shared = RedisRequestBudget(redis_url, per_minute, burst) if redis_url else None
+        auth_url = os.getenv("BREEZZE_ACCOUNT_AUTH_URL", "")
+        auth_key = os.getenv("BREEZZE_ACCOUNT_AUTH_KEY", "")
+        identity = SupabaseIdentity(auth_url, auth_key) if auth_url and auth_key else None
+        account_budget = RedisRequestBudget(redis_url, 60, 12, namespace="breezze:account:v1") if identity and redis_url else None
         handler = make_handler(
             public_source, max_upstream=max_upstream,
             recording_grants=load_recording_grants(os.getenv(
@@ -441,6 +474,8 @@ def main():
             requests_per_minute=per_minute,
             request_burst=burst,
             shared_budget=shared,
+            identity=identity, account_budget=account_budget,
+            require_account=os.getenv("BREEZZE_REQUIRE_ACCOUNT", "0") == "1",
             event_sink=lambda event: print(json.dumps(event), file=sys.stderr, flush=True),
         )
     except (OSError, ValueError):
