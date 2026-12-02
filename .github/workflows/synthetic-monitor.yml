@@ -1,0 +1,22 @@
+name: Synthetic gateway monitor
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Every 30 minutes
+    - cron: '*/30 * * * *'
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    # Only meaningful when a staging URL is configured as a repo secret.
+    if: ${{ secrets.STAGING_BASE_URL != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run synthetic checks
+        env:
+          BASE_URL: ${{ secrets.STAGING_BASE_URL }}
+          TIMEOUT: "10"
+        run: |
+          chmod +x scripts/synthetic_monitor.sh
+          ./scripts/synthetic_monitor.sh
