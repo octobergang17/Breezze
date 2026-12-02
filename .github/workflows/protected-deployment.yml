@@ -31,3 +31,25 @@ jobs:
           curl -fsS -u "breezze:$password" http://127.0.0.1:18080/ >/dev/null
           curl -fsS -u "breezze:$password" http://127.0.0.1:18080/api/ready
           test "$(curl -s -u "breezze:$password" -H 'Sec-Fetch-Site: cross-site' -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/ready)" = 403
+          # Static files alone may be cached; private shell and API never may.
+          asset="$(curl -fsS -u "breezze:$password" http://127.0.0.1:18080/ | grep -oE '/assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8,}[.](js|css)' | head -n 1)"
+          test -n "$asset"
+          curl -fsSI "http://127.0.0.1:18080$asset" | grep -i 'cache-control: public, max-age=31536000, immutable'
+          curl -fsSI -u "breezze:$password" http://127.0.0.1:18080/ | grep -i 'cache-control: private, no-store'
+          # Bounded local load: unknown routes do not call the upstream provider.
+          export password
+          python - <<'PY'
+          import concurrent.futures, os, urllib.request, urllib.error, base64
+          token = base64.b64encode(("breezze:"+os.environ["password"]).encode()).decode()
+          def status(i):
+              req = urllib.request.Request("http://127.0.0.1:18080/api/v1/nonexistent", headers={"Authorization":"Basic "+token})
+              try:
+                  with urllib.request.urlopen(req, timeout=5) as r: return r.status
+              except urllib.error.HTTPError as e: return e.code
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+              results=list(pool.map(status,range(90)))
+          assert 429 in results, results
+          assert set(results) <= {404,429,503}, results
+          print("Bounded burst test:", {k:results.count(k) for k in set(results)})
+          PY
+          curl -fsS http://127.0.0.1:18080/health >/dev/null
