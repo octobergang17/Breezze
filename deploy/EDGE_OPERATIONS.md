@@ -1,0 +1,7 @@
+# Edge cache, logs, monitoring and bounded load acceptance
+
+The protected preview is not a public consumer deployment. Only Vite fingerprinted JS/CSS build assets are intentionally public and immutable (the source repository is public). The frontend must never contain privileged keys. HTML and API responses remain protected and no-store. Media files, playback URLs, account data and user histories are never cached at the edge.
+
+Railway CDN may be enabled only after the asset smoke passes and the deployed origin is pinned to that tested commit. Verify the actual public asset response and a CDN HIT independently. Do not override origin no-store or force-cache HTML. The edge's structured stdout events contain coarse route class, status, duration and request ID only; the gateway retains separate redacted events. Review runtime logs for 5xx without logging user searches, IPs, session headers or media URLs.
+
+The scheduled hosted probe opens one deduplicated GitHub incident on failure. GitHub notification delivery to a particular person is separate; verify subscription and an actual alert delivery before certification. The local burst smoke uses nonexistent routes to test throttling without hitting third-party music services. A 90-request local burst is not a multi-replica benchmark. Scaling beyond one replica still requires distributed quotas and capacity measurements. A single replica and its in-memory quota remain the supported preview configuration.

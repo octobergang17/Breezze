@@ -36,3 +36,25 @@ jobs:
               exit 1
             fi
           done
+  incident:
+    needs: probe
+    if: ${{ always() && needs.probe.result == 'failure' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Create one actionable incident for failed health checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          title='Breezze hosted preview health incident'
+          existing="$(gh issue list --state open --limit 100 --json number,title --jq '.[] | select(.title == "Breezze hosted preview health incident") | .number')"
+          if [[ -z "$existing" ]]; then
+            gh issue create --title "$title" --body "Automated HTTPS health or access-boundary check failed. Inspect the workflow: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. No user data or credentials are included."
+          else
+            echo "An open incident already exists."
+          fi
