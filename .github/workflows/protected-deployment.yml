@@ -53,3 +53,35 @@ jobs:
           print("Bounded burst test:", {k:results.count(k) for k in set(results)})
           PY
           curl -fsS http://127.0.0.1:18080/health >/dev/null
+          # Ingress firewall: fail before credentials or provider requests.
+          base=http://127.0.0.1:18080
+          for path in '/.env' '/.git/config' '/config.sql' '/wp-admin' '/server-status'; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$base$path")" = 403
+          done
+          for path in '/%2e%2e/.env' '/api/%252e%252e/health' '/api%2fready'; do
+            status="$(curl --path-as-is -sS -o /dev/null -w '%{http_code}' "$base$path")"
+            test "$status" = 400 || test "$status" = 403
+          done
+          for method in POST PUT PATCH DELETE TRACE OPTIONS; do
+            status="$(curl -sS -X "$method" -o /dev/null -w '%{http_code}' "$base/health")"
+            test "$status" = 405
+          done
+          test "$(curl -sS -X GET -d 'unexpected-body' -o /dev/null -w '%{http_code}' "$base/health")" = 400
+          test "$(curl -sS -H 'Transfer-Encoding: chunked' -X GET -d 'unexpected-body' -o /dev/null -w '%{http_code}' "$base/health")" = 400
+          # Query encoding must not be mistaken for path traversal.
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/search?q=rock%2fpop")" = 401
+          curl -fsS "$base/health" | grep '"ok": true'
+          echo "Ingress firewall acceptance passed."
+      - name: Verify standalone gateway runs without root
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -f services/ytmusicapi_gateway/Dockerfile -t breezze-gateway:test .
+          test "$(docker run --rm --entrypoint id breezze-gateway:test -u)" != 0
+          docker run -d --name breezze-gateway-nonroot --network host -e BREEZZE_GATEWAY_PORT=18765 breezze-gateway:test
+          trap 'docker rm -f breezze-gateway-nonroot >/dev/null' EXIT
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:18765/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18765/health | jq -e '.ok == true'

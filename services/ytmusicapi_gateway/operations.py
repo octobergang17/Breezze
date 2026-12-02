@@ -96,8 +96,15 @@ class CircuitBreaker:
                     self.state = "half_open"
                     return True
                 return False
-            # half_open: allow one probe
-            return True
+            # A single in-flight recovery probe owns half-open state.
+            return False
+
+    def release_probe(self) -> None:
+        """Invalid or inconclusive request must not strand a half-open probe."""
+        with self.lock:
+            if self.state == "half_open":
+                self.state = "open"
+                self.opened_at = self.clock()
 
     def record_success(self) -> None:
         with self.lock:

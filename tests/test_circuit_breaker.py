@@ -51,6 +51,7 @@ class CircuitBreakerTests(unittest.TestCase):
         clock.advance(5.0)
         self.assertTrue(cb.allow())  # moves to half_open
         self.assertEqual(cb.snapshot()["state"], "half_open")
+        self.assertFalse(cb.allow())  # no second concurrent probe
 
     def test_half_open_success_closes(self):
         clock = FakeClock()
