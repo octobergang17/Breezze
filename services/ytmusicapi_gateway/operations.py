@@ -84,10 +84,12 @@ return allowed
                                      max_connections=32, retry_on_timeout=False)
         self.script = self.client.register_script(self.SCRIPT)
 
-    def allow(self):
+    def allow(self, account=None):
         from redis.exceptions import RedisError
+        from hashlib import sha256
+        key = self.key if account is None else self.key + ':' + sha256(account.encode()).hexdigest()
         try:
-            return self.script(keys=[self.key], args=[self.rate, self.burst]) == 1
+            return self.script(keys=[key], args=[self.rate, self.burst]) == 1
         except RedisError:
             raise QuotaUnavailable("Shared quota unavailable") from None
 

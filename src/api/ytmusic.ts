@@ -110,9 +110,19 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   try {
     let res: Response;
     try {
+      const headers: Record<string,string> = { Accept: "application/json" };
+      // Never send a session token to an arbitrary configured remote provider.
+      if (apiBase === "/api") {
+        const { getCloudClient } = await import("../cloud/cloudLibrary.ts");
+        const cloud = getCloudClient();
+        if (cloud) {
+          const { data } = await cloud.auth.getSession();
+          if (data.session?.access_token) headers["X-Breezze-Session"] = data.session.access_token;
+        }
+      }
       res = await fetch(apiBase + path, {
         signal: controller.signal, credentials: apiBase === "/api" ? "same-origin" : "omit",
-        headers: { Accept: "application/json" },
+        headers,
       });
     } catch (error) {
       if (signal?.aborted) throw error;
