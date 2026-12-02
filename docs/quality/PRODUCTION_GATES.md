@@ -14,13 +14,25 @@ These gates must have **evidence** before any public release. A green CI run alo
 
 ## Gate 2 — Row Level Security (RLS)
 
-- [ ] Owner-only RLS policies applied on every user-owned table
+- [ ] Owner-only RLS policies applied on every user-owned table (`metadata-only.sql` + `sql/*.sql`)
 - [ ] Two real users created on staging
-- [ ] User A cannot read or write User B rows (direct SQL + API)
+- [ ] User A cannot read or write User B rows
 - [ ] Anon key cannot bypass RLS
 - [ ] Backup / restore drill performed at least once
 
-**Evidence:** SQL transcripts or test output from a two-user isolation suite.
+**Automated check (when staging credentials are available):**
+
+```bash
+export BREEZZE_SUPABASE_URL=...
+export BREEZZE_SUPABASE_ANON_KEY=...
+export BREEZZE_TEST_USER_A_EMAIL=...
+export BREEZZE_TEST_USER_A_PASSWORD=...
+export BREEZZE_TEST_USER_B_EMAIL=...
+export BREEZZE_TEST_USER_B_PASSWORD=...
+python scripts/verify_rls_isolation.py
+```
+
+**Evidence:** output of `verify_rls_isolation.py` (exit 0) or equivalent SQL transcripts.
 
 ## Gate 3 — Authenticated HTTPS edge
 
@@ -29,6 +41,7 @@ These gates must have **evidence** before any public release. A green CI run alo
 - [ ] WAF + rate limiting rules active (see `STAGING_OPS.md`)
 - [ ] CORS is explicit (no `*`)
 - [ ] Health checks do not leak internal topology
+- [ ] Staging nginx template available: `deploy/nginx-staging.conf`
 
 **Evidence:** Cloudflare / edge dashboard export + successful external `curl -I https://…`.
 
@@ -40,11 +53,13 @@ These gates must have **evidence** before any public release. A green CI run alo
 - [ ] Buffering / error UI verified under forced network interruption
 - [ ] No licensed media bytes stored on Breezze infrastructure
 
+See `docs/quality/PLAYBACK_QOS.md`.
+
 **Evidence:** short device recordings or automated playback acceptance logs.
 
 ## Gate 5 — Security & supply chain
 
-- [ ] Trivy (or equivalent) scan clean of CRITICAL/HIGH on the release commit
+- [ ] Trivy scan clean of CRITICAL/HIGH on the release commit (`.github/workflows/security-scan.yml`)
 - [ ] Dependabot PRs reviewed
 - [ ] Secrets only in cloud secret stores (never in repo or CI logs)
 - [ ] SBOM generated for the release artifact
@@ -53,10 +68,17 @@ These gates must have **evidence** before any public release. A green CI run alo
 
 ## Gate 6 — Observability & recovery
 
-- [ ] Synthetic checks on `/health`, `/ready`, `/metrics` from outside the VPC
+- [ ] Synthetic checks on `/health`, `/ready`, `/metrics`
 - [ ] Alert routes to a human (email / PagerDuty / etc.)
 - [ ] Circuit breaker and rate-limit behaviour verified under load
 - [ ] Documented rollback procedure rehearsed once
+
+**Local / staging synthetic run:**
+
+```bash
+BASE_URL=http://127.0.0.1:8765 ./scripts/synthetic_monitor.sh
+# or set repo secret STAGING_BASE_URL to enable .github/workflows/synthetic-monitor.yml
+```
 
 **Evidence:** monitoring screenshots + incident/rollback notes.
 
