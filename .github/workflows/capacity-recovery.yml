@@ -1,0 +1,39 @@
+name: Isolated capacity and physical recovery
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      BREEZZE_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r services/ytmusicapi_gateway/requirements.txt
+      - name: Start isolated Redis
+        run: |
+          docker run -d --name breezze-capacity-redis -p 127.0.0.1:6379:6379 redis:7.4-alpine
+          for i in {1..20}; do
+            if docker exec breezze-capacity-redis redis-cli ping | grep -q PONG; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Run 1000 paced virtual sessions
+        run: PYTHONPATH=. python tests/capacity_drill.py
+      - if: always()
+        run: docker rm -f breezze-capacity-redis || true
+  physical-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore a verified physical PostgreSQL backup into a fresh volume
+        run: bash deploy/physical-recovery-drill.sh
