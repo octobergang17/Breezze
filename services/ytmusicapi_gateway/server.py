@@ -17,17 +17,12 @@ from threading import BoundedSemaphore, Lock
 from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
 from .public_cache import PublicMetadataCache
-from .operations import RequestBudget, RedisRequestBudget, QuotaUnavailable, request_event
+from .operations import RequestBudget, RedisRequestBudget, QuotaUnavailable, CircuitBreaker, CircuitOpen, request_event
 from .recording_audio import RecordingGrant, load_recording_grants
 from .sentry_optional import init_sentry, capture_gateway_error
 
 
 def _upstream_http_status(error: BaseException) -> int | None:
-    """Map only known retryable upstream HTTP statuses, never expose errors.
-
-    The provider may wrap requests errors. Error messages, headers and signed
-    stream URLs are intentionally never returned or logged.
-    """
     response = getattr(error, "response", None)
     code = getattr(response, "status_code", None)
     if type(code) is not int:
@@ -48,13 +43,6 @@ def dispatch(source: YTMusicSource, target: str, *,
              playback_source: YTMusicSource | None = None,
              recording_grants: dict[str, RecordingGrant] | None = None,
              cache_stats: dict | None = None) -> tuple[int, object]:
-    """Serve *all* HTTP endpoints from the public client only.
-
-    The optional playback_source parameter is intentionally ignored for
-    compatibility with older callers. Personal browser/OAuth credentials must
-    never be reachable through an unauthenticated HTTP gateway, even on
-    localhost. The developer-only authenticated probe is a separate CLI.
-    """
     try:
         uri = urlsplit(target)
         if uri.scheme or uri.netloc or uri.fragment:
@@ -120,8 +108,7 @@ def dispatch(source: YTMusicSource, target: str, *,
             if adapter is None:
                 return 503, {"error": "Open catalog is not configured"}
             recording = adapter.playback_public(uri.path[len("/v1/open-tracks/"):])
-            return (200, recording) if recording else (
-                404, {"error": "Open recording is not available"})
+            return (200, recording) if recording else (404, {"error": "Open recording is not available"})
         if uri.path == "/v1/search":
             return 200, source.search(one("q"), one("filter", None))
         if uri.path == "/v1/suggestions":
@@ -139,9 +126,7 @@ def dispatch(source: YTMusicSource, target: str, *,
         if uri.path.startswith("/v1/radio/"):
             return 200, source.song_radio(uri.path[len("/v1/radio/"):])
         if uri.path.startswith("/v1/artist-releases/"):
-            return 200, source.artist_releases(
-                uri.path[len("/v1/artist-releases/"):], one("kind")
-            )
+            return 200, source.artist_releases(uri.path[len("/v1/artist-releases/"):], one("kind"))
         if uri.path.startswith("/v1/playback/"):
             video = uri.path[len("/v1/playback/"):]
             if one("open-audio") == "1":
@@ -243,6 +228,7 @@ def make_handler(source: YTMusicSource, *,
     cache = PublicMetadataCache()
     metrics = GatewayMetrics()
     budget = shared_budget if shared_budget is not None else RequestBudget(requests_per_minute, request_burst)
+    circuit = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
 
     def quota_status():
         try:
@@ -252,7 +238,6 @@ def make_handler(source: YTMusicSource, *,
 
     class Handler(BaseHTTPRequestHandler):
         def _deny_method(self):
-            """Only GET is supported by the public metadata gateway."""
             body = b'{"error":"Method not allowed"}'
             self.send_response(405)
             self.send_header("Allow", "GET")
@@ -336,6 +321,7 @@ def make_handler(source: YTMusicSource, *,
                         "remaining": budget.remaining(),
                         "shared": shared_budget is not None,
                     },
+                    "circuit": circuit.snapshot(),
                 }
             elif path == "/v1/catalog-status":
                 status, result = dispatch(
@@ -353,6 +339,9 @@ def make_handler(source: YTMusicSource, *,
             elif (cached := cache.get(self.path)) is not None:
                 status, result = 200, cached
                 cache_hit = True
+            elif not circuit.allow():
+                busy = True
+                status, result = 503, {"error": "Music provider circuit open. Retry shortly."}
             elif not slots.acquire(blocking=False):
                 busy = True
                 status, result = 503, {"error": "Music gateway is busy. Retry shortly."}
@@ -360,7 +349,13 @@ def make_handler(source: YTMusicSource, *,
                 try:
                     status, result = dispatch(source, self.path, recording_grants=recording_grants)
                     if status == 200:
+                        circuit.record_success()
                         cache.put(self.path, result)
+                    elif status in (502, 504, 429, 503):
+                        circuit.record_failure()
+                except Exception:
+                    circuit.record_failure()
+                    raise
                 finally:
                     slots.release()
 
