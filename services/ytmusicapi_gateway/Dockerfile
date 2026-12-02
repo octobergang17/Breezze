@@ -6,17 +6,16 @@ WORKDIR /app
 # System deps kept minimal
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system breezze && useradd --system --gid breezze --home-dir /app breezze
 
 COPY services/ytmusicapi_gateway/requirements.txt /app/services/ytmusicapi_gateway/requirements.txt
 RUN pip install --no-cache-dir -r /app/services/ytmusicapi_gateway/requirements.txt
 
-# Optional Sentry (does not fail if missing)
-RUN pip install --no-cache-dir sentry-sdk || true
-
 COPY services/ /app/services/
 
-ENV PYTHONUNBUFFERED=1
+USER breezze
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 ENV BREEZZE_GATEWAY_PORT=8765
 ENV BREEZZE_GATEWAY_HOST=127.0.0.1
 

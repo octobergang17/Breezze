@@ -72,3 +72,16 @@ jobs:
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/v1/search?q=rock%2fpop")" = 401
           curl -fsS "$base/health" | grep '"ok": true'
           echo "Ingress firewall acceptance passed."
+      - name: Verify standalone gateway runs without root
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -f services/ytmusicapi_gateway/Dockerfile -t breezze-gateway:test .
+          test "$(docker run --rm --entrypoint id breezze-gateway:test -u)" != 0
+          docker run -d --name breezze-gateway-nonroot --network host -e BREEZZE_GATEWAY_PORT=18765 breezze-gateway:test
+          trap 'docker rm -f breezze-gateway-nonroot >/dev/null' EXIT
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:18765/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18765/health | jq -e '.ok == true'
