@@ -1,0 +1,45 @@
+# Local staging-like stack for the Breezze public metadata gateway.
+# Does NOT expose the gateway publicly. Bind stays on loopback.
+#
+# Usage:
+#   docker compose -f docker-compose.staging.yml up --build
+#   curl -s http://127.0.0.1:8765/health | jq
+#   curl -s http://127.0.0.1:8765/metrics | jq
+#
+# Stop:
+#   docker compose -f docker-compose.staging.yml down
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: breezze-staging-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  gateway:
+    build:
+      context: .
+      dockerfile: services/ytmusicapi_gateway/Dockerfile
+    container_name: breezze-staging-gateway
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      BREEZZE_GATEWAY_PORT: "8765"
+      BREEZZE_GATEWAY_HOST: "127.0.0.1"
+      BREEZZE_GATEWAY_REQUESTS_PER_MINUTE: "300"
+      BREEZZE_GATEWAY_REQUEST_BURST: "60"
+      BREEZZE_QUOTA_REDIS_URL: "redis://redis:6379/0"
+      BREEZZE_REQUIRE_SHARED_QUOTA: "1"
+      BREEZZE_PUBLIC_CACHE_TTL: "45"
+      # Optional:
+      # SENTRY_DSN: ""
+      # SENTRY_ENVIRONMENT: "staging"
+    network_mode: "host"   # keep loopback binding simple for local verification
+    restart: unless-stopped
