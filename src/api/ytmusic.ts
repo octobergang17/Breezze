@@ -111,7 +111,7 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
     let res: Response;
     try {
       res = await fetch(apiBase + path, {
-        signal: controller.signal, credentials: "omit",
+        signal: controller.signal, credentials: apiBase === "/api" ? "same-origin" : "omit",
         headers: { Accept: "application/json" },
       });
     } catch (error) {
