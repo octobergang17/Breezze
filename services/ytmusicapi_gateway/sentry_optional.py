@@ -1,9 +1,4 @@
-"""Optional Sentry integration for the Breezze public gateway.
-
-Activated only when SENTRY_DSN is set. Never records request paths with
-queries, video IDs, tokens, cookies, response bodies or media URLs.
-If sentry-sdk is not installed the functions become no-ops.
-"""
+"""Opt-in, metadata-free gateway exception reporting."""
 from __future__ import annotations
 import os
 from typing import Any
@@ -11,9 +6,17 @@ from typing import Any
 _sentry = None
 _initialized = False
 
+def sanitize_event(event: dict[str, Any], hint=None) -> dict[str, Any]:
+    # Allowlist rather than trying to find every possible secret in an exception.
+    result = {k: event[k] for k in ("event_id", "timestamp", "platform", "level",
+              "environment", "release") if k in event}
+    values = event.get("exception", {}).get("values", [])
+    result["exception"] = {"values": [{"type": str(v.get("type", "Exception"))[:80],
+        "value": "Redacted gateway exception"} for v in values if isinstance(v, dict)]}
+    result["tags"] = {"gateway": "breezze-public-metadata"}
+    return result
 
 def init_sentry() -> bool:
-    """Initialize Sentry once. Returns True if active."""
     global _sentry, _initialized
     if _initialized:
         return _sentry is not None
@@ -23,44 +26,20 @@ def init_sentry() -> bool:
         return False
     try:
         import sentry_sdk
-        from sentry_sdk.integrations.logging import LoggingIntegration
-
-        def before_send(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any] | None:
-            # Strip anything that could contain user or media data.
-            event.pop("request", None)
-            event.pop("user", None)
-            event.pop("extra", None)
-            if "exception" in event:
-                for values in event["exception"].get("values", []):
-                    # Keep type + generic value only.
-                    values.pop("stacktrace", None)
-            return event
-
-        sentry_sdk.init(
-            dsn=dsn,
-            environment=os.getenv("SENTRY_ENVIRONMENT", "development"),
-            traces_sample_rate=float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0")),
-            send_default_pii=False,
-            before_send=before_send,
-            integrations=[LoggingIntegration(level=None, event_level=None)],
-        )
+        sentry_sdk.init(dsn=dsn, environment=os.getenv("SENTRY_ENVIRONMENT", "development"),
+            traces_sample_rate=0, send_default_pii=False, before_send=sanitize_event,
+            default_integrations=False, auto_enabling_integrations=False,
+            max_breadcrumbs=0, include_local_variables=False)
         _sentry = sentry_sdk
         return True
     except Exception:
-        # Missing package or bad DSN must never take the gateway down.
         _sentry = None
         return False
 
-
 def capture_gateway_error(error: BaseException, *, route_category: str = "other") -> None:
-    """Capture a redacted exception. route_category must be a coarse label only."""
     if _sentry is None:
         return
     try:
-        with _sentry.push_scope() as scope:
-            scope.set_tag("gateway", "breezze-public-metadata")
-            scope.set_tag("route_category", route_category[:32])
-            scope.set_level("error")
-            _sentry.capture_exception(error)
+        _sentry.capture_exception(error)
     except Exception:
         pass

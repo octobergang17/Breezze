@@ -1,10 +1,4 @@
-# Python >=3.10. Pin the tested ytmusicapi client version: upstream
-# methods and response shapes can change without an API stability guarantee.
-# PyPI stable release 1.12.4 (2026-11-17); update only with contract checks.
 ytmusicapi==1.12.4
 redis==5.2.1
-
-# Optional (staging / production error tracking only):
-#   pip install sentry-sdk
-#   export SENTRY_DSN=...
-# See services/ytmusicapi_gateway/sentry_optional.py and docs/quality/STAGING_OPS.md
+# Installed in the protected image; inactive unless SENTRY_DSN is configured.
+sentry-sdk==2.70.0
