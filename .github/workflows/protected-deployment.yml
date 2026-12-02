@@ -1,0 +1,33 @@
+name: Protected deployment smoke
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build protected staging image
+        run: docker build -t breezze-staging:test .
+      - name: Check access boundary and health
+        shell: bash
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          docker run -d --name breezze-smoke -e BREEZZE_STAGING_PASSWORD="$password" -p 127.0.0.1:18080:8080 breezze-staging:test
+          trap 'docker rm -f breezze-smoke >/dev/null' EXIT
+          for i in {1..45}; do
+            if curl -fsS http://127.0.0.1:18080/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18080/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/ready)" = 401
+          curl -fsS -u "breezze:$password" http://127.0.0.1:18080/ >/dev/null
+          curl -fsS -u "breezze:$password" http://127.0.0.1:18080/api/ready
+          test "$(curl -s -u "breezze:$password" -H 'Sec-Fetch-Site: cross-site' -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/ready)" = 403
