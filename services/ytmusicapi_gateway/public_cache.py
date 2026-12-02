@@ -17,15 +17,27 @@ PUBLIC_ROUTES = frozenset({
 
 
 def public_metadata_key(target: str) -> str | None:
-    """Cache only a small allowlist; never cache playback, search or profiles."""
+    """Cache only a small allowlist; never cache playback, search or profiles.
+
+    Mood shelves under /v1/moods/<id> are pure public discovery and safe to cache
+    when they carry no query string. Search, suggestions, playback, queue,
+    artist/album pages and any path with a query stay uncacheable.
+    """
     if not isinstance(target, str) or len(target) > 400:
         return None
     uri = urlsplit(target)
-    if uri.path not in PUBLIC_ROUTES:
-        return None
     if uri.fragment or uri.scheme or uri.netloc:
         return None
-    return target
+    if uri.query:
+        # Even public routes with query (e.g. /v1/home?limit=) stay uncached
+        # for maximum safety and simplicity.
+        return None
+    if uri.path in PUBLIC_ROUTES:
+        return target
+    # Safe pure public mood shelves only.
+    if uri.path.startswith("/v1/moods/") and len(uri.path) > len("/v1/moods/") and "/" not in uri.path[len("/v1/moods/"):]:
+        return target
+    return None
 
 
 class PublicMetadataCache:
