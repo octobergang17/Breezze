@@ -19,6 +19,7 @@ from .core import ProviderInputError, YTMusicSource
 from .public_cache import PublicMetadataCache
 from .operations import RequestBudget, RedisRequestBudget, QuotaUnavailable, request_event
 from .recording_audio import RecordingGrant, load_recording_grants
+from .sentry_optional import init_sentry, capture_gateway_error
 
 
 def _upstream_http_status(error: BaseException) -> int | None:
@@ -185,6 +186,11 @@ def dispatch(source: YTMusicSource, target: str, *,
             return 503, {"error": "Music provider is temporarily unavailable."}
         if status == 504:
             return 504, {"error": "Music provider timed out. Retry this request."}
+        # Redacted capture only — no path, query, or media data is sent.
+        try:
+            capture_gateway_error(error, route_category="upstream")
+        except Exception:
+            pass
         return 502, {"error": "YouTube Music request failed"}
 
 
@@ -393,6 +399,11 @@ def make_handler(source: YTMusicSource, *,
 
 
 def main():
+    # Optional Sentry — no-op when SENTRY_DSN is unset or sentry-sdk is missing.
+    try:
+        init_sentry()
+    except Exception:
+        pass
     port = int(os.getenv("BREEZZE_GATEWAY_PORT", "8765"))
     if not 1 <= port <= 65535:
         raise SystemExit("Invalid port")
