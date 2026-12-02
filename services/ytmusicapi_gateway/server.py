@@ -83,7 +83,7 @@ def dispatch(source: YTMusicSource, target: str, *,
         if uri.path == "/health":
             return 200, {"ok": True, "source": "ytmusicapi", "mediaStored": False, "authentication": "public-only"}
         if uri.path == "/v1/catalog-status":
-            native = getattr(source.client, "native", None)
+            native = getattr(getattr(source, "client", None), "native", None)
             stats = native.public_page_stats() if native is not None else {}
             payload = {
                 "engine": "breezze-native-guest" if native is not None else "public-legacy",
@@ -339,23 +339,26 @@ def make_handler(source: YTMusicSource, *,
             elif (cached := cache.get(self.path)) is not None:
                 status, result = 200, cached
                 cache_hit = True
-            elif not circuit.allow():
-                busy = True
-                status, result = 503, {"error": "Music provider circuit open. Retry shortly."}
             elif not slots.acquire(blocking=False):
                 busy = True
                 status, result = 503, {"error": "Music gateway is busy. Retry shortly."}
             else:
                 try:
-                    status, result = dispatch(source, self.path, recording_grants=recording_grants)
-                    if status == 200:
-                        circuit.record_success()
-                        cache.put(self.path, result)
-                    elif status in (502, 504, 429, 503):
-                        circuit.record_failure()
+                    if not circuit.allow():
+                        busy = True
+                        status, result = 503, {"error": "Music provider circuit open. Retry shortly."}
+                    else:
+                        status, result = dispatch(source, self.path, recording_grants=recording_grants)
+                        if status == 200:
+                            circuit.record_success()
+                            cache.put(self.path, result)
+                        elif status >= 500 or status == 429:
+                            circuit.record_failure()
+                        else:
+                            circuit.release_probe()
                 except Exception:
                     circuit.record_failure()
-                    raise
+                    status, result = 500, {"error": "Unexpected gateway error"}
                 finally:
                     slots.release()
 
