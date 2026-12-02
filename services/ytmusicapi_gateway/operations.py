@@ -45,3 +45,55 @@ def request_event(target, status, duration, request_id):
     return {"event": "gateway_request", "timestamp": datetime.now(timezone.utc).isoformat(),
             "request_id": request_id, "route": route, "status": status,
             "duration_ms": round(max(0, duration) * 1000, 2)}
+
+
+class QuotaUnavailable(RuntimeError):
+    """Shared quota backend unreachable; never silently fall back to local."""
+
+
+class RedisRequestBudget:
+    """Atomic shared token bucket. All replicas use one namespace and Redis time."""
+    SCRIPT = """
+local now_parts = redis.call('TIME')
+local now = tonumber(now_parts[1]) + tonumber(now_parts[2]) / 1000000
+local rate = tonumber(ARGV[1])
+local burst = tonumber(ARGV[2])
+local prior = redis.call('HMGET', KEYS[1], 'tokens', 'last')
+local tokens = math.min(burst, (tonumber(prior[1]) or burst) +
+  math.max(0, now - (tonumber(prior[2]) or now)) * rate)
+local allowed = 0
+if tokens >= 1 then tokens = tokens - 1; allowed = 1 end
+redis.call('HSET', KEYS[1], 'tokens', tostring(tokens), 'last', tostring(now))
+redis.call('PEXPIRE', KEYS[1], math.ceil(2000 * burst / rate))
+return allowed
+"""
+
+    def __init__(self, url, per_minute=120, burst=30, *, namespace="breezze:quota:v1"):
+        import re
+        from redis import Redis
+        validated = RequestBudget(per_minute, burst)
+        if not re.fullmatch(r"[A-Za-z0-9:_-]{1,100}", namespace):
+            raise ValueError("Invalid shared quota namespace")
+        if not url.startswith(("redis://", "rediss://")):
+            raise ValueError("Invalid shared quota URL")
+        self.rate, self.burst = validated.rate, validated.burst
+        self.retry_after = validated.retry_after
+        self.key = namespace
+        self.client = Redis.from_url(url, socket_timeout=0.75,
+                                     socket_connect_timeout=0.75,
+                                     max_connections=32, retry_on_timeout=False)
+        self.script = self.client.register_script(self.SCRIPT)
+
+    def allow(self):
+        from redis.exceptions import RedisError
+        try:
+            return self.script(keys=[self.key], args=[self.rate, self.burst]) == 1
+        except RedisError:
+            raise QuotaUnavailable("Shared quota unavailable") from None
+
+    def ready(self):
+        from redis.exceptions import RedisError
+        try:
+            return bool(self.client.ping())
+        except RedisError:
+            return False

@@ -1,0 +1,7 @@
+# Shared quota and recovery acceptance
+
+Redis is optional for local development. On a horizontally scaled hosted gateway set BREEZZE_REQUIRE_SHARED_QUOTA=1 and BREEZZE_QUOTA_REDIS_URL via the hosting secret manager, pointing to an authenticated private Redis instance. Never publish Redis or commit its password. All replicas must use the same store and settings. The quota uses Redis server time and a single atomic Lua operation with bounded key expiry. If Redis fails, API calls return 503 rather than falling back to independent process quotas; /health stays live and /ready fails. The shared quota protects the upstream globally; per-account quota is a separate requirement that requires verified identities, not spoofable headers. The local limiter remains the default for the current single-replica protected deployment.
+
+CI starts a real Redis service and checks two independent HTTP gateway instances, shared allowance and dependency failure. This does not assert capacity for 1,000 users or actual multi-region production failover. Do not scale live until authenticated Redis and provider limits have been confirmed.
+
+Recovery drill on 2026-12-02: in the existing Supabase database, a synthetic version-2 metadata snapshot was copied to a transaction-local temporary table, deleted, restored, and compared for exact document and timestamp equality. The transaction was rolled back. This verifies logical restoration of a fixture, not physical backups, point-in-time recovery, RTO, RPO, or recovery from regional loss. No actual user's library was touched.

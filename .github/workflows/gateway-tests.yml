@@ -8,6 +8,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      BREEZZE_TEST_REDIS_URL: redis://127.0.0.1:6379/0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,5 +19,18 @@ jobs:
         run: python -m pip install -r services/ytmusicapi_gateway/requirements.txt
       - name: Compile Python gateway
         run: python -m compileall -q services
+      - name: Start isolated Redis integration dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name breezze-quota-test -p 127.0.0.1:6379:6379 redis:7.4-alpine
+          for i in {1..20}; do
+            if docker exec breezze-quota-test redis-cli ping | grep -q PONG; then exit 0; fi
+            sleep 1
+          done
+          exit 1
       - name: Unit and HTTP contract tests (mocked upstream)
         run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Stop Redis integration dependency
+        if: always()
+        run: docker rm -f breezze-quota-test || true
