@@ -12,10 +12,10 @@ Audit baseline: main (updated 2026-12-02). This document is a release checklist,
 | Cloud | Railway production reported zero live services and a staged legacy YouTube key change. Do not apply stale patches or expose the dev gateway. Deploy a private gateway behind an authenticated edge in staging first. |
 | CI/CD | Web foundation and gateway tests succeeded on audited main. Add lockfiles and reproducible builds, required checks, protected main, staging approvals, deployment rollback and signed native packages. |
 | Security | Keep personal provider sessions out of public HTTP, no public bind, TLS at edge, secrets in cloud secret stores, dependency/SBOM/secret scans and least privilege. |
-| Rate limiting | Process-wide token bucket (default 120/min, burst 30) with `remaining()` and limit helpers for X-RateLimit-* headers; health/ready exempt. Optional Redis shared budget already present. Production still needs per-account/per-IP + upstream quota. |
-| Caching/CDN | Short-lived bounded in-process public metadata cache with hit/miss/eviction stats, configurable TTL (`BREEZZE_PUBLIC_CACHE_TTL`), and `stats()`. Use CDN only for owned static assets and explicitly public permitted metadata; never cache user history, signed media URLs or media bytes. |
+| Rate limiting | Process-wide token bucket (default 120/min, burst 30) + live `X-RateLimit-Limit` / `X-RateLimit-Remaining` headers on every response; health/ready/metrics exempt from counting. Optional Redis shared budget present. Production still needs per-account/per-IP + upstream quota at the edge. |
+| Caching/CDN | Short-lived bounded in-process public metadata cache with hit/miss/eviction stats, configurable TTL (`BREEZZE_PUBLIC_CACHE_TTL`), and `stats()`. Cache stats appear in `/v1/catalog-status` and `/metrics`. Use CDN only for owned static assets and explicitly public permitted metadata; never cache user history, signed media URLs or media bytes. |
 | Logs/errors | Redacted JSON request events with status, duration and request ID; no raw URL, search, headers, IP or recording ID. Production collector, error aggregation, retention and redaction test still needed. |
-| Monitoring | /health (liveness) and /ready (capacity) exist. Cache stats and rate-limit observability improved. Next: external synthetic checks, provider degradation/latency/error alerts, and alert delivery verification. |
+| Monitoring | `/health` (liveness), `/ready` (capacity), and **`/metrics`** (aggregate request counts by status + cache + quota) now live. Next: external synthetic checks, provider degradation/latency/error alerts, and alert delivery verification. |
 | Testing | Existing unit/browser/contract suites (including cache, quota, readiness, overload); add staging E2E, auth/RLS adversarial tests, cross-platform playback, load, soak and recovery tests. |
 | Scaling | Stateless gateway foundation; first verify shared quota/cache and upstream rights, then load test before autoscaling. Bound concurrency, budget and cost. |
 | Recovery & privacy | Document restore drill, incident response, retention/deletion, consent, account export, accessibility and rights/territory checks. |
@@ -36,3 +36,11 @@ Local configuration:
 - Optional `BREEZZE_QUOTA_REDIS_URL` for shared quota across replicas
 
 The process-wide limit is deliberately not a multi-replica or per-user solution until Redis is configured. Gateway logs are emitted to stderr; collect them only in authorized environments.
+
+Quick local checks after starting the gateway:
+```sh
+curl -s http://127.0.0.1:8765/health | jq
+curl -s http://127.0.0.1:8765/ready | jq
+curl -s http://127.0.0.1:8765/metrics | jq
+curl -sI http://127.0.0.1:8765/v1/home | grep -i ratelimit
+```
