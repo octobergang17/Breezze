@@ -2,3 +2,4 @@
 # methods and response shapes can change without an API stability guarantee.
 # PyPI stable release 1.12.4 (2026-11-17); update only with contract checks.
 ytmusicapi==1.12.4
+redis==5.2.1

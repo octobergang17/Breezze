@@ -17,7 +17,7 @@ from threading import BoundedSemaphore
 from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
 from .public_cache import PublicMetadataCache
-from .operations import RequestBudget, request_event
+from .operations import RequestBudget, RedisRequestBudget, QuotaUnavailable, request_event
 from .recording_audio import RecordingGrant, load_recording_grants
 
 
@@ -207,7 +207,7 @@ def make_handler(source: YTMusicSource, *,
                  max_response_bytes: int = 3_000_000,
                  requests_per_minute: int = 120,
                  request_burst: int = 30,
-                 event_sink=None):
+                 event_sink=None, shared_budget=None):
     """Bound simultaneous upstream calls; the dev gateway is not an
     unlimited proxy. Reject excess immediately rather than growing queues.
     """
@@ -217,7 +217,12 @@ def make_handler(source: YTMusicSource, *,
         raise ValueError("max_response_bytes must be between 65536 and 8000000")
     slots = BoundedSemaphore(max_upstream)
     cache = PublicMetadataCache()
-    budget = RequestBudget(requests_per_minute, request_burst)
+    budget = shared_budget if shared_budget is not None else RequestBudget(requests_per_minute, request_burst)
+    def quota_status():
+        try:
+            return 0 if budget.allow() else 429
+        except QuotaUnavailable:
+            return 503
     # The old playback_source keyword is accepted but NEVER consumed.
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
@@ -244,6 +249,9 @@ def make_handler(source: YTMusicSource, *,
                 # call, so it must explicitly reject query/absolute targets.
                 if self.path != "/ready":
                     status, result = 400, {"error": "Invalid readiness request"}
+                elif shared_budget is not None and not shared_budget.ready():
+                    busy = True
+                    status, result = 503, {"ready": False, "reason": "shared_quota_unavailable", "providerVerified": False}
                 elif slots.acquire(blocking=False):
                     slots.release()
                     status, result = 200, {
@@ -258,9 +266,10 @@ def make_handler(source: YTMusicSource, *,
                         "ready": False, "reason": "upstream_slots_full",
                         "providerVerified": False,
                     }
-            elif not budget.allow():
-                limited = True
-                status, result = 429, {"error": "Gateway request limit reached. Retry shortly."}
+            elif (quota := quota_status()):
+                limited = quota == 429
+                busy = quota == 503
+                status, result = quota, {"error": "Gateway request limit reached. Retry shortly." if limited else "Shared quota unavailable. Retry shortly."}
             elif (self.path.startswith("/v1/playback/") and
                   (master := publisher_playback(recording_grants, self.path[len("/v1/playback/"):]))):
                 # A lookup of the exact local ID uses no upstream slot. Query
@@ -335,14 +344,21 @@ def main():
     try:
         max_upstream = int(os.getenv("BREEZZE_GATEWAY_MAX_UPSTREAM", "8"))
         max_response_bytes = int(os.getenv("BREEZZE_GATEWAY_MAX_RESPONSE_BYTES", "3000000"))
+        per_minute = int(os.getenv("BREEZZE_GATEWAY_REQUESTS_PER_MINUTE", "120"))
+        burst = int(os.getenv("BREEZZE_GATEWAY_REQUEST_BURST", "30"))
+        redis_url = os.getenv("BREEZZE_QUOTA_REDIS_URL", "")
+        if os.getenv("BREEZZE_REQUIRE_SHARED_QUOTA", "0") == "1" and not redis_url:
+            raise ValueError("Shared quota is required")
+        shared = RedisRequestBudget(redis_url, per_minute, burst) if redis_url else None
         handler = make_handler(
             public_source, max_upstream=max_upstream,
             recording_grants=load_recording_grants(os.getenv(
                 "BREEZZE_RECORDING_GRANTS_FILE", str(Path(__file__).with_name("publisher_recordings.json"))
             )),
             max_response_bytes=max_response_bytes,
-            requests_per_minute=int(os.getenv("BREEZZE_GATEWAY_REQUESTS_PER_MINUTE", "120")),
-            request_burst=int(os.getenv("BREEZZE_GATEWAY_REQUEST_BURST", "30")),
+            requests_per_minute=per_minute,
+            request_burst=burst,
+            shared_budget=shared,
             event_sink=lambda event: print(json.dumps(event), file=sys.stderr, flush=True),
         )
     except (OSError, ValueError):
