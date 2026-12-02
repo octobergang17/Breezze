@@ -8,12 +8,16 @@ import dataclasses
 import json
 import os
 import re
+import sys
+from time import monotonic
+from uuid import uuid4
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import BoundedSemaphore
 from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
 from .public_cache import PublicMetadataCache
+from .operations import RequestBudget, request_event
 from .recording_audio import RecordingGrant, load_recording_grants
 
 
@@ -200,7 +204,10 @@ def make_handler(source: YTMusicSource, *,
                  playback_source: YTMusicSource | None = None,
                  recording_grants: dict[str, RecordingGrant] | None = None,
                  max_upstream: int = 8,
-                 max_response_bytes: int = 3_000_000):
+                 max_response_bytes: int = 3_000_000,
+                 requests_per_minute: int = 120,
+                 request_burst: int = 30,
+                 event_sink=None):
     """Bound simultaneous upstream calls; the dev gateway is not an
     unlimited proxy. Reject excess immediately rather than growing queues.
     """
@@ -210,9 +217,13 @@ def make_handler(source: YTMusicSource, *,
         raise ValueError("max_response_bytes must be between 65536 and 8000000")
     slots = BoundedSemaphore(max_upstream)
     cache = PublicMetadataCache()
+    budget = RequestBudget(requests_per_minute, request_burst)
     # The old playback_source keyword is accepted but NEVER consumed.
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
+            started = monotonic()
+            request_id = uuid4().hex
+            limited = False
             host = self.headers.get("Host", "")
             origin = self.headers.get("Origin")
             fetch_site = self.headers.get("Sec-Fetch-Site", "").lower()
@@ -247,6 +258,9 @@ def make_handler(source: YTMusicSource, *,
                         "ready": False, "reason": "upstream_slots_full",
                         "providerVerified": False,
                     }
+            elif not budget.allow():
+                limited = True
+                status, result = 429, {"error": "Gateway request limit reached. Retry shortly."}
             elif (self.path.startswith("/v1/playback/") and
                   (master := publisher_playback(recording_grants, self.path[len("/v1/playback/"):]))):
                 # A lookup of the exact local ID uses no upstream slot. Query
@@ -270,13 +284,16 @@ def make_handler(source: YTMusicSource, *,
                     status, raw = 502, b'{"error":"Provider response exceeds safe size limit"}'
             except (ValueError, TypeError, RecursionError, OverflowError):
                 status, raw = 502, b'{"error":"Invalid provider response"}'
+            if event_sink is not None:
+                event_sink(request_event(self.path, status, monotonic() - started, request_id))
             self.send_response(status)
+            self.send_header("X-Request-ID", request_id)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             if busy or status in (429, 503, 504):
-                self.send_header("Retry-After", "3" if status == 429 else "1")
+                self.send_header("Retry-After", str(budget.retry_after) if limited else ("3" if status == 429 else "1"))
             # Explicitly omit wildcard CORS and never expose the loopback
             # unauthenticated API to other web origins.
             self.send_header("Content-Length", str(len(raw)))
@@ -324,6 +341,9 @@ def main():
                 "BREEZZE_RECORDING_GRANTS_FILE", str(Path(__file__).with_name("publisher_recordings.json"))
             )),
             max_response_bytes=max_response_bytes,
+            requests_per_minute=int(os.getenv("BREEZZE_GATEWAY_REQUESTS_PER_MINUTE", "120")),
+            request_burst=int(os.getenv("BREEZZE_GATEWAY_REQUEST_BURST", "30")),
+            event_sink=lambda event: print(json.dumps(event), file=sys.stderr, flush=True),
         )
     except (OSError, ValueError):
         raise SystemExit("Invalid gateway limits or publisher recording grant file") from None
