@@ -8,6 +8,7 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
 import json
+import os
 
 
 PUBLIC_ROUTES = frozenset({
@@ -28,8 +29,13 @@ def public_metadata_key(target: str) -> str | None:
 
 
 class PublicMetadataCache:
-    def __init__(self, ttl_seconds: float = 45.0, max_entries: int = 32,
+    def __init__(self, ttl_seconds: float | None = None, max_entries: int = 32,
                  max_item_bytes: int = 750_000):
+        if ttl_seconds is None:
+            try:
+                ttl_seconds = float(os.getenv("BREEZZE_PUBLIC_CACHE_TTL", "45"))
+            except (TypeError, ValueError):
+                ttl_seconds = 45.0
         if not (0 < ttl_seconds <= 600) or not (1 <= max_entries <= 128):
             raise ValueError("Invalid public metadata cache limits")
         if not 1024 <= max_item_bytes <= 1_500_000:
@@ -39,6 +45,10 @@ class PublicMetadataCache:
         self.max_item_bytes = max_item_bytes
         self.entries: OrderedDict[str, tuple[float, object]] = OrderedDict()
         self.lock = Lock()
+        self.hits = 0
+        self.misses = 0
+        self.puts = 0
+        self.evictions = 0
 
     def get(self, target: str):
         key = public_metadata_key(target)
@@ -47,12 +57,15 @@ class PublicMetadataCache:
         with self.lock:
             entry = self.entries.get(key)
             if entry is None:
+                self.misses += 1
                 return None
             expiry, result = entry
             if expiry <= monotonic():
                 self.entries.pop(key, None)
+                self.misses += 1
                 return None
             self.entries.move_to_end(key)
+            self.hits += 1
             return result
 
     def put(self, target: str, result: object) -> None:
@@ -68,5 +81,21 @@ class PublicMetadataCache:
         with self.lock:
             self.entries[key] = (monotonic() + self.ttl, result)
             self.entries.move_to_end(key)
+            self.puts += 1
             while len(self.entries) > self.capacity:
                 self.entries.popitem(last=False)
+                self.evictions += 1
+
+    def stats(self) -> dict:
+        """Aggregate counters only; never expose keys, values or user data."""
+        with self.lock:
+            return {
+                "entries": len(self.entries),
+                "capacity": self.capacity,
+                "ttlSeconds": self.ttl,
+                "hits": self.hits,
+                "misses": self.misses,
+                "puts": self.puts,
+                "evictions": self.evictions,
+                "hitRatio": round(self.hits / max(1, self.hits + self.misses), 4),
+            }

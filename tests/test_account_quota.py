@@ -82,3 +82,28 @@ class AccountQuotaTests(unittest.TestCase):
                 self.assertFalse(any(pool.map(lambda i: b.allow(str(i)), range(1000))))
         finally:
             b.client.close()
+
+
+class ExceptionEventTests(unittest.TestCase):
+    def test_unexpected_exception_is_classified_without_sensitive_details(self):
+        events = []
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(Source(), event_sink=events.append))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with patch("services.ytmusicapi_gateway.server.dispatch", side_effect=RuntimeError("private-token")):
+                c = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                try:
+                    c.request("GET", "/v1/search?q=private-query")
+                    response = c.getresponse()
+                    self.assertEqual(response.status, 500)
+                    self.assertNotIn(b"private", response.read())
+                finally:
+                    c.close()
+            self.assertEqual(events[-1]["event"], "gateway_exception")
+            self.assertEqual(events[-1]["error_code"], "GATEWAY_HTTP_500")
+            self.assertNotIn("private", str(events))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(3)

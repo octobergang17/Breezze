@@ -13,7 +13,7 @@ from time import monotonic
 from uuid import uuid4
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
 from .public_cache import PublicMetadataCache
@@ -46,7 +46,8 @@ def publisher_playback(grants: dict[str, RecordingGrant] | None, video: str) -> 
 
 def dispatch(source: YTMusicSource, target: str, *,
              playback_source: YTMusicSource | None = None,
-             recording_grants: dict[str, RecordingGrant] | None = None) -> tuple[int, object]:
+             recording_grants: dict[str, RecordingGrant] | None = None,
+             cache_stats: dict | None = None) -> tuple[int, object]:
     """Serve *all* HTTP endpoints from the public client only.
 
     The optional playback_source parameter is intentionally ignored for
@@ -70,6 +71,7 @@ def dispatch(source: YTMusicSource, target: str, *,
         allowed_params = {
             "/health": frozenset(),
             "/ready": frozenset(),
+            "/metrics": frozenset(),
             "/v1/catalog-status": frozenset(),
             "/v1/search": frozenset(("q", "filter")),
             "/v1/open-tracks/search": frozenset(("q",)),
@@ -99,7 +101,7 @@ def dispatch(source: YTMusicSource, target: str, *,
             stats = native.public_page_stats() if native is not None else {}
             # Diagnostics expose aggregate public-page counts ONLY; no search
             # strings, IDs, tokens, user history, media URLs or credentials.
-            return 200, {
+            payload = {
                 "engine": "breezze-native-guest" if native is not None else "public-legacy",
                 "authentication": "public-only",
                 "publicMetadataOnly": True,
@@ -107,6 +109,9 @@ def dispatch(source: YTMusicSource, target: str, *,
                 "offlineCatalogAvailable": False,
                 "publicPageCache": stats,
             }
+            if cache_stats is not None:
+                payload["metadataCache"] = cache_stats
+            return 200, payload
         if uri.path == "/v1/open-tracks/search":
             adapter = getattr(source, "audio_fallback", None)
             if adapter is None:
@@ -201,6 +206,35 @@ _ALLOWED_ORIGINS = {
 }
 
 
+class GatewayMetrics:
+    """Thread-safe aggregate counters only. Never stores paths, queries or IDs."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.total = 0
+        self.by_status: dict[int, int] = {}
+        self.cache_hits = 0
+        self.cache_misses = 0
+
+    def record(self, status: int, *, cache_hit: bool = False) -> None:
+        with self.lock:
+            self.total += 1
+            self.by_status[status] = self.by_status.get(status, 0) + 1
+            if cache_hit:
+                self.cache_hits += 1
+            else:
+                self.cache_misses += 1
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return {
+                "requestsTotal": self.total,
+                "byStatus": dict(self.by_status),
+                "cacheHits": self.cache_hits,
+                "cacheMisses": self.cache_misses,
+            }
+
+
 def make_handler(source: YTMusicSource, *,
                  playback_source: YTMusicSource | None = None,
                  recording_grants: dict[str, RecordingGrant] | None = None,
@@ -218,12 +252,15 @@ def make_handler(source: YTMusicSource, *,
         raise ValueError("max_response_bytes must be between 65536 and 8000000")
     slots = BoundedSemaphore(max_upstream)
     cache = PublicMetadataCache()
+    metrics = GatewayMetrics()
     budget = shared_budget if shared_budget is not None else RequestBudget(requests_per_minute, request_burst)
+
     def quota_status():
         try:
             return 0 if budget.allow() else 429
         except QuotaUnavailable:
             return 503
+
     if require_account and (identity is None or account_budget is None):
         raise ValueError("Required account enforcement needs identity and Redis")
     auth_slots = BoundedSemaphore(8)
@@ -253,22 +290,24 @@ def make_handler(source: YTMusicSource, *,
             origin = self.headers.get("Origin")
             fetch_site = self.headers.get("Sec-Fetch-Site", "").lower()
             busy = False
+            cache_hit = False
+            path = urlsplit(self.path).path
+
             if not _LOOPBACK_HOST.fullmatch(host) or (
                 origin is not None and origin not in _ALLOWED_ORIGINS
             ) or fetch_site == "cross-site":
                 status, result = 403, {"error": "Loopback-only request denied"}
             elif len(self.path) > 1200:
                 status, result = 414, {"error": "Request URL too long"}
-            elif urlsplit(self.path).path == "/health":
+            elif path == "/health":
                 # Local liveness check does not call the external music source.
                 status, result = dispatch(source, self.path)
                 if shared_budget is not None and status == 200:
-                    result = {**result, "quotaShared": True, "quotaReady": shared_budget.ready()}
-            elif urlsplit(self.path).path == "/ready":
+                    result = {**result, "quotaShared": True, "quotaReady": shared_budget.ready(),
+                              "accountQuotaConfigured": identity is not None and account_budget is not None}
+            elif path == "/ready":
                 # Readiness is capacity, not a promise of provider availability
                 # or playable full-track media. No upstream request is made.
-                # Unlike dispatch() this route is handled without an upstream
-                # call, so it must explicitly reject query/absolute targets.
                 if self.path != "/ready":
                     status, result = 400, {"error": "Invalid readiness request"}
                 elif shared_budget is not None and not shared_budget.ready():
@@ -288,6 +327,25 @@ def make_handler(source: YTMusicSource, *,
                         "ready": False, "reason": "upstream_slots_full",
                         "providerVerified": False,
                     }
+            elif path == "/metrics":
+                # Aggregate only. Never includes paths, queries, tokens or media.
+                status, result = 200, {
+                    "ok": True,
+                    "gateway": "breezze-public-metadata",
+                    "metrics": metrics.snapshot(),
+                    "cache": cache.stats(),
+                    "quota": {
+                        "limit": budget.limit(),
+                        "remaining": budget.remaining(),
+                        "shared": shared_budget is not None,
+                    },
+                }
+            elif path == "/v1/catalog-status":
+                status, result = dispatch(
+                    source, self.path,
+                    recording_grants=recording_grants,
+                    cache_stats=cache.stats(),
+                )
             elif (quota := quota_status()):
                 limited = quota == 429
                 busy = quota == 503
@@ -297,11 +355,11 @@ def make_handler(source: YTMusicSource, *,
                 result = {"error": {401: "Sign in to continue.", 429: "Account request limit reached. Retry shortly.", 503: "Account verification temporarily unavailable."}[status]}
             elif (self.path.startswith("/v1/playback/") and
                   (master := publisher_playback(recording_grants, self.path[len("/v1/playback/"):]))):
-                # A lookup of the exact local ID uses no upstream slot. Query
-                # suffixes cannot match a validated eleven-character catalog key.
+                # A lookup of the exact local ID uses no upstream slot.
                 status, result = 200, master
             elif (cached := cache.get(self.path)) is not None:
                 status, result = 200, cached
+                cache_hit = True
             elif not slots.acquire(blocking=False):
                 busy = True
                 status, result = 503, {"error": "Music gateway is busy. Retry shortly."}
@@ -314,26 +372,40 @@ def make_handler(source: YTMusicSource, *,
                     status, result = 500, {"error": "Unexpected gateway error"}
                 finally:
                     slots.release()
+
             try:
                 raw = json.dumps(result, default=_json_default, ensure_ascii=False).encode()
                 if len(raw) > max_response_bytes:
                     status, raw = 502, b'{"error":"Provider response exceeds safe size limit"}'
             except (ValueError, TypeError, RecursionError, OverflowError):
                 status, raw = 502, b'{"error":"Invalid provider response"}'
+
+            metrics.record(status, cache_hit=cache_hit)
+
             if event_sink is not None:
                 event = request_event(self.path, status, monotonic() - started, request_id)
                 event_sink(event)
                 if status >= 500:
                     event_sink({**event, "event": "gateway_exception",
                                 "error_code": "GATEWAY_HTTP_" + str(status)})
+
             self.send_response(status)
             self.send_header("X-Request-ID", request_id)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
+
+            # Rate-limit headers help clients back off gracefully.
+            try:
+                self.send_header("X-RateLimit-Limit", str(budget.limit()))
+                self.send_header("X-RateLimit-Remaining", str(budget.remaining()))
+            except Exception:
+                pass
+
             if busy or status in (429, 503, 504):
                 self.send_header("Retry-After", str(budget.retry_after) if limited else ("3" if status == 429 else "1"))
+
             # Explicitly omit wildcard CORS and never expose the loopback
             # unauthenticated API to other web origins.
             self.send_header("Content-Length", str(len(raw)))

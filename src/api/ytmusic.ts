@@ -112,7 +112,7 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
     try {
       const headers: Record<string,string> = { Accept: "application/json" };
       // Never send a session token to an arbitrary configured remote provider.
-      if (apiBase === "/api") {
+      if (apiBase === "/api" && import.meta.env?.PROD) {
         const { getCloudClient } = await import("../cloud/cloudLibrary.ts");
         const cloud = getCloudClient();
         if (cloud) {
