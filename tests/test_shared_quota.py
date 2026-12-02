@@ -11,7 +11,8 @@ from services.ytmusicapi_gateway.server import make_handler
 
 
 class Source:
-    pass
+    def search(self, *args):
+        return []
 
 
 @unittest.skipUnless(os.getenv("BREEZZE_TEST_REDIS_URL"), "Redis integration service not configured")
@@ -23,7 +24,7 @@ class SharedQuotaTests(unittest.TestCase):
         servers = [ThreadingHTTPServer(("127.0.0.1", 0), make_handler(Source(), shared_budget=b)) for b in budgets]
         threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in servers]
         for t in threads: t.start()
-        def get(i, path="/v1/nonexistent"):
+        def get(i, path="/v1/search?q=synthetic-quota-test"):
             conn = http.client.HTTPConnection("127.0.0.1", servers[i % 2].server_port, timeout=5)
             try:
                 conn.request("GET", path)
@@ -35,7 +36,7 @@ class SharedQuotaTests(unittest.TestCase):
         try:
             with ThreadPoolExecutor(max_workers=8) as pool:
                 results = list(pool.map(get, range(40)))
-            self.assertEqual(results.count(404), 10, results)
+            self.assertEqual(results.count(200), 10, results)
             self.assertEqual(results.count(429), 30, results)
             self.assertEqual(get(0, "/health"), 200)
             self.assertEqual(get(1, "/ready"), 200)
