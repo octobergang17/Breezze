@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --retry 2 --retry-delay 2 --max-time 30 "$BASE/health" -o "$RUNNER_TEMP/health.json"
-          jq -e '.ok == true and .source == "ytmusicapi" and .mediaStored == false' "$RUNNER_TEMP/health.json"
+          jq -e '.ok == true and .source == "ytmusicapi" and .mediaStored == false and (.quotaShared != true or .quotaReady == true)' "$RUNNER_TEMP/health.json"
       - name: Check that anonymous requests cannot access private preview or API
         shell: bash
         run: |

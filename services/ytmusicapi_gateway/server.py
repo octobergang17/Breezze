@@ -242,6 +242,8 @@ def make_handler(source: YTMusicSource, *,
             elif urlsplit(self.path).path == "/health":
                 # Local liveness check does not call the external music source.
                 status, result = dispatch(source, self.path)
+                if shared_budget is not None and status == 200:
+                    result = {**result, "quotaShared": True, "quotaReady": shared_budget.ready()}
             elif urlsplit(self.path).path == "/ready":
                 # Readiness is capacity, not a promise of provider availability
                 # or playable full-track media. No upstream request is made.
