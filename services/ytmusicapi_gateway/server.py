@@ -61,8 +61,6 @@ def dispatch(source: YTMusicSource, target: str, *,
             raise ProviderInputError("Relative paths only")
         if re.search(r"%(?![0-9A-Fa-f]{2})", uri.path + "?" + uri.query):
             raise ProviderInputError("Malformed URL encoding")
-        # Reject duplicate/overlong query fields and invalid UTF-8 instead of
-        # silently selecting the first value of an ambiguous provider request.
         q = parse_qs(uri.query, keep_blank_values=True,
                      strict_parsing=True, max_num_fields=8,
                      encoding="utf-8", errors="strict")
@@ -99,8 +97,6 @@ def dispatch(source: YTMusicSource, target: str, *,
         if uri.path == "/v1/catalog-status":
             native = getattr(source.client, "native", None)
             stats = native.public_page_stats() if native is not None else {}
-            # Diagnostics expose aggregate public-page counts ONLY; no search
-            # strings, IDs, tokens, user history, media URLs or credentials.
             payload = {
                 "engine": "breezze-native-guest" if native is not None else "public-legacy",
                 "authentication": "public-only",
@@ -150,8 +146,6 @@ def dispatch(source: YTMusicSource, target: str, *,
             video = uri.path[len("/v1/playback/"):]
             if one("open-audio") == "1":
                 return 200, source.open_audio_playback(video)
-            # Guest video requests skip stream lookup. Song requests prefer
-            # audio formats returned by the public ytmusicapi session.
             if one("guest") == "1":
                 return 200, source.guest_playback(video)
             if not q and (master := publisher_playback(recording_grants, video)):
@@ -177,8 +171,6 @@ def dispatch(source: YTMusicSource, target: str, *,
     except TimeoutError:
         return 504, {"error": "Music provider timed out. Retry this request."}
     except Exception as error:
-        # Upstream exceptions may include private URLs/tokens. Never expose or
-        # log the original message. Only explicitly mapped status is returned.
         status = _upstream_http_status(error)
         if status == 429:
             return 429, {"error": "Music provider rate limited the request."}
@@ -186,7 +178,6 @@ def dispatch(source: YTMusicSource, target: str, *,
             return 503, {"error": "Music provider is temporarily unavailable."}
         if status == 504:
             return 504, {"error": "Music provider timed out. Retry this request."}
-        # Redacted capture only — no path, query, or media data is sent.
         try:
             capture_gateway_error(error, route_category="upstream")
         except Exception:
@@ -202,8 +193,6 @@ def _json_default(item):
     raise TypeError("Not JSON serializable")
 
 
-# Block DNS rebinding and hostile browser-origin requests to the loopback API.
-# No CORS is granted: the Vite development proxy uses same-origin /api calls.
 _LOOPBACK_HOST = re.compile(r"^(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?$", re.I)
 _ALLOWED_ORIGINS = {
     "http://127.0.0.1:5173", "http://localhost:5173",
@@ -212,8 +201,6 @@ _ALLOWED_ORIGINS = {
 
 
 class GatewayMetrics:
-    """Thread-safe aggregate counters only. Never stores paths, queries or IDs."""
-
     def __init__(self):
         self.lock = Lock()
         self.total = 0
@@ -248,9 +235,6 @@ def make_handler(source: YTMusicSource, *,
                  requests_per_minute: int = 120,
                  request_burst: int = 30,
                  event_sink=None, shared_budget=None):
-    """Bound simultaneous upstream calls; the dev gateway is not an
-    unlimited proxy. Reject excess immediately rather than growing queues.
-    """
     if type(max_upstream) is not int or not 1 <= max_upstream <= 32:
         raise ValueError("max_upstream must be between 1 and 32")
     if type(max_response_bytes) is not int or not 65536 <= max_response_bytes <= 8_000_000:
@@ -266,8 +250,40 @@ def make_handler(source: YTMusicSource, *,
         except QuotaUnavailable:
             return 503
 
-    # The old playback_source keyword is accepted but NEVER consumed.
     class Handler(BaseHTTPRequestHandler):
+        def _deny_method(self):
+            """Only GET is supported by the public metadata gateway."""
+            body = b'{"error":"Method not allowed"}'
+            self.send_response(405)
+            self.send_header("Allow", "GET")
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+
+        def do_POST(self):  # noqa: N802
+            self._deny_method()
+
+        def do_PUT(self):  # noqa: N802
+            self._deny_method()
+
+        def do_PATCH(self):  # noqa: N802
+            self._deny_method()
+
+        def do_DELETE(self):  # noqa: N802
+            self._deny_method()
+
+        def do_HEAD(self):  # noqa: N802
+            self._deny_method()
+
+        def do_OPTIONS(self):  # noqa: N802
+            self._deny_method()
+
         def do_GET(self):  # noqa: N802
             started = monotonic()
             request_id = uuid4().hex
@@ -286,13 +302,10 @@ def make_handler(source: YTMusicSource, *,
             elif len(self.path) > 1200:
                 status, result = 414, {"error": "Request URL too long"}
             elif path == "/health":
-                # Local liveness check does not call the external music source.
                 status, result = dispatch(source, self.path)
                 if shared_budget is not None and status == 200:
                     result = {**result, "quotaShared": True, "quotaReady": shared_budget.ready()}
             elif path == "/ready":
-                # Readiness is capacity, not a promise of provider availability
-                # or playable full-track media. No upstream request is made.
                 if self.path != "/ready":
                     status, result = 400, {"error": "Invalid readiness request"}
                 elif shared_budget is not None and not shared_budget.ready():
@@ -313,7 +326,6 @@ def make_handler(source: YTMusicSource, *,
                         "providerVerified": False,
                     }
             elif path == "/metrics":
-                # Aggregate only. Never includes paths, queries, tokens or media.
                 status, result = 200, {
                     "ok": True,
                     "gateway": "breezze-public-metadata",
@@ -337,7 +349,6 @@ def make_handler(source: YTMusicSource, *,
                 status, result = quota, {"error": "Gateway request limit reached. Retry shortly." if limited else "Shared quota unavailable. Retry shortly."}
             elif (self.path.startswith("/v1/playback/") and
                   (master := publisher_playback(recording_grants, self.path[len("/v1/playback/"):]))):
-                # A lookup of the exact local ID uses no upstream slot.
                 status, result = 200, master
             elif (cached := cache.get(self.path)) is not None:
                 status, result = 200, cached
@@ -372,7 +383,6 @@ def make_handler(source: YTMusicSource, *,
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
 
-            # Rate-limit headers help clients back off gracefully.
             try:
                 self.send_header("X-RateLimit-Limit", str(budget.limit()))
                 self.send_header("X-RateLimit-Remaining", str(budget.remaining()))
@@ -382,24 +392,19 @@ def make_handler(source: YTMusicSource, *,
             if busy or status in (429, 503, 504):
                 self.send_header("Retry-After", str(budget.retry_after) if limited else ("3" if status == 429 else "1"))
 
-            # Explicitly omit wildcard CORS and never expose the loopback
-            # unauthenticated API to other web origins.
             self.send_header("Content-Length", str(len(raw)))
             try:
                 self.end_headers()
                 self.wfile.write(raw)
             except (BrokenPipeError, ConnectionResetError):
-                # Navigation and debounced searches can cancel in-flight requests.
                 self.close_connection = True
 
         def log_message(self, fmt, *args):
-            # Avoid leaking search queries or signed streaming URLs.
             pass
     return Handler
 
 
 def main():
-    # Optional Sentry — no-op when SENTRY_DSN is unset or sentry-sdk is missing.
     try:
         init_sentry()
     except Exception:
@@ -410,11 +415,8 @@ def main():
     host = "127.0.0.1"
     if os.getenv("BREEZZE_GATEWAY_HOST", host) not in (host, "localhost"):
         raise SystemExit("Public binding is disabled for the unauthenticated gateway")
-    # Ask the public library for available audio formats before offering video.
     direct = os.getenv("BREEZZE_EXPERIMENTAL_DIRECT_AUDIO", "1") == "1"
     from ytmusicapi import YTMusic
-    # Use sigma67/ytmusicapi for the public catalog. The alternative public
-    # parser remains available to deployments that explicitly enable it.
     public_client = YTMusic()
     if os.getenv("BREEZZE_NATIVE_GUEST_DISCOVERY", "0") == "1":
         from .native_guest import NativeFirstPublicClient, NativeGuestDiscovery
@@ -423,8 +425,6 @@ def main():
     public_source = YTMusicSource(
         public_client, direct_audio=direct, audio_fallback=InternetArchiveAudioSource(),
     )
-    # Private browser/OAuth authentication is ONLY supported in the
-    # developer's separate auth_probe.py CLI. Never read it into an HTTP server.
     try:
         max_upstream = int(os.getenv("BREEZZE_GATEWAY_MAX_UPSTREAM", "8"))
         max_response_bytes = int(os.getenv("BREEZZE_GATEWAY_MAX_RESPONSE_BYTES", "3000000"))
