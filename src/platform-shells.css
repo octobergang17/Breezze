@@ -1330,3 +1330,40 @@
   cursor: pointer;
 }
 .audio-check-message:empty { margin: 0; }
+
+/* Home keeps the listening action first, with Recap alongside on wide canvases. */
+.home-spotlight {container-type:inline-size;display:grid;gap:12px;margin-bottom:16px}
+.breezze-experience[data-shell] .home-spotlight > .hero {margin:0}
+.home-recap-tile {
+  position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;
+  justify-content:space-between;gap:16px;text-align:left;color:#fff;padding:16px 20px;
+  background:#211f25;border:1px solid #ffffff30;border-radius:16px;
+}
+.home-recap-disc {
+  position:absolute;z-index:-1;right:4%;top:-86px;width:220px;aspect-ratio:1;border-radius:50%;
+  background:radial-gradient(circle,#18171c 3%,#b5abb9 3.6% 14%,transparent 14.5%),
+    repeating-radial-gradient(circle,transparent 0 3px,#ffffff18 4px,transparent 5px),
+    conic-gradient(from 40deg,#27262d,#88818a,#232129,#716b78,#27262d);
+}
+.home-recap-caption {display:grid;gap:4px;text-shadow:0 1px 5px #000}
+.home-recap-caption > span {font-size:.8rem;font-weight:650;letter-spacing:.08em}
+.home-recap-caption strong {font-size:clamp(1.15rem,2.6cqi,2rem);letter-spacing:-.045em}
+.home-recap-tile > .nav-symbol {border-radius:50%;background:#151419;padding:8px;width:36px;height:36px}
+.home-recap-tile:hover {border-color:#aaa3ae}
+@container (min-width: 740px) {
+  .home-spotlight > .hero {grid-column:1;grid-row:1}
+  .home-recap-tile {grid-column:2;grid-row:1;width:clamp(180px,25cqi,310px);align-items:flex-end;padding:22px}
+  .home-recap-disc {width:105%;top:-18%;right:-12%}
+}
+.breezze-experience dialog.player-panel {margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;color:inherit}
+.breezze-experience dialog.queue-drawer-shade {padding:0}
+.player-panel .section-toolbar {position:sticky;top:0;z-index:1;background:#121212}
+.player-panel :is(.queue-drawer,.modal-card) {overscroll-behavior:contain}
+.breezze-experience .transport .rewind-ten {position:relative;font-size:23px;line-height:1}
+.rewind-ten small {position:absolute;bottom:3px;right:4px;font-size:10px;font-weight:700}
+
+.home-recap-caption > span {grid-row:1}
+.desktop-library-more {
+  width:100%;min-height:44px;border:1px solid var(--b-hairline);border-radius:10px;
+  background:#171719;color:#eee;font:inherit;cursor:pointer;
+}

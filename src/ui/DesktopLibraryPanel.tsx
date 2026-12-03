@@ -33,6 +33,7 @@ export function DesktopLibraryPanel({
 }: Props) {
   const [filter, setFilter] = useState<"all" | "playlists" | "artists">("all");
   const [query, setQuery] = useState("");
+  const [visibleCount, setVisibleCount] = useState(70);
   const needle = query.trim().toLocaleLowerCase();
   const matches = (text: string) => text.toLocaleLowerCase().includes(needle);
   const entries: LibraryEntry[] = [];
@@ -69,14 +70,14 @@ export function DesktopLibraryPanel({
     <div className="desktop-library-filters" role="group" aria-label="Library content types">
       {(["all","playlists","artists"] as const).map(type =>
         <button type="button" key={type} aria-pressed={filter === type}
-          onClick={() => setFilter(type)}>
+          onClick={() => { setFilter(type); setVisibleCount(70); }}>
           {type === "all" ? "All" : type === "playlists" ? "Playlists" : "Artists"}
         </button>)}
     </div>
     <label className="desktop-library-search">
       <img src={iconUrl("search")} alt="" />
       <input type="search" aria-label="Search your library" value={query}
-        onChange={event => setQuery(event.target.value)} placeholder="Search your library"/>
+        onChange={event => { setQuery(event.target.value); setVisibleCount(70); }} placeholder="Search your library"/>
     </label>
     <div className="desktop-library-scroll" role="list">
       {!needle && filter === "all" && <div role="listitem">
@@ -112,7 +113,7 @@ export function DesktopLibraryPanel({
           </span>
         </button>
       </div>}
-      {entries.slice(0,70).map(item => <div role="listitem" key={item.type + ":" + item.id}>
+      {entries.slice(0,visibleCount).map(item => <div role="listitem" key={item.type + ":" + item.id}>
         <button type="button" className="desktop-library-item"
           onClick={() => item.type === "playlist" ? onOpenPlaylist(item.id)
             : item.type === "artist" ? onArtist(item.title) : onPlay(item.track)}>
@@ -131,6 +132,11 @@ export function DesktopLibraryPanel({
             className="desktop-library-row-action" alt=""/>
         </button>
       </div>)}
+      {count > visibleCount && <div role="listitem">
+        <button type="button" className="desktop-library-more" onClick={() => setVisibleCount(value => value + 70)}>
+          Show more ({count - visibleCount} remaining)
+        </button>
+      </div>}
       {count === 0 && query.trim() && <p className="desktop-library-empty">
         Nothing in this library matches “{query.trim().slice(0,75)}”.
       </p>}
