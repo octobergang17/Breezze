@@ -13,11 +13,23 @@ cleanup() {
 trap cleanup EXIT
 pw="$(openssl rand -hex 24)"
 echo "::add-mask::$pw"
+wait_for_breezze_database() {
+  local container="$1" attempt
+  # The image bootstraps over a Unix socket before POSTGRES_DB exists.
+  # Wait for a successful query over TCP on the actual target database.
+  for attempt in {1..45}; do
+    if docker exec "$container" sh -c '
+      PGPASSWORD="$POSTGRES_PASSWORD" psql -X -w -h 127.0.0.1 -U postgres -d breezze -Atqc "select 1"
+    ' >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  printf 'Database breezze never became queryable in %s\n' "$container" >&2
+  return 1
+}
 docker run -d --name "$original" -e POSTGRES_PASSWORD="$pw" -e POSTGRES_DB=breezze postgres:17-bookworm
-for i in {1..45}; do
-  if docker exec "$original" pg_isready -U postgres -d breezze >/dev/null 2>&1; then break; fi
-  sleep 1
-done
+wait_for_breezze_database "$original"
 docker exec -i "$original" psql -v ON_ERROR_STOP=1 -U postgres -d breezze <<'SQL'
 create schema auth;
 create table auth.users(id uuid primary key);
@@ -38,10 +50,7 @@ docker stop "$original" >/dev/null
 docker volume create "$volume" >/dev/null
 docker run --rm -v "$volume:/restore" -v "$work/backup:/backup:ro" postgres:17-bookworm bash -c 'cp -a /backup/. /restore/ && chown -R postgres:postgres /restore && chmod 700 /restore'
 docker run -d --name "$restored" -v "$volume:/var/lib/postgresql/data" -e POSTGRES_PASSWORD="$pw" postgres:17-bookworm
-for i in {1..45}; do
-  if docker exec "$restored" pg_isready -U postgres -d breezze >/dev/null 2>&1; then break; fi
-  sleep 1
-done
+wait_for_breezze_database "$restored"
 actual="$(docker exec "$restored" psql -At -U postgres -d breezze -c 'select md5(row_to_json(s)::text) from public.breezze_library_snapshots s')"
 test "$actual" = "$expected"
 test "$(docker exec "$restored" psql -At -U postgres -d breezze -c "select relrowsecurity and relforcerowsecurity from pg_class where oid='public.breezze_library_snapshots'::regclass")" = t
