@@ -1,7 +1,14 @@
 name: Native compile acceptance (manual / no release)
 
-# Native runner minutes can be billed. Run manually only after reviewing cost.
+# Other native targets stay manual. Android configuration PRs use standard
+# runners only on the public repository and never sign or publish binaries.
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/native-compile-acceptance.yml"
+      - "capacitor.config.ts"
+      - "native/android/**"
+      - "android/**"
   workflow_dispatch:
     inputs:
       target:
@@ -22,7 +29,10 @@ permissions:
 
 jobs:
   android:
-    if: inputs.target == 'android' || inputs.target == 'all'
+    if: >-
+      (github.event_name == 'pull_request' && !github.event.repository.private &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'android' || inputs.target == 'all'))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -35,6 +45,10 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@v3
+        with:
+          # v3's default also tries to install the retired "tools" package.
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
       - run: npm ci --no-audit --no-fund
       - run: npm run check:native && npm run build
       - name: Generate unsent Android platform (no signing)
