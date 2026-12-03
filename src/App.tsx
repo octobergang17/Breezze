@@ -24,18 +24,20 @@ import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
 import { selectPlatformShell } from "./domain/platformShell";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { isArchiveTrackId } from "./domain/providerTrackId";
+import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
+import { musicProviders } from "./api/musicProviders";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
 import { nextQueueCursor, resolveQueueCursor } from "./domain/queueCursor";
 import { clampPlayerVolume } from "./domain/playerVolume";
 import { bindMediaSessionActions, getMediaSession, updateMediaSessionMetadata,
   updateMediaSessionPosition, type MediaTransportControls } from "./domain/mediaSession";
-import { nextCandidate, restoreQueue, transportCandidates,
+import { nextCandidate, restoreQueue,
   type TransportCandidate } from "./domain/playbackRecovery";
 import { YouTubePlayer, warmYouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getPlayback, getPlaybackOrGuest, getOpenAudioPlayback, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
-  searchSongs, searchCatalog, searchOpenTracks, getOpenTrackPlayback, type Shelf, type Track, type CatalogCard, type CatalogCategory,
+import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
+  searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
@@ -312,7 +314,7 @@ export function App() {
   const soundCloudLink = searchText.trim().match(/^https:\/\/(?:www\.)?soundcloud\.com\/([a-z0-9_-]+\/[a-z0-9_-]+)\/?(?:\?[^#]*)?$/i);
   const soundCloudUrl = soundCloudLink ? "https://soundcloud.com/" + soundCloudLink[1] : "";
   const [category, setCategory] = useState<CatalogCategory>("songs");
-  const [searchProvider,setSearchProvider] = useState<"ytmusic"|"internet_archive">("ytmusic");
+  const [searchProvider,setSearchProvider] = useState<SearchMusicProvider>("ytmusic");
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
   const [artistResults, setArtistResults] = useState<CatalogCard[]>([]);
@@ -373,6 +375,9 @@ export function App() {
   useEffect(()=>()=>{if(offlineBlobUrlRef.current)
     URL.revokeObjectURL(offlineBlobUrlRef.current);},[]);
   const requestSeq = useRef(0);
+  const playbackAbort = useRef<AbortController | null>(null);
+  const playbackRoute = useRef<{provider: PlaybackProvider; stage: PlaybackStage} | null>(null);
+  useEffect(() => () => playbackAbort.current?.abort(), []);
   const mediaControlsRef = useRef<MediaTransportControls | null>(null);
   useEffect(() => bindMediaSessionActions(getMediaSession(), {
     play: () => mediaControlsRef.current?.play(),
@@ -692,7 +697,7 @@ export function App() {
     const query = searchText.trim();
     const timer = window.setTimeout(() => {
       const primary = category === "songs"
-        ? (searchProvider==="internet_archive" ? searchOpenTracks(query,controller.signal) : searchSongs(query,controller.signal)).then(items=>{
+        ? musicProviders.search(searchProvider,query,controller.signal).then(items=>{
           if(!controller.signal.aborted)setSearchResults(items);
         })
         : searchCatalog(query,category,controller.signal).then(items=>{
@@ -760,6 +765,7 @@ export function App() {
       await removeLocalMedia(entry.id,profile.id);
       if(active?.id===entry.id){
         ++requestSeq.current;
+        playbackAbort.current?.abort();playbackRoute.current=null;
         setPlayerId(null);setActive(null);setQueue([]);setQueueCursorId(null);
         setSession({...idleSession});
         if(offlineBlobUrlRef.current){
@@ -847,13 +853,16 @@ export function App() {
   }
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true,
-                      mode: "audio" | "video" = "audio", catalogOnly = false,
-                      openAudioOnly = false) {
+                      mode: "audio" | "video" = "audio", stage: PlaybackStage = "primary") {
     if (mode === "video") warmYouTubePlayer();
-    const alreadyRecorded = catalogOnly && active?.id === track.id && playRecordedRef.current === requestSeq.current;
+    const alreadyRecorded = stage !== "primary" && active?.id === track.id && playRecordedRef.current === requestSeq.current;
     setSoundCloudTrack("");
     if (!preserveQueue) pairedModes.current=null;
     const requestId = ++requestSeq.current;
+    playbackAbort.current?.abort();
+    const resolveController = new AbortController();
+    playbackAbort.current = resolveController;
+    playbackRoute.current = null;
     radioAbortRef.current?.abort();
     radioAbortRef.current=null;
     setRadioLoading(false);setRadioError(null);
@@ -899,48 +908,27 @@ export function App() {
       mode,
     }));
     try {
-      if(isOfflineMediaId(track.id)){
-        // Explicit user-imported, on-device media. Never call ytmusicapi for it
-        // and never route the file through a server or another application.
-        const offline=await openLocalMedia(track.id,profile.id);
-        if(requestId!==requestSeq.current)return;
-        if(document.createElement(offline.entry.kind).canPlayType(offline.entry.mimeType)==="")
-          throw new Error("This device cannot decode the selected local media format.");
+      const resolved = await musicProviders.resolve({
+        id:track.id, profileId:profile.id, mode, stage, signal:resolveController.signal,
+        canDecode:(kind,mime)=>document.createElement(kind).canPlayType(mime)!=="",
+      });
+      if(requestId!==requestSeq.current || resolveController.signal.aborted)return;
+      playbackRoute.current = {provider:resolved.provider, stage:resolved.stage};
+      if(resolved.provider==="local"){
+        const offline=resolved.recording;
         const fileUrl=URL.createObjectURL(offline.blob);
-        if(requestId!==requestSeq.current){
-          URL.revokeObjectURL(fileUrl);return;
-        }
         offlineBlobUrlRef.current=fileUrl;
         const option:TransportCandidate={
-          mode:offline.entry.kind,key:"local:"+offline.entry.id,
+          mode:resolved.mode,key:"local:"+offline.entry.id,
           stream:{url:fileUrl,mimeType:offline.entry.mimeType,bitrate:0},
         };
         setCandidates([option]);setCandidateIndex(0);
         setResumeAt(Math.max(0,Math.floor(atSeconds)));
         setPlayerId(track.id);
-        setSession(previous=>advanceSession(previous,{
-          type:"SWITCH",requestId,mode:offline.entry.kind,
-        }));
+        setSession(previous=>advanceSession(previous,{type:"SWITCH",requestId,mode:resolved.mode}));
         return;
       }
-      // Provider-specific media IDs are never sent to YouTube player-data routes.
-      if (isArchiveTrackId(track.id) && mode === "video")
-        throw new Error("This open recording is audio-only.");
-      const info = isArchiveTrackId(track.id)
-        ? await getOpenTrackPlayback(track.id)
-        : mode === "audio"
-          ? await (openAudioOnly ? getOpenAudioPlayback(track.id) : getPlayback(track.id, catalogOnly))
-          : await getPlaybackOrGuest(track.id);
-      if (requestId !== requestSeq.current) return;
-      const canDecode = (kind: "audio" | "video", mime: string) => document.createElement(kind).canPlayType(mime) !== "";
-      let options = transportCandidates(info, canDecode, mode);
-      if (mode === "video") {
-        options = options.filter(candidate => candidate.mode === "embed");
-      }
-      if (mode === "audio" && !catalogOnly && info.mode === "publisher_audio" && !options.length) {
-        options = transportCandidates(await getPlayback(track.id, true), canDecode, mode);
-        if (requestId !== requestSeq.current) return;
-      }
+      const options=resolved.options;
       setCandidates(options);
       setCandidateIndex(0);
       currentCandidateRef.current=0;
@@ -951,7 +939,7 @@ export function App() {
       // Never hold transport controls in a busy state while those HTTP calls
       // are pending: browser autoplay may need a manual Play tap immediately.
       // Guard every late result against song/profile changes.
-      if (!isArchiveTrackId(track.id)) void getQueueContext(track.id).then((context: QueueContext) => {
+      if (resolved.provider === "ytmusic") void getQueueContext(track.id).then((context: QueueContext) => {
         if (requestId !== requestSeq.current) return;
         if (!preserveQueue && !curatedQueue?.length && !radioQueueOverrideRef.current) {
           setQueue(restoreQueue(track, context.tracks, allTracks));
@@ -973,7 +961,9 @@ export function App() {
         // when the optional provider watch queue is slow or unavailable.
       });
       if (!options.length) throw new Error(mode === "audio"
-        ? "Audio is unavailable for this recording. You can choose to watch the video."
+        ? resolved.provider === "ytmusic"
+          ? "Audio is unavailable for this recording. You can choose to watch the video."
+          : "This source has no compatible audio for the selected recording."
         : "Video is unavailable for this recording.");
     } catch (failure) {
       if (requestId === requestSeq.current) {
@@ -1019,23 +1009,16 @@ export function App() {
     if (emittedRequestId !== requestSeq.current ||
         emittedCandidate !== currentCandidateRef.current) return;
     if (signal.type==="ERROR" || signal.type==="BLOCKED") {
-      if (candidates[emittedCandidate]?.credits?.sourceProvider !== "internet_archive" &&
-          candidates[emittedCandidate]?.credits && active) {
-        void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", true);
-        return;
-      }
       attemptedCandidatesRef.current.add(emittedCandidate);
-      const fallback = nextCandidate(candidates, attemptedCandidatesRef.current,
-        emittedCandidate);
+      const fallback = nextCandidate(candidates, attemptedCandidatesRef.current, emittedCandidate);
       if (fallback !== null) {
         selectCandidate(fallback);
         return;
       }
-      if (session.mode === "audio" && active &&
-          candidates[emittedCandidate]?.credits?.sourceProvider !== "internet_archive" &&
-          !isOfflineMediaId(active.id)) {
-        void play(active, session.positionSeconds || resumeAt, true, undefined, false,
-          "audio", false, true);
+      const route = playbackRoute.current;
+      const nextStage = route && nextPlaybackStage(route.provider, session.mode, route.stage, candidates[emittedCandidate]);
+      if (active && nextStage) {
+        void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", nextStage);
         return;
       }
     }
@@ -1110,6 +1093,7 @@ export function App() {
     radioAbortRef.current?.abort();radioAbortRef.current=null;
     setRadioLoading(false);setArtistMore(null);setArtistMoreError(null);
     ++requestSeq.current;
+    playbackAbort.current?.abort();playbackRoute.current=null;
     curatedQueueRef.current=null;playRecordedRef.current=-1;
     setPlayerId(null);setCandidates([]);
     setActive(null);setQueue([]);setQueueCursorId(null);

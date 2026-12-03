@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {createMusicProviderRouter, nextPlaybackStage} from "./musicProviderRouter.ts";
+
+const YT = "abcdefghijk";
+const ARCHIVE = "archive:creative-commons-song";
+const LOCAL = "local:080ea655-4bb5-45cd-895c-94bc378c8b56";
+const mp3 = {url:"https://media.example/song.mp3", mimeType:"audio/mpeg", bitrate:128};
+const credits = {...mp3,credit:"Example artist",sourceUrl:"https://example.com/song",licenseUrl:"https://creativecommons.org/licenses/by/4.0"};
+function setup() {
+  const calls: Array<[string, ...unknown[]]> = [];
+  const deps: Parameters<typeof createMusicProviderRouter>[0] = {
+    isLocalId:id=>id===LOCAL,
+    openLocal:async (id,profile)=>{
+      calls.push(["local",id,profile]);
+      return {entry:{id,kind:"audio",mimeType:"audio/mpeg"},blob:new Blob(["fixture"])};
+    },
+    archive:{
+      search:async(q,s)=>{calls.push(["archive search",q,s]);return [];},
+      playback:async(id,s)=>{
+        calls.push(["archive play",id,s]);
+        return {mode:"publisher_audio",publisherAudio:{...credits,sourceProvider:"internet_archive"}};
+      },
+    },
+    youtube:{
+      search:async(q,s)=>{calls.push(["yt search",q,s]);return [];},
+      playback:async(id,catalog,s)=>{
+        calls.push(["yt play",id,catalog,s]);
+        return {mode:"audio",audio:mp3};
+      },
+      video:async(id,s)=>{calls.push(["yt video",id,s]);return {mode:"video",embedUrl:"https://www.youtube.com/embed/"+id};},
+      openAudio:async(id,s)=>{calls.push(["yt exact open match",id,s]);return {mode:"publisher_audio",publisherAudio:credits};},
+    },
+  };
+  return {calls,deps,router:createMusicProviderRouter(deps)};
+}
+const request = {profileId:"current-profile",mode:"audio" as const,canDecode:()=>true};
+test("search stays with the explicitly selected catalog and preserves cancellation", async()=>{
+  const {calls,router}=setup(), {signal}=new AbortController();
+  await router.search("ytmusic","artist",signal);
+  await router.search("internet_archive","artist",signal);
+  assert.deepEqual(calls,[["yt search","artist",signal],["archive search","artist",signal]]);
+});
+test("archive audio resolves only from Archive; video and invalid IDs do not touch any provider", async()=>{
+  const {calls,router}=setup();
+  const resolved=await router.resolve({...request,id:ARCHIVE});
+  assert.ok(resolved.provider==="internet_archive");
+  assert.equal(resolved.options[0]?.credits?.sourceProvider,"internet_archive");
+  await assert.rejects(router.resolve({...request,id:ARCHIVE,mode:"video"}),/audio-only/);
+  await assert.rejects(router.resolve({...request,id:"https://example.com/anything"}),/Invalid track/);
+  assert.deepEqual(calls,[["archive play",ARCHIVE,undefined]]);
+});
+test("local playback is profile-scoped and uses the actual local file mode", async()=>{
+  const {calls,router}=setup();
+  const resolved=await router.resolve({...request,id:LOCAL,mode:"video"});
+  assert.ok(resolved.provider==="local");
+  assert.equal(resolved.mode,"audio");
+  assert.deepEqual(calls,[["local",LOCAL,"current-profile"]]);
+  await assert.rejects(router.resolve({...request,id:LOCAL,canDecode:()=>false}),/cannot decode/);
+});
+test("video only embeds while audio recovery tries each stage at most once", async()=>{
+  const {calls,router}=setup();
+  const video=await router.resolve({...request,id:YT,mode:"video"});
+  assert.ok(video.provider==="ytmusic");
+  assert.deepEqual(video.options.map(c=>c.mode),["embed"]);
+  await router.resolve({...request,id:YT,stage:"catalog-only"});
+  await router.resolve({...request,id:YT,stage:"open-audio"});
+  assert.deepEqual(calls,[["yt video",YT,undefined],["yt play",YT,true,undefined],["yt exact open match",YT,undefined]]);
+  const failed = {mode:"audio" as const,key:"publisher",stream:mp3,credits};
+  assert.equal(nextPlaybackStage("ytmusic","audio","primary",failed),"catalog-only");
+  assert.equal(nextPlaybackStage("ytmusic","audio","catalog-only",failed),"open-audio");
+  assert.equal(nextPlaybackStage("ytmusic","audio","open-audio",failed),null);
+  assert.equal(nextPlaybackStage("ytmusic","video","primary",failed),null);
+  assert.equal(nextPlaybackStage("local","audio","primary",failed),null);
+  assert.equal(nextPlaybackStage("internet_archive","audio","primary",failed),null);
+});
+test("a cancelled response cannot install a transport or start a fallback", async()=>{
+  const {calls,deps,router}=setup(), controller=new AbortController();
+  deps.youtube.playback=async()=>{
+    controller.abort();
+    return {mode:"publisher_audio",publisherAudio:credits};
+  };
+  await assert.rejects(router.resolve({...request,id:YT,canDecode:()=>false,signal:controller.signal}),
+    {name:"AbortError"});
+  assert.deepEqual(calls,[]);
+});
