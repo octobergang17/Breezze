@@ -35,7 +35,6 @@ import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { isOpenRecording,isCommonsTrackId } from "./domain/providerTrackId";
 import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
 import { musicProviders } from "./api/musicProviders";
-import { looksLikeMediaLink, parseMediaLink } from "./domain/mediaLink";
 import { OPEN_SEARCH_SOURCES, openCatalogPreview, type OpenSearchSource } from "./domain/federatedSearch";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
@@ -381,9 +380,8 @@ export function App() {
   const [soundCloudTrack, setSoundCloudTrack] = useState("");
   const [searchText, setSearchText] = useState("");
   const searchQuery=searchText.trim();
-  const mediaLink=parseMediaLink(searchQuery);
-  const linkInput=looksLikeMediaLink(searchQuery);
-  const soundCloudUrl=mediaLink?.provider==="soundcloud"?mediaLink.url:"";
+  const soundCloudLink = searchQuery.match(/^https:\/\/(?:www\.)?soundcloud\.com\/([a-z0-9_-]+\/[a-z0-9_-]+)\/?(?:\?[^#]*)?$/i);
+  const soundCloudUrl = soundCloudLink ? "https://soundcloud.com/" + soundCloudLink[1] : "";
   const [category, setCategory] = useState<CatalogCategory>("songs");
   const [spatialMode,setSpatialMode] = useState(loadSpatialMode);
   const [publicDomainOnly,setPublicDomainOnly] = useState(false);
@@ -442,7 +440,7 @@ export function App() {
   const [searchError,setSearchError] = useState<string|null>(null);
   const [searchRevision,setSearchRevision] = useState(0);
   const searchKey=JSON.stringify([searchQuery,category,searchProvider,publicDomainOnly,searchRevision]);
-  const hasSearch=page==="search"&&!linkInput&&!!searchQuery;
+  const hasSearch=page==="search"&&!soundCloudUrl&&!!searchQuery;
   const searchReady=settledSearchKey===searchKey;
   const showSearchLoading=hasSearch&&(!searchReady||searching);
   const visibleSuggestions=searchFocused&&dismissedSuggestions!==searchQuery&&
@@ -560,8 +558,7 @@ export function App() {
   // failure. Search stays inside Breezze and never declares a result playable.
   useEffect(()=>{
     const failed=active&&["blocked","error"].includes(session.phase);
-    if(!failed || !active || isOfflineMediaId(active.id) || isOpenRecording(active.id) ||
-        (active.title==="YouTube video"&&active.artist==="YouTube")) {
+    if(!failed || !active || isOfflineMediaId(active.id) || isOpenRecording(active.id)) {
       setRecoverySearch({forId:"",loading:false,results:[]});
       return;
     }
@@ -1076,16 +1073,6 @@ export function App() {
     }
   }
   function playVideo(track:Track) { return play(track,0,false,undefined,true,"video"); }
-  function openPastedMedia(archiveMode:"audio"|"video"="audio") {
-    if(!mediaLink||mediaLink.provider==="soundcloud"||working)return;
-    const youtube=mediaLink.provider==="youtube";
-    const video=youtube||archiveMode==="video";
-    const track:Track={id:mediaLink.id,title:youtube?"YouTube video":"Internet Archive recording",
-      artist:youtube?"YouTube":"Internet Archive",artwork:null,recordingKind:video?"video":"song",
-      ...(youtube?{}:{source:"internet_archive" as const})};
-    void play(track,mediaLink.provider==="youtube"?mediaLink.startSeconds:0,false,[track],true,
-      video?"video":"audio","primary",undefined,undefined,"tap",true);
-  }
   function playCollection(tracks: Track[], playlist?: RecapPlaylist) {
     if (!tracks.length) return;
     void play(tracks[0],0,false,tracks,true,"audio","primary",playlist);
@@ -1100,7 +1087,7 @@ export function App() {
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true,
                       mode: "audio" | "video" = "audio", stage: PlaybackStage = "primary", playlist?: RecapPlaylist,
-                      crossfade?:Resolved, intent: "tap"|"automatic"|"paused"="tap", linked=false) {
+                      crossfade?:Resolved, intent: "tap"|"automatic"|"paused"="tap") {
     startIntent.current=intent!=="paused";
     cancelAudioCheck();
     if (!crossfade) transition.stop();
@@ -1111,7 +1098,7 @@ export function App() {
     if (!preserveQueue) recapContext.current = playlist;
     // Reset the position anchor across candidate/mode changes without counting another play.
     recapMeter.current.observe(profile.id + ":" + recapListen.current, "BUFFERING", undefined, Date.now());
-    if (mode === "video" && !isOpenRecording(track.id)) warmYouTubePlayer();
+    if (mode === "video") warmYouTubePlayer();
     const alreadyRecorded = stage !== "primary" && active?.id === track.id && playRecordedRef.current === requestSeq.current;
     setSoundCloudTrack("");
     if (!preserveQueue) pairedModes.current=null;
@@ -1171,16 +1158,10 @@ export function App() {
     try {
       const resolved = crossfade ?? await musicProviders.resolve({
         id:track.id, profileId:profile.id, mode, stage, signal:resolveController.signal,
-        linked:linked||(mode==="video"&&track.source==="internet_archive"),
         canDecode:(kind,mime)=>document.createElement(kind).canPlayType(mime)!=="",
       });
       if(requestId!==requestSeq.current || resolveController.signal.aborted)return;
       playbackRoute.current = {provider:resolved.provider, stage:resolved.stage};
-      if(resolved.provider!=="local"&&linked&&resolved.recording){
-        track={...track,...resolved.recording};
-        if(recapTrack.current?.id===track.id)recapTrack.current=track;
-        setQueue(previous=>previous.map(item=>item.id===track.id?track:item));
-      }
       if(resolved.provider==="local"){
         const offline=resolved.recording;
         const fileUrl=URL.createObjectURL(offline.blob);
@@ -1210,15 +1191,6 @@ export function App() {
       // Guard every late result against song/profile changes.
       if (resolved.provider === "ytmusic") void getQueueContext(track.id).then((context: QueueContext) => {
         if (requestId !== requestSeq.current) return;
-        if(linked){
-          const exact=context.tracks.find(candidate=>candidate.id===track.id);
-          if(exact){
-            track={...track,...exact};
-            if(recapTrack.current?.id===track.id)recapTrack.current=track;
-            setActive(previous=>previous?.id===track.id?track:previous);
-            setQueue(previous=>previous.map(item=>item.id===track.id?track:item));
-          }
-        }
         if (!preserveQueue && !curatedQueue?.length && !radioQueueOverrideRef.current) {
           setQueue(restoreQueue(track, context.tracks, allTracks));
         }
@@ -1422,8 +1394,7 @@ export function App() {
   }
   function resumeSavedPlayback() {
     if(!savedPlayback||active)return;
-    void play(savedPlayback.track,savedPlayback.positionSeconds,false,savedPlayback.queue,true,savedPlayback.mode,
-      "primary",undefined,undefined,"tap",savedPlayback.mode==="video"&&isOpenRecording(savedPlayback.track.id));
+    void play(savedPlayback.track,savedPlayback.positionSeconds,false,savedPlayback.queue,true,savedPlayback.mode);
     setQueue(savedPlayback.queue);setQueueCursorId(savedPlayback.cursorId);
   }
   function activateLibrary(snapshot: LocalLibrary) {
@@ -1883,20 +1854,6 @@ export function App() {
             </li>)}
           </ul>}
         </form>
-        {linkInput&&!mediaLink&&<div className="platform-search-failure" role="status">
-          This link isn’t supported. Paste a YouTube video, Internet Archive item, or public SoundCloud track link.
-        </div>}
-        {mediaLink&&mediaLink.provider!=="soundcloud"&&<section className="setting-group" aria-label="Open pasted media link">
-          <h2>{mediaLink.provider==="youtube"?"YouTube video":"Internet Archive recording"}</h2>
-          <p>{mediaLink.provider==="youtube"
-            ?"Watch in Breezze if the uploader allows embedding. This is video playback, not an audio download."
-            :"Choose the media type. Breezze checks the item’s license and plays a supported file from the Archive."}</p>
-          <button type="button" className="action" disabled={working} onClick={()=>openPastedMedia()}>
-            {mediaLink.provider==="youtube"?"Watch video in Breezze":"Play linked audio in Breezze"}
-          </button>
-          {mediaLink.provider==="internet_archive"&&<button type="button" className="action" disabled={working}
-            onClick={()=>openPastedMedia("video")}>Play linked video in Breezze</button>}
-        </section>}
         {soundCloudUrl && <section aria-label="SoundCloud playback">
           {soundCloudTrack === soundCloudUrl
             ? <><iframe title="SoundCloud player" width="100%" height="166"
@@ -1963,7 +1920,7 @@ export function App() {
             <button type="button" key={m} onClick={() => {setSearchText(m+" music");setCategory("songs");}}>
               <Glyph name="sparkles"/>{m}</button>)}</div>
           <Shelf title="Popular songs" tracks={newMusic} onPlay={play} activeId={active?.id}/>
-        </div>:linkInput?null:showSearchLoading?(category==="songs"
+        </div>:soundCloudUrl?null:showSearchLoading?(category==="songs"
           ? <LoadingRows label="Searching live music results"/>
           : <LoadingCards label="Searching live music results" circular={category==="artists"}/>):<>
           {category==="songs"?<div className="vertical-results">

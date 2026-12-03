@@ -257,7 +257,7 @@ class InternetArchiveAudioSource:
         total = result.get("numFound")
         return tracks, total if type(total) is int and total >= 0 else 0, min(len(docs), rows)
 
-    def playback_public(self, identifier: str, *, video: bool = False) -> dict[str, object] | None:
+    def playback_public(self, identifier: str) -> dict[str, object] | None:
         """Resolve by Archive's *own* ID; never require a YouTube match/login."""
         if (not isinstance(identifier, str) or
                 not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", identifier) or
@@ -269,29 +269,26 @@ class InternetArchiveAudioSource:
         if not isinstance(meta, Mapping) or not isinstance(files, list):
             return None
         license_url = _license_url(meta.get("licenseurl"))
-        expected_type = "movies" if video else "audio"
-        if license_url is None or _text(meta.get("mediatype")) != expected_type:
+        if license_url is None or _text(meta.get("mediatype")) != "audio":
             return None
         title = _text(meta.get("title"))
         if not title:
             return None
         artist = _text(meta.get("creator")) or "Unknown artist"
         choices: list[tuple[int, str, str]] = []
-        preferred = ({".mp4": 0, ".webm": 1} if video else
-                     {".mp3": 0, ".m4a": 1, ".ogg": 2, ".oga": 3,
-                      ".wav": 4, ".flac": 5})
-        mime_types = {".mp4": "video/mp4", ".webm": "video/webm"} if video else _AUDIO_TYPES
+        preferred = {".mp3": 0, ".m4a": 1, ".ogg": 2, ".oga": 3,
+                     ".wav": 4, ".flac": 5}
         for file in files[:200]:
             if not isinstance(file, Mapping):
                 continue
             name = _text(file.get("name"))
-            if not name or len(name) > 300 or "." not in name:
+            if not name or len(name) > 300 or not _EXTENSION.search(name):
                 continue
             if (name.startswith("/") or "\\" in name or
                     any(part in (".", "..", "") for part in name.split("/"))):
                 continue
             suffix = "." + name.rsplit(".", 1)[-1].lower()
-            if (suffix not in mime_types or file.get("private") is True or
+            if (suffix not in _AUDIO_TYPES or file.get("private") is True or
                     _text(file.get("private")).lower() == "true"):
                 continue
             length = _duration(file.get("size"))
@@ -308,12 +305,11 @@ class InternetArchiveAudioSource:
         return {
             "provider": "internet_archive",
             "videoId": "archive:" + identifier,
-            "mode": "publisher_video" if video else "publisher_audio",
+            "mode": "publisher_audio",
             "status": "OPEN_LICENSED",
-            "recording": {"title": title[:200], "artist": artist[:200]},
             "streamVerified": False,
-            "publisherVideo" if video else "publisherAudio": {
-                "url": media_url, "mimeType": mime_types[suffix],
+            "publisherAudio": {
+                "url": media_url, "mimeType": _AUDIO_TYPES[suffix],
                 "credit": (artist + " · Internet Archive")[:240],
                 "sourceUrl": SEARCH_PAGE.format(quote(identifier, safe="")),
                 "licenseUrl": license_url,

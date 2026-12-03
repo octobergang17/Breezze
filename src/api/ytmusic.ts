@@ -25,8 +25,6 @@ export interface PublisherAudio extends MediaDescriptor {
 }
 export type Playback = {
   publisherAudio?: PublisherAudio;
-  publisherVideo?: PublisherAudio;
-  recording?: {title:string;artist:string};
   mode: string; status: string; videoId: string; embedUrl?: string;
   audio: MediaDescriptor | null; video: MediaDescriptor | null;
   audioOptions: MediaDescriptor[]; videoOptions: MediaDescriptor[];
@@ -430,11 +428,6 @@ export async function getOpenTrackPlayback(id: string, signal?: AbortSignal): Pr
   if (!identifier) throw new Error("Invalid open music track");
   return parsePlayback(id, await getJson("/v1/open-tracks/" + identifier, signal));
 }
-export async function getOpenVideoPlayback(id:string,signal?:AbortSignal):Promise<Playback> {
-  const identifier=archiveIdentifier(id);
-  if(!identifier)throw new Error("Invalid open video recording.");
-  return parsePlayback(id,await getJson("/v1/open-tracks/"+identifier+"?kind=video",signal));
-}
 
 /** Request the lazy, no-credentials open-license fallback after primary audio fails. */
 export async function getOpenAudioPlayback(id: string, signal?: AbortSignal): Promise<Playback> {
@@ -465,31 +458,13 @@ function publisherAudio(value: unknown): PublisherAudio | undefined {
     ...(item.sourceProvider === "internet_archive" ? {sourceProvider:"internet_archive" as const} : {}) };
 }
 
-function archiveVideo(id:string,value:unknown):PublisherAudio|undefined {
-  const item=object(value), identifier=archiveIdentifier(id);
-  if(!identifier||!item||item.sourceProvider!=="internet_archive"||
-    (item.mimeType!=="video/mp4"&&item.mimeType!=="video/webm")||
-    typeof item.credit!=="string"||!item.credit.trim()||item.credit.length>240)return;
-  const url=publisherHttps(item.url),sourceUrl=publisherHttps(item.sourceUrl),licenseUrl=publisherHttps(item.licenseUrl);
-  if(!url||!sourceUrl||!licenseUrl||new URL(url).hostname!=="archive.org"||
-    !new URL(url).pathname.startsWith("/download/"+identifier+"/")||
-    sourceUrl!=="https://archive.org/details/"+identifier||
-    !/^https:\/\/creativecommons\.org\/(?:licenses\/by(?:-sa)?\/[34]\.0|publicdomain\/(?:mark|zero)\/1\.0)\/?$/.test(licenseUrl))return;
-  return {url,mimeType:item.mimeType,bitrate:0,credit:item.credit.trim(),sourceUrl,licenseUrl,sourceProvider:"internet_archive"};
-}
-
 function parsePlayback(id: string, value: unknown): Playback {
   const raw = object(value);
   if (!raw || typeof raw.mode !== "string" || (raw.videoId !== undefined && raw.videoId !== id))
     throw new Error("Invalid playback response");
-  const recording = raw.videoId===id&&isArchiveTrackId(id)?object(raw.recording):null;
   return {
     mode: raw.mode,
-    ...(typeof recording?.title==="string"&&recording.title.trim()&&typeof recording.artist==="string"
-      ? {recording:{title:recording.title.trim().slice(0,200),artist:recording.artist.trim().slice(0,200)}}
-      : {}),
     publisherAudio: raw.videoId === id ? publisherAudio(raw.publisherAudio) : undefined,
-    publisherVideo: raw.videoId === id && raw.status==="OPEN_LICENSED" ? archiveVideo(id,raw.publisherVideo) : undefined,
     status: typeof raw.status === "string" ? raw.status : "UNKNOWN",
     videoId: id,
     embedUrl: typeof raw.embedUrl === "string" &&
