@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/hosted-preview-health.yml'
   push:
     branches: [main]
     paths:
@@ -19,12 +22,22 @@ jobs:
     env:
       BASE: https://breezze-protected-preview-production.up.railway.app
     steps:
-      - name: Check HTTPS liveness and storage boundary
+      - name: Check HTTPS liveness, account quota, and public-only metadata
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 2 --retry-delay 2 --max-time 30 "$BASE/health" -o "$RUNNER_TEMP/health.json"
-          jq -e '.ok == true and .source == "ytmusicapi" and .mediaStored == false and (.quotaShared != true or .quotaReady == true)' "$RUNNER_TEMP/health.json"
+          curl --fail --silent --show-error --retry 2 --retry-delay 2 --max-time 30 \
+            "$BASE/health" -D "$RUNNER_TEMP/health.headers" -o "$RUNNER_TEMP/health.json"
+          jq -e '
+            .ok == true and .source == "ytmusicapi" and .mediaStored == false and
+            .authentication == "public-only" and .quotaShared == true and
+            .quotaReady == true and .accountQuotaConfigured == true
+          ' "$RUNNER_TEMP/health.json"
+          grep -qi '^cache-control:.*no-store' "$RUNNER_TEMP/health.headers"
+          if grep -Eiq '^x-cache:[[:space:]]*HIT([[:space:]]|$)' "$RUNNER_TEMP/health.headers"; then
+            echo "::error::Preview health response must not be cached"
+            exit 1
+          fi
       - name: Check that anonymous requests cannot access private preview or API
         shell: bash
         run: |
