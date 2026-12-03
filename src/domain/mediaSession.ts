@@ -88,6 +88,7 @@ export function bindMediaSessionActions(
   const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler>> = {
     play: () => controls.play(),
     pause: () => controls.pause(),
+    stop: () => controls.pause(),
     previoustrack: () => controls.previous(),
     nexttrack: () => controls.next(),
     seekto: details => {

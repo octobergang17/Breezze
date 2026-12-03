@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  bindPlaybackCheckpointLifecycle,loadPlaybackCheckpoint,normalizePlaybackCheckpoint,
+  PlaybackCheckpointWriter,savePlaybackCheckpoint,
+} from "./playbackResume.ts";
+import type { SessionState } from "./playbackPipeline.ts";
+
+const now=1_760_000_000_000;
+const first={id:"dQw4w9WgXcQ",title:" first ",artist:"Artist",artwork:"https://private.test/signed",recordingKind:"song"};
+const second={id:"RgKAFK5djSk",title:"Next",artist:"Artist"};
+const local={id:"local:01234567-89ab-4def-a123-0123456789ab",title:"Local demo",artist:"Me"};
+const row=(positionSeconds:number,phase:SessionState["phase"]="playing",videoId=first.id):SessionState=>({
+  phase,videoId,requestId:1,mode:"audio",durationSeconds:180,positionSeconds,message:null,
+});
+function fixture(){
+  const cache=new Map<string,string>();
+  const counts={writes:0,removes:0};
+  const store={
+    getItem:(key:string)=>cache.get(key)??null,
+    setItem:(key:string,value:string)=>{cache.set(key,value);counts.writes++;},
+    removeItem:(key:string)=>{cache.delete(key);counts.removes++;},
+  };
+  return {store,counts,cache};
+}
+
+test("checkpoint persists bounded real IDs, local files, a paired cursor and no transport URLs",()=>{
+  const {store,cache}=fixture();
+  const queue=Array.from({length:69},(_,index)=>({
+    id:"q"+String(index).padStart(10,"0"),title:"Song "+index,artist:"Artist",
+    artwork:"https://private.test/key",
+  }));
+  queue[45]={...second,artwork:"https://private.test/key"};
+  const input={track:{...first,stream:{url:"https://private.test/sig"}},queue:[...queue,local],
+    cursorId:second.id,mode:"video",positionSeconds:54.7,savedAt:now};
+  const checkpoint=normalizePlaybackCheckpoint(input,now);
+  assert.ok(checkpoint);
+  assert.equal(checkpoint.queue.length,30);
+  assert.equal(checkpoint.queue[5].id,second.id);
+  assert.equal(checkpoint.queue.at(-1)?.id,local.id);
+  assert.equal(checkpoint.track.id,first.id);
+  assert.equal(checkpoint.track.title,"first");
+  assert.equal(checkpoint.positionSeconds,54);
+  assert.equal(checkpoint.mode,"video");
+  assert.equal(checkpoint.cursorId,second.id);
+  assert.ok(savePlaybackCheckpoint("profile-A",checkpoint,store,now));
+  assert.equal(loadPlaybackCheckpoint("profile-B",store,now),null);
+  assert.deepEqual(loadPlaybackCheckpoint("profile-A",store,now),checkpoint);
+  assert.doesNotMatch([...cache.values()].join(""),/https:|signed|stream/);
+});
+
+test("expired, invalid and URL-shaped track checkpoints are rejected",()=>{
+  const {store,cache}=fixture();
+  const input={track:first,queue:[],cursorId:null,mode:"audio",positionSeconds:8,savedAt:now};
+  assert.equal(normalizePlaybackCheckpoint({...input,positionSeconds:-3},now),null);
+  assert.equal(normalizePlaybackCheckpoint({...input,track:{...first,id:"blob:https://example.test/stream"}},now),null);
+  assert.equal(normalizePlaybackCheckpoint({...input,savedAt:now+100_000},now),null);
+  const valid=normalizePlaybackCheckpoint(input,now);
+  assert.ok(valid);
+  assert.equal(savePlaybackCheckpoint("unsafe/profile",valid,store,now),false);
+  assert.ok(savePlaybackCheckpoint("guest",valid,store,now));
+  assert.equal(loadPlaybackCheckpoint("guest",store,now+31*24*60*60*1000),null);
+  assert.equal(cache.size,0);
+  const unavailable={
+    getItem:()=>{throw Error("blocked");},
+    setItem:()=>{throw Error("full");},
+    removeItem:()=>{throw Error("blocked");},
+  };
+  assert.equal(loadPlaybackCheckpoint("guest",unavailable,now),null);
+  assert.equal(savePlaybackCheckpoint("guest",valid,unavailable,now),false);
+});
+
+test("writer throttles progress, flushes paused/hidden samples, seeks and profile switches safely",()=>{
+  const {store,counts}=fixture();
+  const writer=new PlaybackCheckpointWriter(store);
+  writer.observe("a",first,row(15,"ready"),[first,second],first.id,now);
+  assert.equal(counts.writes,0);
+  writer.observe("a",first,row(15),[first,second],first.id,now);
+  writer.observe("a",first,row(17),[first,second],first.id,now+1500);
+  assert.equal(counts.writes,1);
+  // Seek backwards to the persisted point: don't flush the superseded 17s sample.
+  writer.observe("a",first,row(15,"paused"),[first,second],first.id,now+1800);
+  writer.flush(now+2000);
+  assert.equal(loadPlaybackCheckpoint("a",store,now+2000)?.positionSeconds,15);
+  writer.observe("a",first,row(23,"paused"),[first,second],first.id,now+4000);
+  assert.equal(loadPlaybackCheckpoint("a",store,now+4000)?.positionSeconds,23);
+  writer.observe("a",first,row(25),[first,second],first.id,now+5000);
+  writer.observe("b",second,row(8,"playing",second.id),[second],second.id,now+5200);
+  assert.equal(loadPlaybackCheckpoint("a",store,now+5200)?.positionSeconds,25);
+  assert.equal(loadPlaybackCheckpoint("b",store,now+5200)?.positionSeconds,8);
+  writer.complete("a",second.id,now+5300);
+  assert.equal(loadPlaybackCheckpoint("a",store,now+5300)?.positionSeconds,25);
+  writer.complete("a",first.id,now+5400);
+  assert.equal(loadPlaybackCheckpoint("a",store,now+5400),null);
+  writer.observe("b",second,row(9,"playing",second.id),[second],second.id,now+5500);
+  writer.clear("b");
+  writer.flush(now+5600);
+  assert.equal(loadPlaybackCheckpoint("b",store,now+5600),null);
+});
+
+test("visibility restore never plays or flushes; hidden, teardown and freeze are bounded",()=>{
+  const host=new EventTarget();
+  const doc=new EventTarget() as EventTarget & {visibilityState:"hidden"|"visible"};
+  doc.visibilityState="visible";
+  let flushes=0;
+  const dispose=bindPlaybackCheckpointLifecycle(()=>flushes++,host,doc);
+  doc.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(flushes,0);
+  doc.visibilityState="hidden";doc.dispatchEvent(new Event("visibilitychange"));
+  doc.dispatchEvent(new Event("freeze"));
+  host.dispatchEvent(new Event("pagehide"));
+  assert.equal(flushes,3);
+  dispose();host.dispatchEvent(new Event("pagehide"));doc.dispatchEvent(new Event("freeze"));
+  assert.equal(flushes,3);
+});

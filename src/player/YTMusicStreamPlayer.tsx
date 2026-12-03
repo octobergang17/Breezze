@@ -12,15 +12,20 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   transition?: AutoMixTransition;
   kind: "audio" | "video";
   startSeconds?: number;
+  autoPlay?: boolean;
   volume?: number;
   artwork?: string | null;
   /** Opt-in spatial enhancement (Web Audio HRTF). Not Dolby Atmos. */
   spatialEnabled?: boolean;
   onSignal: (signal: YouTubePlayerSignal) => void;
 }>(function YTMusicStreamPlayer({
-  transition, stream, kind, startSeconds = 0, volume = 100, artwork, spatialEnabled = true, onSignal,
+  transition, stream, kind, startSeconds = 0, autoPlay = true, volume = 100, artwork, spatialEnabled = true, onSignal,
 }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const initialAutoPlay=useRef(autoPlay);
+  initialAutoPlay.current=autoPlay;
+  const wantsPlayback=useRef(autoPlay);
+  const attempt=useRef(0);
   const released = useRef<HTMLAudioElement | null>(null);
   const spatialRef = useRef<{ element: HTMLMediaElement; handle: SpatialAudioHandle; lease: object } | null>(null);
   const notifyRef = useRef(onSignal);
@@ -56,12 +61,19 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     play: () => {
       const element = mediaRef.current;
       if (!element) return;
+      wantsPlayback.current=true;
+      const token=++attempt.current;
       void element.play().catch(error => {
-        if (mediaRef.current === element && !(error instanceof DOMException && error.name === "AbortError"))
+        if (mediaRef.current === element && wantsPlayback.current && token===attempt.current &&
+            !(error instanceof DOMException && error.name === "AbortError"))
           notifyRef.current(playFailure(error));
       });
     },
-    pause: () => mediaRef.current?.pause(),
+    pause: () => {
+      wantsPlayback.current=false;
+      ++attempt.current;
+      mediaRef.current?.pause();
+    },
     seek: (seconds: number) => {
       const element = mediaRef.current;
       if (element && Number.isFinite(seconds) && seconds >= 0) {
@@ -92,12 +104,19 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
           signal({ type:"ERROR", message:"The recording stopped loading. Retry or choose another version." });
       }, 25000);
     };
+    let didReady=false;
     const ready = () => {
+      if(didReady)return;
+      didReady=true;
       try {
-        if (Number.isFinite(startSeconds) && startSeconds > 0)
-          element.currentTime = startSeconds;
+        if (Number.isFinite(startSeconds) && startSeconds > 0) {
+          const duration=element.duration;
+          element.currentTime=Number.isFinite(duration)&&duration>0
+            ? Math.min(startSeconds,Math.max(0,duration-0.25)) : startSeconds;
+        }
       } catch { /* unseekable live media */ }
       signal({ type: "READY" });
+      timeUpdate();
     };
     const timeUpdate = () => {
       const seconds = element.currentTime;
@@ -107,9 +126,28 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
           ...(Number.isFinite(durationSeconds) && durationSeconds >= 0 ?
             { durationSeconds } : {}) });
     };
-    const playing = () => { clearStall(); signal({ type: "PLAYING" }); };
-    const paused = () => { if (element.paused) { clearStall(); signal({ type: "PAUSED" }); } };
-    const waiting = () => { watchStall(); signal({ type: "BUFFERING" }); };
+    const started = () => {
+      if(element.paused)return;
+      // Native controls, PiP, and the user's hardware button can actually play.
+      wantsPlayback.current=true;
+      watchStall();
+    };
+    const playing = () => {
+      if(element.paused||element.ended)return;
+      clearStall();signal({type:"PLAYING"});
+    };
+    const paused = () => {
+      if(element.paused){
+        wantsPlayback.current=false;
+        ++attempt.current;
+        clearStall();timeUpdate();
+        signal({type:"PAUSED"});
+      }
+    };
+    const waiting = () => {
+      if(element.paused||element.ended)return;
+      watchStall();signal({type:"BUFFERING"});
+    };
     const ended = () => {
       clearStall();
       const ranges = element.played;
@@ -123,14 +161,19 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     });
     const handlers: [string, EventListener][] = [
       ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["playing", playing],
-      ["seeking", waiting], ["seeked", () => { if (!element.paused && !element.ended) playing(); }], ["play", watchStall], ["pause", paused], ["waiting", waiting], ["ended", ended], ["error", error],
+      ["seeking",()=>signal({type:"SEEKING"})], ["seeked",timeUpdate], ["play",started],
+      ["pause",paused], ["waiting",waiting], ["ended",ended], ["error",error],
     ];
     handlers.forEach(([event, fn]) => element.addEventListener(event, fn));
 
     if (element.readyState >= 1) ready();
-    void element.play().catch(error => {
-      if (!(error instanceof DOMException && error.name === "AbortError")) signal(playFailure(error));
-    });
+    if (initialAutoPlay.current && wantsPlayback.current) {
+      const token=++attempt.current;
+      void element.play().catch(error => {
+        if (wantsPlayback.current && token===attempt.current &&
+            !(error instanceof DOMException && error.name === "AbortError")) signal(playFailure(error));
+      });
+    }
     return () => {
       destroyed = true;
       clearStall();

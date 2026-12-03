@@ -5,7 +5,8 @@ import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import { Capacitor } from "@capacitor/core";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
-import { ArtworkImage } from "./ui/ArtworkImage";
+import { ArtworkDataSaver, ArtworkImage } from "./ui/ArtworkImage";
+import { NetworkPreferences, useNetworkPreferences } from "./ui/NetworkPreferences";
 import { ExploreMoodGrid } from "./ui/ExploreMoodGrid";
 import { AmbientArtwork } from "./ui/AmbientArtwork";
 import { PlaylistArtwork } from "./ui/PlaylistArtwork";
@@ -22,11 +23,14 @@ import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
 import { LatestRequest } from "./domain/latestRequest";
 import { moveInQueue, removeFromUpNext } from "./domain/upNextQueue";
 
+import { PlaybackDiagnostics } from "./domain/playbackDiagnostics";
+import { PlaybackDiagnosticsPanel } from "./ui/PlaybackDiagnosticsPanel";
 import { GatewayDiagnostics } from "./ui/GatewayDiagnostics";
 import { OfflineLibraryPanel } from "./offline/OfflineLibraryPanel";
 import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
   removeLocalMedia, type OfflineMediaEntry } from "./offline/offlineMedia";
 import { selectPlatformShell } from "./domain/platformShell";
+import { bindPlaybackCheckpointLifecycle, loadPlaybackCheckpoint, PlaybackCheckpointWriter } from "./domain/playbackResume";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { isOpenRecording,isCommonsTrackId } from "./domain/providerTrackId";
 import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
@@ -219,6 +223,7 @@ async function convertCustomCover(file: File): Promise<string> {
 }
 
 export function App() {
+  const network = useNetworkPreferences();
   const [library, setLibrary] = useState<LocalLibrary>(loadLibrary);
   const profile = currentProfile(library);
   const [availability, setAvailability] = useState<Map<string, Availability>>(() => new Map());
@@ -406,7 +411,13 @@ export function App() {
   const [renameValue, setRenameValue] = useState("");
   const [playlistPicker, setPlaylistPicker] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [loading, setLoading] = useState(true);
+  const [homeLoading, setHomeLoading] = useState(true);
+  const [secondaryLoading, setSecondaryLoading] = useState(false);
+  const [homeIssue, setHomeIssue] = useState(false);
+  const [exploreIssue, setExploreIssue] = useState(false);
+  const homeStarted = useRef<Promise<unknown>>(Promise.resolve());
+  const wantSecondary = !network.saveData || page==="new";
+  const loading = page==="new" ? secondaryLoading : homeLoading;
   const [searching, setSearching] = useState(false);
   const [settledSearchKey,setSettledSearchKey] = useState("");
   const [searchNextPage,setSearchNextPage] = useState<number|null>(null);
@@ -440,6 +451,23 @@ export function App() {
   const [alternate, setAlternate] = useState<Track | null>(null);
   const [alternateType, setAlternateType] = useState<string | null>(null);
   const [session, setSession] = useState({ ...idleSession });
+  const [diagnostics] = useState(()=>{
+    const platform=Capacitor.getPlatform();
+    return new PlaybackDiagnostics(platform==="ios"||platform==="android" ? platform : tauriDesktop() ? "desktop" : "web");
+  });
+  const startIntent=useRef(true);
+  const [checkpointWriter]=useState(()=>new PlaybackCheckpointWriter());
+  const [savedPlayback,setSavedPlayback]=useState(()=>profile.preferences.historyEnabled
+    ? loadPlaybackCheckpoint(profile.id) : null);
+  useEffect(()=>{
+    const unbind=bindPlaybackCheckpointLifecycle(()=>checkpointWriter.flush());
+    return ()=>{unbind();checkpointWriter.flush();};
+  },[checkpointWriter]);
+  useEffect(()=>{
+    if(profile.preferences.historyEnabled&&active)
+      checkpointWriter.observe(profile.id,active,session,queue,queueCursorId);
+  },[checkpointWriter,profile.id,profile.preferences.historyEnabled,active,session,queue,queueCursorId]);
+  useEffect(()=>()=>diagnostics.cancel(),[diagnostics]);
   const recapMeter = useRef(new RecapMeter());
   const recapListen = useRef(0);
   const recapTrack = useRef<Track | null>(null);
@@ -657,46 +685,55 @@ export function App() {
   const motionReduced = profile.preferences.reduceMotion;
 
   useEffect(() => {
-    const cancel = new AbortController();
+    if(!network.online){setHomeLoading(false);return;}
+    const cancel=new AbortController();
     const {signal}=cancel;
-    setLoading(true);
-    const home=getHome(signal).then(value=>{if(!signal.aborted)setShelves(value);});
-    // Give Home first access to the gateway on a cold load. A bounded stagger
-    // keeps Explore/Charts useful when Home is slow or temporarily unavailable.
-    let allowSecondary:()=>void=()=>{};
-    const secondary=new Promise<void>(resolve=>{allowSecondary=resolve;});
-    const timer=window.setTimeout(allowSecondary,450);
-    void home.then(allowSecondary,allowSecondary);
-    void Promise.allSettled([
-      home,
-      secondary.then(async()=>{
-        if(signal.aborted)return;
-        const feed=await getExploreFeed(signal);
-        if(!signal.aborted){
-          setNewMusic(feed.songs);setNewAlbums(feed.albums);setNewVideos(feed.videos);
-        }
-      }),
-      secondary.then(async()=>{
-        if(signal.aborted)return;
-        const feed=await getChartFeed("ZZ",signal);
-        if(!signal.aborted){
-          setCharts(feed.tracks.filter(t=>t.recordingKind!=="video"));
-          setChartVideos(feed.tracks.filter(t=>t.recordingKind==="video"));
-          setSpotlight(feed.artists);
-        }
-      }),
-    ]).then(results=>{
+    setHomeLoading(true);setHomeIssue(false);
+    homeStarted.current=getHome(signal).then(feed=>{
+      if(!signal.aborted)setShelves(feed);
+    }).catch(()=>{
+      if(!signal.aborted)setHomeIssue(true);
+    }).finally(()=>{if(!signal.aborted)setHomeLoading(false);});
+    return ()=>cancel.abort();
+  },[feedRevision,network.online]);
+
+  useEffect(()=>{
+    if(!network.online||!wantSecondary){setSecondaryLoading(false);return;}
+    const cancel=new AbortController();
+    const {signal}=cancel;
+    setSecondaryLoading(true);setExploreIssue(false);
+    // Home is first on cold startup. Explicit Explore navigation is never
+    // disabled by Data Saver; only its idle preload is skipped.
+    let continueNow:()=>void=()=>{};
+    const secondary=new Promise<void>(resolve=>{continueNow=resolve;});
+    const timer=window.setTimeout(continueNow,450);
+    void homeStarted.current.then(continueNow,continueNow);
+    void secondary.then(async()=>{
+      if(signal.aborted)return;
+      const results=await Promise.allSettled([
+        getExploreFeed(signal).then(feed=>{
+          if(!signal.aborted){setNewMusic(feed.songs);setNewAlbums(feed.albums);setNewVideos(feed.videos);}
+        }),
+        getChartFeed("ZZ",signal).then(feed=>{
+          if(!signal.aborted){
+            setCharts(feed.tracks.filter(t=>t.recordingKind!=="video"));
+            setChartVideos(feed.tracks.filter(t=>t.recordingKind==="video"));
+            setSpotlight(feed.artists);
+          }
+        }),
+      ]);
       if(!signal.aborted){
-        if(results.every(result=>result.status==="rejected"))
-          setError("Music couldn’t load. Check your connection and try again.");
-        setLoading(false);
+        setExploreIssue(results.every(result=>result.status==="rejected"));
+        setSecondaryLoading(false);
       }
     });
-    return ()=>{window.clearTimeout(timer);cancel.abort();allowSecondary();};
-  },[feedRevision]);
+    return ()=>{window.clearTimeout(timer);cancel.abort();continueNow();};
+  },[feedRevision,network.online,wantSecondary]);
 
-  // Revalidate public discovery when someone returns to Breezze after 15 min.
+  // On slow or offline links, leave the last good feed in place. Reconnecting
+  // or tapping the explicit refresh button can request a fresh feed.
   useEffect(() => {
+    if(!network.online||network.saveData)return;
     const onFocus = () => {
       const now = Date.now();
       if (now - lastRefreshRef.current >= 15 * 60 * 1000) {
@@ -706,7 +743,7 @@ export function App() {
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, []);
+  }, [network.online,network.saveData]);
 
   // A mixed provider search supplies both candidate tracks and artist cards
   // for the current profile, avoiding a second round trip for every seed.
@@ -714,7 +751,7 @@ export function App() {
     const controller=new AbortController();
     setTasteState(state=>state.profileId===profile.id&&tasteKey?state:{profileId:profile.id, tracks:[]});
     setPersonalArtistsState(state=>state.profileId===profile.id&&tasteKey?state:{profileId:profile.id, cards:[]});
-    if(!tasteKey)return ()=>controller.abort();
+    if(!tasteKey||!network.online||network.saveData)return ()=>controller.abort();
     void Promise.allSettled(tasteSeeds.map(seed=>searchTasteSeed(seed,controller.signal))).then(results=>{
       if(controller.signal.aborted)return;
       const tracks=new Map<string,Track>();
@@ -727,7 +764,7 @@ export function App() {
       setPersonalArtistsState({profileId:profile.id,cards:[...cards.values()]});
     });
     return ()=>controller.abort();
-  },[profile.id,tasteKey,feedRevision]);
+  },[profile.id,tasteKey,feedRevision,network.online,network.saveData]);
 
   useEffect(() => {
     if (profile.mood === "All") { setMoodTracks([]); return; }
@@ -1025,7 +1062,9 @@ export function App() {
   }
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true,
-                      mode: "audio" | "video" = "audio", stage: PlaybackStage = "primary", playlist?: RecapPlaylist, crossfade?:Resolved) {
+                      mode: "audio" | "video" = "audio", stage: PlaybackStage = "primary", playlist?: RecapPlaylist,
+                      crossfade?:Resolved, intent: "tap"|"automatic"|"paused"="tap") {
+    startIntent.current=intent!=="paused";
     cancelAudioCheck();
     if (!crossfade) transition.stop();
     preparedNext.current=null;
@@ -1039,7 +1078,11 @@ export function App() {
     const alreadyRecorded = stage !== "primary" && active?.id === track.id && playRecordedRef.current === requestSeq.current;
     setSoundCloudTrack("");
     if (!preserveQueue) pairedModes.current=null;
+    const previousRequestId=requestSeq.current;
     const requestId = ++requestSeq.current;
+    if(stage!=="primary"&&active?.id===track.id)diagnostics.continueAttempt(previousRequestId,requestId);
+    else diagnostics.begin(requestId,isOfflineMediaId(track.id)?"local":isCommonsTrackId(track.id)
+      ?"wikimedia_commons":isOpenRecording(track.id)?"internet_archive":"ytmusic",intent==="tap"?"tap":"automatic");
     playbackAbort.current?.abort();
     const resolveController = new AbortController();
     playbackAbort.current = resolveController;
@@ -1110,6 +1153,8 @@ export function App() {
         return;
       }
       const options=resolved.options;
+      diagnostics.setProvider(requestId,options[0]?.credits?.sourceProvider ??
+        (options[0]?.credits ? "publisher" : resolved.provider));
       setCandidates(options);
       setCandidateIndex(0);
       currentCandidateRef.current=0;
@@ -1149,6 +1194,7 @@ export function App() {
         : "Video is unavailable for this recording.");
     } catch (failure) {
       if (requestId === requestSeq.current) {
+        diagnostics.fail(requestId,"resolve");
         const msg = safeError(failure);
         setError(msg);
         setFailedPlaybackVideoId(isOfflineMediaId(track.id)?null:track.id);
@@ -1158,8 +1204,12 @@ export function App() {
   }
   function selectCandidate(index: number) {
     if (!candidates[index] || index === currentCandidateRef.current) return;
+    const nextOption=candidates[index];
+    diagnostics.observe(requestSeq.current,"SWITCH");
+    const source=nextOption.credits?.sourceProvider ?? (nextOption.credits?"publisher":playbackRoute.current?.provider);
+    if(source)diagnostics.setProvider(requestSeq.current,source);
     currentCandidateRef.current = index;
-    setResumeAt(session.positionSeconds);
+    setResumeAt(session.positionSeconds || resumeAt);
     setCandidateIndex(index);
     setSession(previous => advanceSession(previous, {
       type:"SWITCH", requestId:previous.requestId,
@@ -1181,7 +1231,8 @@ export function App() {
       pairedModes.current = mode === "video"
         ? {audio:active,video:alternate} : {audio:alternate,video:active};
     }
-    void play(target,session.positionSeconds,true,undefined,true,mode);
+    const paused=session.phase==="paused" || !startIntent.current;
+    void play(target,session.positionSeconds,true,undefined,true,mode,"primary",undefined,undefined,paused?"paused":"tap");
   }
   function handleMediaSignal(
     signal: import("./player/YouTubePlayer").YouTubePlayerSignal,
@@ -1199,9 +1250,12 @@ export function App() {
     }else recapMeter.current=new RecapMeter();
     if (["SEEKING","ERROR","AUTOPLAY_BLOCKED","BLOCKED"].includes(signal.type) ||
         (signal.type==="PAUSED" && playRecordedRef.current===emittedRequestId)) transition.stop();
-    if (signal.type === "SEEKING") return;
+    if (signal.type === "SEEKING") {
+      diagnostics.observe(emittedRequestId,signal.type);
+      return;
+    }
     if (signal.type==="POSITION" && signal.durationSeconds && signal.durationSeconds >= 8 &&
-        autoMixQueue.current && profile.preferences.crossfade !== false && !repeatOne && next &&
+        autoMixQueue.current && profile.preferences.crossfade !== false && !network.saveData && network.online && !repeatOne && next &&
         activeCandidate?.mode==="audio" && session.phase==="playing" && !isOfflineMediaId(next.id)) {
       const remaining = signal.durationSeconds - signal.seconds;
       if (remaining > 0 && remaining <= 12) {
@@ -1218,7 +1272,7 @@ export function App() {
           const tail=player.current?.releaseAudioTail?.();
           if(tail){
             transition.begin(tail,volume);
-            void play(next,0,true,undefined,false,"audio","primary",undefined,entry.result);
+            void play(next,0,true,undefined,false,"audio","primary",undefined,entry.result,"automatic");
             return;
           }
         }
@@ -1234,11 +1288,17 @@ export function App() {
       const route = playbackRoute.current;
       const nextStage = route && nextPlaybackStage(route.provider, session.mode, route.stage, candidates[emittedCandidate]);
       if (active && nextStage) {
-        void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", nextStage);
+        void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", nextStage,undefined,undefined,startIntent.current?"automatic":"paused");
         return;
       }
     }
     const requestId = emittedRequestId;
+    diagnostics.observe(requestId,signal.type);
+    if(signal.type==="PAUSED"&&(session.phase==="playing"||session.phase==="buffering"))
+      startIntent.current=false;
+    if(signal.type==="PLAYING")startIntent.current=true;
+    if(signal.type==="ENDED"&&active&&profile.preferences.historyEnabled)
+      checkpointWriter.complete(profile.id,active.id);
     setSession(previous=>advanceSession(previous,{...signal,requestId}));
     if(signal.type==="PLAYING" && active) {
       rememberAvailability(active.id, activeCandidate?.mode === "audio" ? {audio:"playing"} : {video:"playing"});
@@ -1261,7 +1321,7 @@ export function App() {
       if(repeatOne){
         setSession(previous=>advanceSession(previous,{type:"RESTART",requestId}));
         player.current?.seek(0);player.current?.play();
-      } else if(next)void play(next,0,true,undefined,false);
+      } else if(next)void play(next,0,true,undefined,false,"audio","primary",undefined,undefined,"automatic");
     }
     if(signal.type==="ERROR"||signal.type==="BLOCKED"||signal.type==="AUTOPLAY_BLOCKED") {
       if (active && signal.type === "ERROR" && signal.videoUnavailable) rememberAvailability(active.id, {video:"blocked"});
@@ -1273,11 +1333,15 @@ export function App() {
   mediaControlsRef.current = {
     play: () => {
       if (!active) return;
+      startIntent.current=true;
       if (session.phase==="blocked"||session.phase==="error")
-        void play(active,0,true,undefined,false,session.mode);
-      else player.current?.play();
+        void play(active,session.positionSeconds||resumeAt,true,undefined,false,session.mode);
+      else {
+        diagnostics.tap(requestSeq.current);
+        player.current?.play();
+      }
     },
-    pause: () => player.current?.pause(),
+    pause: () => {startIntent.current=false;player.current?.pause();},
     previous: () => {
       if(working)return;
       if(session.positionSeconds>=3 || !previous) player.current?.seek(0);
@@ -1301,8 +1365,20 @@ export function App() {
         mediaControlsRef.current?.seekTo(session.positionSeconds+seconds);
     },
   };
+  function clearSavedPlayback() {
+    checkpointWriter.clear(profile.id);setSavedPlayback(null);
+  }
+  function resumeSavedPlayback() {
+    if(!savedPlayback||active)return;
+    void play(savedPlayback.track,savedPlayback.positionSeconds,false,savedPlayback.queue,true,savedPlayback.mode);
+    setQueue(savedPlayback.queue);setQueueCursorId(savedPlayback.cursorId);
+  }
   function activateLibrary(snapshot: LocalLibrary) {
-    cancelAudioCheck();setAvailability(new Map());
+    checkpointWriter.flush();
+    if(!snapshot.profiles.some(p=>p.id===profile.id))checkpointWriter.clear(profile.id);
+    const nextProfile=currentProfile(snapshot);
+    setSavedPlayback(nextProfile.preferences.historyEnabled?loadPlaybackCheckpoint(nextProfile.id):null);
+    cancelAudioCheck();diagnostics.clear();setAvailability(new Map());
     transition.stop();autoMixQueue.current=false;preparedNext.current=null;
     if(offlineBlobUrlRef.current){
       URL.revokeObjectURL(offlineBlobUrlRef.current);
@@ -1429,7 +1505,7 @@ export function App() {
     setOnboardName("");
   }
 
-  return <AvailabilityContext.Provider value={availability}><div data-page={page} data-player-mode={active ? session.mode : undefined} data-player-active={Boolean(active)} data-shell={mobileShell?"mobile":"desktop"}
+  return <ArtworkDataSaver enabled={network.saveData}><AvailabilityContext.Provider value={availability}><div data-page={page} data-player-mode={active ? session.mode : undefined} data-player-active={Boolean(active)} data-shell={mobileShell?"mobile":"desktop"}
     className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
     <a className="skip-to-main" href="#main">Skip to main content</a>
     <aside className="sidebar" aria-label="Desktop main navigation">
@@ -1451,7 +1527,7 @@ export function App() {
     </aside>
 
     <main id="main" className="main" tabIndex={-1}>
-      {profile.preferences.ambientEffects && pageArtwork && <AmbientArtwork src={pageArtwork}/>}
+      {!network.saveData && profile.preferences.ambientEffects && pageArtwork && <AmbientArtwork src={pageArtwork}/>}
       <header className="top-bar">
         <div className="header-title">
           <div className="mobile-brand"><img src="/brand/breezze-logo-white.svg" alt="Breezze"/></div>
@@ -1487,10 +1563,24 @@ export function App() {
         }}>Dismiss</button>
       </div>}
 
+      {(page==="home"||page==="new")&&(!network.online||(page==="home"?homeIssue:exploreIssue))&&
+        <div className="error" role="status">
+          {!network.online?"You’re offline. Your library is still available.":"Couldn’t refresh music. Showing recent results if available."}
+          {network.online&&<button type="button" onClick={()=>{
+            lastRefreshRef.current=Date.now();setFeedRevision(value=>value+1);
+          }}>Retry discovery</button>}
+        </div>}
       {page==="recap" && <Suspense fallback={<LoadingDetail label="Loading Breezze Recap"/>}><Recap key={profile.id} rows={profile.recap||[]} enabled={profile.preferences.historyEnabled} reduceMotion={profile.preferences.reduceMotion}
         onClose={()=>switchPage("home")} onSettings={()=>switchPage("profile")} onPlay={track=>void play(track,0,false,undefined,false)}
         onSave={(year,tracks)=>{if(profile.playlists.length>=150&&!profile.playlists.some(list=>list.name==="Breezze Recap "+year))return false;apply(l=>saveRecapPlaylist(l,year,tracks));return true;}}/></Suspense>}
       {page==="home" && <>
+        {!active&&savedPlayback&&profile.preferences.historyEnabled&&profile.onboarded&&
+          <section className="inline-actions resume-listening" aria-label="Continue listening">
+            <button type="button" className="action" onClick={resumeSavedPlayback}>
+              <Glyph name="play"/> Resume {savedPlayback.track.title} at {formatClock(savedPlayback.positionSeconds)}
+            </button>
+            <button type="button" className="action" onClick={clearSavedPlayback}>Clear resume point</button>
+          </section>}
         <div className="home-spotlight">
         {loading&&!heroTrack ? <div className="hero premium-featured-hero hero-skeleton" role="status" aria-label="Loading featured music">
           <span className="skeleton skeleton-line"/><span className="skeleton skeleton-title"/>
@@ -2153,7 +2243,7 @@ export function App() {
             setOnboardName("");switchPage("home");apply(restartOnboarding);
           }}><Glyph name="sliders"/> Choose my music preferences again</button>
           {([
-            ["historyEnabled","Save listening history","Keep a local record only after actual playback starts"],
+            ["historyEnabled","Save listening history","Keep local listening history and a resume point after playback starts"],
             ["crossfade","Crossfade AutoMix songs","Overlap the last three seconds when both recordings support direct audio"],
             ["ambientEffects","Ambient artwork effects","Use subtle blur/tint on the OLED-black background"],
             ["notificationsEnabled","Local activity notifications","Show playlist and follow events inside Breezze"],
@@ -2161,17 +2251,19 @@ export function App() {
           ] as const).map(([key,title,help])=><label key={key} className="setting-row">
             <span><strong>{title}</strong><small>{help}</small></span>
             <input type="checkbox" checked={profile.preferences[key]}
-              onChange={e=>{if(key==="historyEnabled")recapMeter.current=new RecapMeter();apply(l=>setPreference(l,key,e.target.checked));}}/>
+              onChange={e=>{if(key==="historyEnabled"){recapMeter.current=new RecapMeter();if(!e.target.checked)clearSavedPlayback();}apply(l=>setPreference(l,key,e.target.checked));}}/>
           </label>)}
           <div className="inline-actions"><button type="button" className="action"
-            onClick={()=>{recapMeter.current=new RecapMeter();apply(l=>clearHistory(l));}}><Glyph name="trash"/> Clear history</button>
+            onClick={()=>{recapMeter.current=new RecapMeter();clearSavedPlayback();apply(l=>clearHistory(l));}}><Glyph name="trash"/> Clear history</button>
             <button type="button" className="action"
               onClick={()=>apply(l=>clearActivity(l))}><Glyph name="notifications"/> Clear activity</button></div>
         </section>
         <Suspense fallback={<LoadingRows label="Loading cloud account settings" count={2}/>}>
           <CloudAccountPanel library={library} onRestore={activateLibrary} emailReturnError={emailReturn==="error"}/>
         </Suspense>
+        <NetworkPreferences value={network}/>
         <GatewayDiagnostics/>
+        <PlaybackDiagnosticsPanel diagnostics={diagnostics}/>
       </section>}
     </main>
 
@@ -2194,7 +2286,7 @@ export function App() {
     </aside>
 
     {active&&<section data-mode={session.mode} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
-      {expandedPlayer && profile.preferences.ambientEffects && active.artwork && <AmbientArtwork src={active.artwork}/>}
+      {expandedPlayer && !network.saveData && profile.preferences.ambientEffects && active.artwork && <AmbientArtwork src={active.artwork}/>}
       <button type="button" className="player-view-toggle"
         aria-label={expandedPlayer?"Minimize Now Playing":"Open full Now Playing"}
         aria-expanded={expandedPlayer} onClick={()=>setExpandedPlayer(value=>!value)}>
@@ -2221,15 +2313,14 @@ export function App() {
             onClick={()=>mediaControlsRef.current?.seekBackward(10)}>↶<small>10</small></button>}
           <button type="button" className="play-toggle"
             aria-label={["error","blocked"].includes(session.phase)?"Retry playback":
-              session.phase==="playing"?"Pause":"Play"}
+              ["playing","buffering"].includes(session.phase)?"Pause":"Play"}
             disabled={working}
             onClick={()=>{
-              if(["error","blocked"].includes(session.phase)) void play(active,0,true,undefined,true,session.mode);
-              else if(session.phase==="playing") player.current?.pause();
-              else player.current?.play();
+              if(["playing","buffering"].includes(session.phase)) mediaControlsRef.current?.pause();
+              else mediaControlsRef.current?.play();
             }}>
             <img className="transport-glyph"
-              src={iconUrl(session.phase==="playing"?"pause":"play")} alt=""/></button>
+              src={iconUrl(["playing","buffering"].includes(session.phase)?"pause":"play")} alt=""/></button>
           <button type="button" aria-label="Next track" disabled={!next||working}
             onClick={()=>{if(next)void play(next,0,true,undefined,false);}}><img className="transport-glyph next-glyph"
               src="/icons/skip-next.svg" alt=""/></button>
@@ -2289,7 +2380,7 @@ export function App() {
             <Glyph name="info"/>
             <p>{session.message||"Local file playback failed on this device."}</p>
             <button type="button" className="action"
-              onClick={()=>void play(active,0,true,undefined,true,session.mode)}>
+              onClick={()=>void play(active,session.positionSeconds||resumeAt,true,undefined,true,session.mode)}>
               <Glyph name="refresh"/> Retry local file
             </button>
           </div> :
@@ -2297,20 +2388,20 @@ export function App() {
           <InAppPlaybackRecovery track={active} mode={session.mode} message={session.message}
             loading={recoverySearch.forId===active.id&&recoverySearch.loading}
             alternatives={recoverySearch.forId===active.id?recoverySearch.results:[]}
-            onRetry={()=>void play(active,0,true,undefined,true,session.mode)}
+            onRetry={()=>void play(active,session.positionSeconds||resumeAt,true,undefined,true,session.mode)}
             onChoose={card=>void play({
               id:card.id,title:card.title,artist:card.subtitle,artwork:card.artwork,
             },0,false,undefined,true,session.mode)}/> :
           playerId && activeCandidate?.mode === "embed"
           ? <YouTubePlayer ref={player}
               key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
-              videoId={playerId} startSeconds={resumeAt} volume={volume} onSignal={signal=>{
+              videoId={playerId} startSeconds={resumeAt} autoPlay={startIntent.current} volume={volume} onSignal={signal=>{
                 handleMediaSignal(signal,candidateIndex,session.requestId);
               }}/>
           : playerId && activeCandidate?.stream
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
                 stream={activeCandidate.stream} transition={transition}
-                kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt}
+                kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} autoPlay={startIntent.current}
                 volume={volume} artwork={active.artwork}
                 onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex,session.requestId);
@@ -2331,7 +2422,7 @@ export function App() {
         {/* Actual playback status is derived from HTMLMediaElement/iframe events only. */}
         <div className="player-status" role="status">Playback: {session.phase}
           {(session.phase==="error"||session.phase==="blocked")&&active&&
-            <button type="button" className="retry-playback" onClick={()=>void play(active,session.positionSeconds,true,undefined,true,session.mode)}>
+            <button type="button" className="retry-playback" onClick={()=>void play(active,session.positionSeconds||resumeAt,true,undefined,true,session.mode)}>
               <Glyph name="refresh"/> Retry</button>}
         </div>
       </div>
@@ -2425,5 +2516,5 @@ export function App() {
         aria-current={activeMobileNavigation(navigationPage)===item.id?"page":undefined}
         onClick={()=>switchPage(item.id)}><Glyph name={item.icon}/><span>{item.label}</span></button>)}
     </nav>
-  </div></AvailabilityContext.Provider>;
+  </div></AvailabilityContext.Provider></ArtworkDataSaver>;
 }
