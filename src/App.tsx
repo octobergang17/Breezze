@@ -13,6 +13,7 @@ import { DesktopLibraryPanel } from "./ui/DesktopLibraryPanel";
 import { MobileSamples } from "./ui/MobileSamples";
 import { Recap } from "./ui/Recap";
 import { RecapMeter } from "./domain/recap";
+import type { RecapPlaylist } from "./domain/recapMetadata";
 import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
   type AppPage, type LibraryView } from "./domain/adaptiveNavigation";
 import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
@@ -357,6 +358,9 @@ export function App() {
   const [alternateType, setAlternateType] = useState<string | null>(null);
   const [session, setSession] = useState({ ...idleSession });
   const recapMeter = useRef(new RecapMeter());
+  const recapListen = useRef(0);
+  const recapTrack = useRef<Track | null>(null);
+  const recapContext = useRef<RecapPlaylist | undefined>(undefined);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<TransportCandidate[]>([]);
   const [candidateIndex, setCandidateIndex] = useState(0);
@@ -394,7 +398,7 @@ export function App() {
       session.positionSeconds,session.durationSeconds);
   }, [session.phase,session.positionSeconds,session.durationSeconds]);
   useEffect(()=>{
-    if(mobileShell) return;
+    if(mobileShell || page === "recap") return;
     const onShortcut=(event:KeyboardEvent)=>{
       const focus=document.activeElement as HTMLElement|null;
       const editing=!!focus && (
@@ -415,7 +419,7 @@ export function App() {
     };
     window.addEventListener("keydown",onShortcut);
     return ()=>window.removeEventListener("keydown",onShortcut);
-  },[mobileShell,session.phase]);
+  },[mobileShell,session.phase,page]);
   useEffect(() => {
     if (!expandedPlayer) return;
     const onEscape=(event:KeyboardEvent)=>{
@@ -458,7 +462,23 @@ export function App() {
   },[active?.id,session.phase,session.mode]);
 
   const apply = useCallback((fn: (previous: LocalLibrary) => LocalLibrary) => setLibrary(fn), []);
-  useEffect(() => { setStorageWarning(!saveLibrary(library)); }, [library]);
+  // Playback samples can arrive four times a second. Persist at most once a
+  // second, and flush the latest account metadata before the page is hidden.
+  const latestLibrary = useRef(library);
+  latestLibrary.current = library;
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (saveTimer.current !== null) return;
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
+      setStorageWarning(!saveLibrary(latestLibrary.current));
+    }, 1000);
+  }, [library]);
+  useEffect(() => {
+    const flush = () => { saveLibrary(latestLibrary.current); };
+    window.addEventListener("pagehide", flush);
+    return () => { window.removeEventListener("pagehide", flush); if (saveTimer.current) clearTimeout(saveTimer.current); saveTimer.current = null; flush(); };
+  }, []);
   const likedIds = useMemo(() => new Set(profile.favorites.map(t => t.id)), [profile.favorites]);
   const pinnedIds = useMemo(() => new Set(profile.pinnedTrackIds),
     [profile.pinnedTrackIds]);
@@ -841,9 +861,9 @@ export function App() {
     }
   }
   function playVideo(track:Track) { return play(track,0,false,undefined,true,"video"); }
-  function playCollection(tracks: Track[]) {
+  function playCollection(tracks: Track[], playlist?: RecapPlaylist) {
     if (!tracks.length) return;
-    void play(tracks[0],0,false,tracks);
+    void play(tracks[0],0,false,tracks,true,"audio",false,false,playlist);
   }
   function togglePin(track: Track) {
     apply(l=>toggleSpeedDialPin(l,track));
@@ -851,7 +871,12 @@ export function App() {
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true,
                       mode: "audio" | "video" = "audio", catalogOnly = false,
-                      openAudioOnly = false) {
+                      openAudioOnly = false, playlist?: RecapPlaylist) {
+    const continuingListen = preserveQueue && (active?.id === track.id || atSeconds > 0);
+    if (!continuingListen) { recapListen.current++; recapTrack.current = track; }
+    if (!preserveQueue) recapContext.current = playlist;
+    // Reset the position anchor across candidate/mode changes without counting another play.
+    recapMeter.current.observe(profile.id + ":" + recapListen.current, "BUFFERING", undefined, Date.now());
     if (mode === "video") warmYouTubePlayer();
     const alreadyRecorded = catalogOnly && active?.id === track.id && playRecordedRef.current === requestSeq.current;
     setSoundCloudTrack("");
@@ -1023,9 +1048,12 @@ export function App() {
         emittedCandidate !== currentCandidateRef.current) return;
     if(active && profile.preferences.historyEnabled){
       const now=Date.now();
-      const sample=recapMeter.current.observe(profile.id+":"+emittedRequestId+":"+emittedCandidate,signal.type,signal.type==="POSITION"?signal.seconds:undefined,now);
-      if(sample)apply(l=>recordRecap(l,profile.id,active,sample,now));
+      const sample=recapMeter.current.observe(profile.id+":"+recapListen.current,signal.type,signal.type==="POSITION"?signal.seconds:undefined,now,signal.type==="POSITION"?signal.playbackRate:1);
+      const measuredTrack = recapTrack.current || active;
+      const measuredContext = { playlist: recapContext.current, mode: session.mode };
+      if(sample)apply(l=>recordRecap(l,profile.id,measuredTrack,sample,now,measuredContext));
     }else recapMeter.current=new RecapMeter();
+    if (signal.type === "SEEKING") return;
     if (signal.type==="ERROR" || signal.type==="BLOCKED") {
       if (candidates[emittedCandidate]?.credits?.sourceProvider !== "internet_archive" &&
           candidates[emittedCandidate]?.credits && active) {
@@ -1135,7 +1163,7 @@ export function App() {
     setNewProfileName("");setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
     setOfflineEntries([]);setOfflineError(null);setArtistMoreLoading(null);
     pairedModes.current=null;radioQueueOverrideRef.current=false;
-    recapMeter.current=new RecapMeter();
+    recapMeter.current=new RecapMeter();recapTrack.current=null;recapContext.current=undefined;
     setLibrary(snapshot);switchPage("home");
   }
   function changeProfile(id: string) {
@@ -1290,8 +1318,8 @@ export function App() {
         }}>Dismiss</button>
       </div>}
 
-      {page==="recap" && <Recap key={profile.id} rows={profile.recap||[]} enabled={profile.preferences.historyEnabled}
-        onClose={()=>switchPage("home")} onPlay={track=>void play(track)}
+      {page==="recap" && <Recap key={profile.id} rows={profile.recap||[]} enabled={profile.preferences.historyEnabled} reduceMotion={profile.preferences.reduceMotion}
+        onClose={()=>switchPage("home")} onSettings={()=>switchPage("profile")} onPlay={track=>void play(track,0,false,undefined,false)}
         onSave={(year,tracks)=>{if(profile.playlists.length>=150&&!profile.playlists.some(list=>list.name==="Breezze Recap "+year))return false;apply(l=>saveRecapPlaylist(l,year,tracks));return true;}}/>}
       {page==="home" && <>
         <button type="button" className="bz-recap-entry" onClick={()=>switchPage("recap")}><span><strong>Breezze Recap {new Date().getFullYear()}</strong><small>Your year. Your music. Your story.</small></span><span aria-hidden="true">→</span></button>
@@ -1582,7 +1610,7 @@ export function App() {
             <div className="playlist-edit"><span className="eyebrow">YOUR PLAYLIST</span>
               <h2>{selected.name}</h2><p>{selected.trackIds.length} tracks · {profile.name}</p>
               {selectedTracks.length>0&&<button type="button" className="primary-action"
-                onClick={()=>playCollection(selectedTracks)}><Glyph name="play"/> Play playlist</button>}
+                onClick={()=>playCollection(selectedTracks,{id:selected.id,name:selected.name})}><Glyph name="play"/> Play playlist</button>}
               <label htmlFor="rename-playlist">Rename</label>
               <div className="inline-actions"><input id="rename-playlist" value={renameValue}
                 placeholder={selected.name} onChange={e=>setRenameValue(e.target.value)}/>
@@ -1603,7 +1631,7 @@ export function App() {
           </div>
           <div className="vertical-results"><h3>Tracks</h3>
             {selectedTracks.map(t=><div key={t.id} className="playlist-track">
-              <TrackRow track={t} active={active?.id===t.id} onPlay={song=>void play(song,0,false,selectedTracks)}/>
+              <TrackRow track={t} active={active?.id===t.id} onPlay={song=>void play(song,0,false,selectedTracks,true,"audio",false,false,{id:selected.id,name:selected.name})}/>
               <button type="button" className="icon-plain" aria-label={"Remove "+t.title+" from playlist"}
                 onClick={()=>apply(l=>removePlaylistTrack(l,selected.id,t.id))}><Glyph name="close"/></button>
             </div>)}
@@ -1807,12 +1835,12 @@ export function App() {
             <p>{providerPlaylistDetail.creator&&providerPlaylistDetail.creator+" · "}{providerPlaylistDetail.tracks.length} tracks</p>
             <button type="button" className="primary-action"
               disabled={!providerPlaylistDetail.tracks.length}
-              onClick={()=>playCollection(providerPlaylistDetail.tracks)}>
+              onClick={()=>playCollection(providerPlaylistDetail.tracks,{id:detailTarget!.id,name:providerPlaylistDetail.title})}>
               <Glyph name="play"/> Play playlist
             </button>
           </div></div>
           <Shelf title="Tracklist" tracks={providerPlaylistDetail.tracks}
-            onPlay={song=>void play(song,0,false,providerPlaylistDetail.tracks)} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}/>
+            onPlay={song=>void play(song,0,false,providerPlaylistDetail.tracks,true,"audio",false,false,{id:detailTarget!.id,name:providerPlaylistDetail.title})} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}/>
         </>:detailError?<div className="platform-detail-failure" role="alert">
           <h2>Playlist unavailable</h2><p>{detailError}</p>
           <button type="button" className="primary-action" onClick={retryDetail}>

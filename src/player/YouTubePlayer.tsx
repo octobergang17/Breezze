@@ -12,6 +12,7 @@ interface YouTubePlayerInstance {
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   getCurrentTime(): number;
   getDuration(): number;
+  getPlaybackRate?(): number;
   setVolume(value: number): void;
 }
 interface YouTubePlayerEvent {
@@ -41,7 +42,8 @@ declare global {
 }
 export type YouTubePlayerSignal =
   | { type: "READY" | "PLAYING" | "PAUSED" | "BUFFERING" | "ENDED" }
-  | { type: "POSITION"; seconds: number; durationSeconds?: number }
+  | { type: "SEEKING" }
+  | { type: "POSITION"; seconds: number; durationSeconds?: number; playbackRate?: number }
   | { type: "BLOCKED" | "ERROR" | "AUTOPLAY_BLOCKED"; message: string };
 
 export interface YouTubePlayerHandle {
@@ -120,7 +122,10 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
     play: () => { if (canStart.current && !document.hidden) player.current?.playVideo(); },
     pause: () => player.current?.pauseVideo(),
     seek: seconds => {
-      if (Number.isFinite(seconds) && seconds >= 0) player.current?.seekTo(seconds, true);
+      if (Number.isFinite(seconds) && seconds >= 0) {
+        latestSignal.current({ type: "SEEKING" });
+        player.current?.seekTo(seconds, true);
+      }
     },
     setVolume: value => {
       try { player.current?.setVolume(clampPlayerVolume(value)); }
@@ -210,7 +215,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
                 const seconds = player.current.getCurrentTime();
                 const durationSeconds = player.current.getDuration();
                 if (Number.isFinite(seconds) && seconds >= 0)
-                  latestSignal.current({ type: "POSITION", seconds, durationSeconds });
+                  latestSignal.current({ type: "POSITION", seconds, durationSeconds, playbackRate: player.current.getPlaybackRate?.() || 1 });
               } catch { /* The provider may be temporarily unavailable. */ }
             }, 1000);
           },

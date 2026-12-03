@@ -3,7 +3,8 @@ import { Capacitor } from "@capacitor/core";
 import { resolveGatewayBase } from "../domain/backendEndpoint.ts";
 import { gatewayErrorMessage } from "../domain/gatewayErrors.ts";
 import { archiveIdentifier, isArchiveTrackId } from "../domain/providerTrackId.ts";
-export interface Track {
+import { recapMetadata, type RecapMetadata } from "../domain/recapMetadata.ts";
+export interface Track extends RecapMetadata {
   id: string;
   /** Only user-imported device files set this; provider IDs are unchanged. */
   source?: "local" | "internet_archive";
@@ -70,6 +71,7 @@ export function toTrack(value: unknown): Track | null {
   const artists = Array.isArray(item.artists) ? item.artists : [];
   const names = artists.map(a => object(a)?.name).filter((x): x is string => typeof x === "string" && !!x.trim());
   return {
+    ...recapMetadata(item),
     id: item.videoId,
     recordingKind: item.videoType === "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" ? "episode" :
       item.resultType === "video" || ["MUSIC_VIDEO_TYPE_OMV","MUSIC_VIDEO_TYPE_UGC"].includes(String(item.videoType)) ? "video" :
@@ -585,7 +587,11 @@ export async function getAlbumDetail(id: string, signal?: AbortSignal): Promise<
   if (!/^[A-Za-z0-9_-]{4,160}$/.test(id)) throw new Error("Invalid album");
   const data = object(await getJson("/v1/album/" + id, signal));
   return { title: typeof data?.title === "string" ? data.title : "Album",
-    artwork: data ? firstArtwork(data) : null, tracks: tracksFrom(data?.tracks) };
+    artwork: data ? firstArtwork(data) : null, tracks: tracksFrom(data?.tracks).map(track => ({
+      ...recapMetadata(data), ...track,
+      album: { id, title: typeof data?.title === "string" ? data.title : "Album",
+        ...(typeof data?.trackCount === "number" ? { trackCount: data.trackCount } : {}) },
+    })) };
 }
 
 /** Chart and related-song discovery uses sigma67/ytmusicapi exclusively. */

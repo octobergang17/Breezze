@@ -3,6 +3,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { MediaDescriptor } from "../api/ytmusic";
 import type { YouTubePlayerHandle, YouTubePlayerSignal } from "./YouTubePlayer";
 import { clampPlayerVolume } from "../domain/playerVolume";
+import { attachSpatialAudio, loadSpatialMode, type SpatialAudioHandle } from "./spatialAudio";
 
 /** Shared HTML media renderer for catalog audio, publisher masters, and local media. */
 export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
@@ -11,11 +12,14 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   startSeconds?: number;
   volume?: number;
   artwork?: string | null;
+  /** Opt-in spatial enhancement (Web Audio HRTF). Not Dolby Atmos. */
+  spatialEnabled?: boolean;
   onSignal: (signal: YouTubePlayerSignal) => void;
 }>(function YTMusicStreamPlayer({
-  stream, kind, startSeconds = 0, volume = 100, artwork, onSignal,
+  stream, kind, startSeconds = 0, volume = 100, artwork, spatialEnabled = true, onSignal,
 }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const spatialRef = useRef<SpatialAudioHandle | null>(null);
   const notifyRef = useRef(onSignal);
   notifyRef.current = onSignal;
   useEffect(() => {
@@ -79,7 +83,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       const seconds = element.currentTime;
       const durationSeconds = element.duration;
       if (Number.isFinite(seconds) && seconds >= 0)
-        signal({ type: "POSITION", seconds,
+        signal({ type: "POSITION", seconds, playbackRate: element.playbackRate,
           ...(Number.isFinite(durationSeconds) && durationSeconds >= 0 ?
             { durationSeconds } : {}) });
     };
@@ -93,11 +97,18 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     });
     const handlers: [string, EventListener][] = [
       ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["playing", playing],
-      ["play", watchStall], ["pause", paused], ["waiting", waiting], ["ended", ended], ["error", error],
+      ["seeking", waiting], ["seeked", () => { if (!element.paused && !element.ended) playing(); }], ["play", watchStall], ["pause", paused], ["waiting", waiting], ["ended", ended], ["error", error],
     ];
     handlers.forEach(([event, fn]) => element.addEventListener(event, fn));
-    // An explicit media URL was chosen based on codec/browser capabilities.
-    // If autoplay is blocked, allow the Play button to resume using the handle.
+
+    // Spatial enhancement only for audio. CORS-blocked streams skip silently.
+    // Do not set crossOrigin on the element — that would break non-CORS sources.
+    spatialRef.current?.dispose();
+    spatialRef.current = null;
+    if (kind === "audio" && spatialEnabled) {
+      spatialRef.current = attachSpatialAudio(element, loadSpatialMode());
+    }
+
     if (element.readyState >= 1) ready();
     void element.play().catch(error => {
       if (!(error instanceof DOMException && error.name === "AbortError")) signal(playFailure(error));
@@ -107,13 +118,10 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       clearStall();
       handlers.forEach(([event, fn]) => element.removeEventListener(event, fn));
       element.pause();
-      // React owns src. Manually removing it breaks the dev StrictMode
-      // mount/cleanup/remount cycle because React won't rewrite an unchanged
-      // prop. React removes the keyed media node on source change; object URL
-      // cleanup belongs to the parent after switching media.
-
+      spatialRef.current?.dispose();
+      spatialRef.current = null;
     };
-  }, [stream.url, kind, startSeconds]);
+  }, [stream.url, kind, startSeconds, spatialEnabled]);
 
   return <div className={"breezze-native-surface " + (kind === "audio" ? "audio-only" : "video-mode")}
     aria-label={kind === "audio" ? "Song playback" : "Video playback"}>

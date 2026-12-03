@@ -176,3 +176,27 @@ test("an unreachable publisher master falls back once without mounting YouTube a
   await expect(page.locator(".player")).toHaveAttribute("data-mode","audio");
   expect(requests).toEqual([false,true]);
 });
+
+test("provider playback events persist Recap time while seek jumps and pauses do not", async ({ page }) => {
+  await page.clock.install({ time: new Date() });
+  await playQA(page);
+  await page.evaluate(() => window.__breezzeTestPlayer.triggerPlaying());
+  // Run the real component's polling timer against controlled provider position.
+  for (let position = 0; position <= 31; position++) {
+    await page.evaluate(value => { window.__breezzeTestPlayer.currentTime = value; }, position);
+    await page.clock.runFor(1000);
+  }
+  const totals = () => page.evaluate(() => {
+    const lib = JSON.parse(localStorage.getItem("breezze.v8.local-accounts"));
+    const rows = lib.profiles.find(p => p.id === lib.activeId).recap;
+    return { seconds: rows.reduce((n, row) => n + row.seconds, 0), plays: rows.reduce((n, row) => n + row.plays, 0) };
+  });
+  await page.clock.runFor(1200);
+  const before = await totals();
+  expect(before.seconds).toBeGreaterThanOrEqual(30); expect(before.seconds).toBeLessThanOrEqual(32); expect(before.plays).toBe(1);
+  await page.evaluate(() => { window.__breezzeTestPlayer.currentTime = 160; });
+  await page.clock.runFor(1000);
+  await page.evaluate(() => window.__breezzeTestPlayer.pauseVideo());
+  await page.clock.runFor(2000);
+  expect(await totals()).toEqual(before);
+});

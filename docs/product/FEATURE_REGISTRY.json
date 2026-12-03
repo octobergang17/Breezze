@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "lastUpdated": "2026-11-29",
+  "lastUpdated": "2026-12-03",
   "project": "Breezze",
   "sourcePolicy": "sigma67/ytmusicapi only; no paid Breezze subscription; no media storage",
   "trackingPolicy": "planned is not implemented; gates require automated and real-device evidence",
@@ -239,8 +239,8 @@
       "domain": "discovery",
       "phase": "P3",
       "feasibility": "conditional",
-      "implementation_status": "planned",
-      "notes": "Breezze-generated analogs, not access to another service's private personalized mixes."
+      "implementation_status": "in_progress",
+      "notes": "Breezze-generated analogs, not access to another service's private personalized mixes. Annual Recap implementation and remaining gates: docs/product/BREEZZE_RECAP.md."
     },
     {
       "id": "disc-05",
@@ -464,8 +464,8 @@
       "domain": "social",
       "phase": "P2",
       "feasibility": "feasible",
-      "implementation_status": "planned",
-      "notes": "Based on local/opted-in history, never Google or Apple private data."
+      "implementation_status": "in_progress",
+      "notes": "Breezze Recap: measured annual stories, receipts, source metadata rankings, PNG sharing, ranked playlists and private party-card comparisons. See docs/product/BREEZZE_RECAP.md for tests and remaining cohort/social/audiobook/creator/native-device gates."
     },
     {
       "id": "soc-04",
