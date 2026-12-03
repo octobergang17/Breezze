@@ -2,6 +2,8 @@ name: Native compile acceptance (manual / no release)
 
 # Native runner minutes can be billed. Run manually only after reviewing cost.
 on:
+  push:
+    branches: ['qa/native-acceptance-577d306']
   workflow_dispatch:
     inputs:
       target:
@@ -22,7 +24,7 @@ permissions:
 
 jobs:
   android:
-    if: inputs.target == 'android' || inputs.target == 'all'
+    if: github.event_name == 'push' || inputs.target == 'android' || inputs.target == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -47,7 +49,7 @@ jobs:
           ./gradlew assembleDebug --no-daemon
 
   ios:
-    if: inputs.target == 'ios' || inputs.target == 'all'
+    if: github.event_name == 'push' || inputs.target == 'ios' || inputs.target == 'all'
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -68,7 +70,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build
 
   windows:
-    if: inputs.target == 'windows' || inputs.target == 'all'
+    if: github.event_name == 'push' || inputs.target == 'windows' || inputs.target == 'all'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -82,7 +84,7 @@ jobs:
       - run: npx tauri build --no-bundle
 
   macos:
-    if: inputs.target == 'macos' || inputs.target == 'all'
+    if: github.event_name == 'push' || inputs.target == 'macos' || inputs.target == 'all'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -96,7 +98,7 @@ jobs:
       - run: npx tauri build --no-bundle
 
   linux:
-    if: inputs.target == 'linux' || inputs.target == 'all'
+    if: github.event_name == 'push' || inputs.target == 'linux' || inputs.target == 'all'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
