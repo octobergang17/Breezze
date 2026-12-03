@@ -1305,3 +1305,8 @@
 @media (prefers-reduced-transparency:reduce) {
   .breezze-experience .breezze-mix-badge {background:#111;backdrop-filter:none}
 }
+
+/* Keep off-screen spoken action labels inside their scrolling card. */
+.breezze-experience :is(.catalog-card,.home-playlist-card,.home-mix-card,.quick-pick-main,.speed-play,.track-main,.music-card-main) {
+  position:relative;
+}

@@ -386,7 +386,7 @@ test("a Home AutoMix opens as an editable Library playlist and plays its own que
   await page.goto("/");
   const onboarding=page.getByRole("button",{name:"Explore everything"});
   if(await onboarding.isVisible()) await onboarding.click();
-  await page.getByRole("button",{name:"Save Discover Mix",exact:true}).click();
+  await page.getByRole("button",{name:"Save playlist · Discover Mix",exact:true}).click();
   const detail=page.locator(".playlist-detail");
   await expect(detail.getByRole("heading",{name:"Discover Mix"})).toBeVisible();
   const rows=detail.locator(".playlist-track");

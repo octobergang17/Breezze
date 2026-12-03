@@ -83,9 +83,9 @@ function TrackRow({ track, active, onPlay, onLike, liked }: {
 }) {
   return <div className={"track-row" + (active ? " is-active" : "")}>
     <button type="button" className="track-main" onClick={() => onPlay(track)}
-      aria-label={"Play " + track.title + " by " + track.artist}>
+      ><span className="visually-hidden">Play </span>
       <span className="track-thumb"><Cover track={track}/></span>
-      <span className="track-meta"><strong>{track.title}</strong><small>{track.artist}</small></span>
+      <span className="track-meta"><strong>{track.title}</strong><small>by {track.artist}</small></span>
     </button>
     {onLike && <button type="button" className="icon-plain" onClick={() => onLike(track)}
       aria-pressed={liked??false} aria-label={liked ? "Remove from Liked Songs" : "Add to Liked Songs"}>
@@ -103,11 +103,11 @@ function TrackCards({ tracks, onPlay, activeId, onPin, pinned, railRef }: {
     {tracks.map(track => <article role="listitem" key={track.id}
       className={"music-card" + (activeId === track.id ? " selected" : "")}>
       <button type="button" className="music-card-main"
-        onClick={() => onPlay(track)} aria-label={"Play " + track.title + " by " + track.artist}>
+        onClick={() => onPlay(track)} ><span className="visually-hidden">Play </span>
         <span className="artwork"><Cover track={track}/></span>
         <span className="card-play-indicator" aria-hidden="true"><Glyph name="play"/></span>
         <strong title={track.title}>{track.title}</strong>
-        <span className="music-card-artist" title={track.artist}>{track.artist}</span>
+        <span className="music-card-artist" title={track.artist}>by {track.artist}</span>
       </button>
       {onPin && <button type="button" className="card-pin-action"
         onClick={()=>onPin(track)} aria-pressed={pinned?.has(track.id)??false}
@@ -160,7 +160,7 @@ function Shelf({ title, subtitle, tracks, onPlay, activeId, onPin, pinned,
       className={"catalog-grid home-source-cards"+(!tracks.length?" catalog-rail":"")}>
       {cards.map(card=><button className="catalog-card" key={card.id} type="button"
         onClick={()=>onCatalog(card)}
-        aria-label={"Open "+card.category.slice(0,-1)+" "+card.title}>
+        ><span className="visually-hidden">Open {card.category.slice(0,-1)} </span>
         <span className={"catalog-art"+(card.category==="artists"?" circular":"")}>
           {card.artwork?<img src={card.artwork} alt="" loading="lazy"/>:
             <Glyph name={card.category==="artists"?"artists":card.category==="albums"?"albums":"playlists"}/>}
@@ -1358,7 +1358,7 @@ export function App() {
             {profile.playlists.slice(0,12).map(list=><button
               className="home-playlist-card" type="button" key={list.id}
               onClick={()=>{switchPage("library");setSelectedPlaylist(list.id);}}
-              aria-label={"Open playlist "+list.name}>
+              ><span className="visually-hidden">Open playlist </span>
               <span className="home-playlist-art"><PlaylistArtwork playlist={list} tracks={trackIndex}/></span>
               <strong>{list.name}</strong>
               <small>{list.trackIds.length} saved tracks</small>
@@ -1404,7 +1404,7 @@ export function App() {
               aria-label={"Browse "+genre+" music"} onClick={()=>{
                 switchPage("search");setCategory("songs");setSearchText(genre+" music");
               }}><span className="home-genre-mark"><Glyph name="songs" /></span>
-                <strong>{genre}</strong><span>Discover</span></button>)}
+                <strong>{genre}</strong></button>)}
           </div>
         </section>
         {!!featuredArtists.length && <section className="shelf artist-spotlight">
@@ -2111,7 +2111,7 @@ export function App() {
           <button type="button" className="track-main" aria-current={queueCursorId===track.id?"true":undefined}
             onClick={()=>{setShowQueue(false);void play(track,0,true);}}>
             <span className="track-thumb"><Cover track={track}/></span>
-            <span className="track-meta"><strong>{track.title}</strong><small>{track.artist}</small></span>
+            <span className="track-meta"><strong>{track.title}</strong><small>by {track.artist}</small></span>
             {queueCursorId===track.id&&<Glyph name="audio"/>}
           </button>
           <div className="queue-item-actions" role="group" aria-label={"Reorder "+track.title}>
