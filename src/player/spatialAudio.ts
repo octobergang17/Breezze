@@ -6,10 +6,8 @@
  * - YouTube Music does not deliver Atmos streams.
  * - True Atmos requires licensed content + Dolby decoder rights.
  *
- * What this module does: when the user opts in and the browser allows it,
- * it routes a same-origin / CORS-enabled <audio> element through a Web Audio
- * HRTF PannerNode for a wider headphone image. If createMediaElementSource
- * fails (CORS, already connected, unsupported), playback continues unchanged.
+ * Only browser-owned blob recordings enter the graph. Remote media can
+ * play without CORS but would output silence if routed through Web Audio.
  */
 
 export type SpatialMode = "off" | "wide" | "orbit";
@@ -48,9 +46,19 @@ export function spatialAudioSupported(): boolean {
     && typeof (window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) === "function";
 }
 
+/** Safe to route without making any assumptions about a server's CORS headers. */
+export function isLocalSpatialAudioSource(source: string, pageOrigin: string): boolean {
+  try {
+    const url = new URL(source);
+    return url.protocol === "blob:" && url.origin !== "null" && url.origin === pageOrigin;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Attach a spatial graph to an HTMLMediaElement.
- * Safe to call multiple times; previous graph is disposed.
+ * Keep one graph for the element’s lifetime; Web Audio binds the element once.
  */
 export function attachSpatialAudio(
   element: HTMLMediaElement,
@@ -122,8 +130,6 @@ export function attachSpatialAudio(
       const AC = window.AudioContext
         || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       ctx = new AC();
-      // createMediaElementSource throws if already connected or CORS blocks.
-      source = ctx.createMediaElementSource(element);
       panner = ctx.createPanner();
       panner.panningModel = "HRTF";
       panner.distanceModel = "linear";
@@ -133,6 +139,7 @@ export function attachSpatialAudio(
       panner.coneInnerAngle = 360;
       panner.coneOuterAngle = 360;
       gain = ctx.createGain();
+      source = ctx.createMediaElementSource(element);
       source.connect(panner);
       panner.connect(gain);
       gain.connect(ctx.destination);
@@ -144,7 +151,7 @@ export function attachSpatialAudio(
       }
       return true;
     } catch {
-      // CORS, already connected, or unsupported — leave element as-is.
+      // Unsupported browser or an existing media-element source.
       disposeGraph();
       active = false;
       return false;
