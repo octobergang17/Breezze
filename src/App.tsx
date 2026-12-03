@@ -11,6 +11,8 @@ import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { FeaturedHero } from "./ui/FeaturedHero";
 import { DesktopLibraryPanel } from "./ui/DesktopLibraryPanel";
 import { MobileSamples } from "./ui/MobileSamples";
+import { Recap } from "./ui/Recap";
+import { RecapMeter } from "./domain/recap";
 import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
   type AppPage, type LibraryView } from "./domain/adaptiveNavigation";
 import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
@@ -40,7 +42,7 @@ import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getPlayba
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
-  recordPlay, recordListeningSignal, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
+  recordPlay, recordListeningSignal, recordRecap, saveRecapPlaylist, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
   restartOnboarding, setProfileName, setMood, setPlaylistCover, setPreference, switchLocalProfile, toggleFavorite,
   toggleSpeedDialPin, toggleSavedAlbum,
   toggleInterest, GENRES, MOODS, type LocalLibrary, type Mood } from "./domain/localLibrary";
@@ -354,6 +356,7 @@ export function App() {
   const [alternate, setAlternate] = useState<Track | null>(null);
   const [alternateType, setAlternateType] = useState<string | null>(null);
   const [session, setSession] = useState({ ...idleSession });
+  const recapMeter = useRef(new RecapMeter());
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<TransportCandidate[]>([]);
   const [candidateIndex, setCandidateIndex] = useState(0);
@@ -1018,6 +1021,11 @@ export function App() {
     // Prevent late events from old songs, even if both use candidate 0.
     if (emittedRequestId !== requestSeq.current ||
         emittedCandidate !== currentCandidateRef.current) return;
+    if(active && profile.preferences.historyEnabled){
+      const now=Date.now();
+      const sample=recapMeter.current.observe(profile.id+":"+emittedRequestId+":"+emittedCandidate,signal.type,signal.type==="POSITION"?signal.seconds:undefined,now);
+      if(sample)apply(l=>recordRecap(l,profile.id,active,sample,now));
+    }else recapMeter.current=new RecapMeter();
     if (signal.type==="ERROR" || signal.type==="BLOCKED") {
       if (candidates[emittedCandidate]?.credits?.sourceProvider !== "internet_archive" &&
           candidates[emittedCandidate]?.credits && active) {
@@ -1127,6 +1135,7 @@ export function App() {
     setNewProfileName("");setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
     setOfflineEntries([]);setOfflineError(null);setArtistMoreLoading(null);
     pairedModes.current=null;radioQueueOverrideRef.current=false;
+    recapMeter.current=new RecapMeter();
     setLibrary(snapshot);switchPage("home");
   }
   function changeProfile(id: string) {
@@ -1249,7 +1258,7 @@ export function App() {
         <div className="header-title">
           <div className="mobile-brand"><img src="/brand/breezze-logo-white.svg" alt="Breezze"/></div>
           <h1>{page==="home"?"Listen now":page==="new"?"Explore":page==="library"?"Your Library":
-            page==="search"?"Search":page==="samples"?"Samples":page==="activity"?"Activity":page==="profile"?"Your profile":
+            page==="search"?"Search":page==="samples"?"Samples":page==="activity"?"Activity":page==="profile"?"Your profile":page==="recap"?"Breezze Recap":
             page==="artist"?(artistDetail?.title||"Artist"):page==="providerPlaylist"?(providerPlaylistDetail?.title||"Playlist"):albumDetail?.title||"Album"}</h1>
         </div>
         <div className="top-actions">
@@ -1281,7 +1290,11 @@ export function App() {
         }}>Dismiss</button>
       </div>}
 
+      {page==="recap" && <Recap key={profile.id} rows={profile.recap||[]} enabled={profile.preferences.historyEnabled}
+        onClose={()=>switchPage("home")} onPlay={track=>void play(track)}
+        onSave={(year,tracks)=>{if(profile.playlists.length>=150&&!profile.playlists.some(list=>list.name==="Breezze Recap "+year))return false;apply(l=>saveRecapPlaylist(l,year,tracks));return true;}}/>}
       {page==="home" && <>
+        <button type="button" className="bz-recap-entry" onClick={()=>switchPage("recap")}><span><strong>Breezze Recap {new Date().getFullYear()}</strong><small>Your year. Your music. Your story.</small></span><span aria-hidden="true">→</span></button>
         {loading&&!heroTrack ? <div className="hero premium-featured-hero hero-skeleton" role="status" aria-label="Loading featured music">
           <span className="skeleton skeleton-line"/><span className="skeleton skeleton-title"/>
         </div> : <FeaturedHero track={heroTrack} recent={profile.history.some(t=>t.id===heroTrack?.id)}
@@ -1833,6 +1846,7 @@ export function App() {
       </section>}
 
       {page==="profile"&&<section className="profile-view">
+        <button type="button" className="bz-recap-entry" onClick={()=>switchPage("recap")}><span><strong>Breezze Recap</strong><small>Explore your listening year</small></span><span aria-hidden="true">→</span></button>
         <div className="profile-hero"><img src="/brand/breezze-symbol-white.svg" alt=""/>
           <div><span className="eyebrow">BREEZZE PROFILE</span><h2>{profile.name}</h2>
             <p>{profile.playlists.length} playlists · {profile.favorites.length} liked songs · {profile.following.length} artists followed</p></div></div>
@@ -1877,10 +1891,10 @@ export function App() {
           ] as const).map(([key,title,help])=><label key={key} className="setting-row">
             <span><strong>{title}</strong><small>{help}</small></span>
             <input type="checkbox" checked={profile.preferences[key]}
-              onChange={e=>apply(l=>setPreference(l,key,e.target.checked))}/>
+              onChange={e=>{if(key==="historyEnabled")recapMeter.current=new RecapMeter();apply(l=>setPreference(l,key,e.target.checked));}}/>
           </label>)}
           <div className="inline-actions"><button type="button" className="action"
-            onClick={()=>apply(l=>clearHistory(l))}><Glyph name="trash"/> Clear history</button>
+            onClick={()=>{recapMeter.current=new RecapMeter();apply(l=>clearHistory(l));}}><Glyph name="trash"/> Clear history</button>
             <button type="button" className="action"
               onClick={()=>apply(l=>clearActivity(l))}><Glyph name="notifications"/> Clear activity</button></div>
         </section>
