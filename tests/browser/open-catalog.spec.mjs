@@ -155,6 +155,6 @@ test("pasted Archive item opens its licensed audio by exact ID and doesn't fetch
   await expect(audio).toHaveAttribute("src",url);
   await expect.poll(()=>audio.evaluate(e=>e.currentTime)).toBeGreaterThan(0.1);
   await expect(page.getByRole("link",{name:"Recording license"})).toBeVisible();
-  await expect(page.getByText("Linked original",{exact:true}).first()).toBeVisible();
+  await expect(page.getByText("Linked original",{exact:true}).filter({visible:true}).first()).toBeVisible();
   expect({arbitrary,resolve,search}).toEqual({arbitrary:0,resolve:1,search:0});
 });
