@@ -122,3 +122,39 @@ test("AutoMix overlaps two real audio elements and pausing stops both",async({pa
   await page.locator(".play-toggle").click();
   await expect.poll(()=>page.evaluate(()=>window.mixElements.every(e=>e.paused))).toBe(true);
 });
+
+test("pasted Archive item opens its licensed audio by exact ID and doesn't fetch unknown hosts",async({page})=>{
+  const id="archive:linked-fixture", url="https://archive.org/download/linked-fixture/sample.wav";
+  let arbitrary=0, resolve=0, search=0;
+  await page.setViewportSize({width:390,height:844});
+  await page.route("https://example.org/**",route=>{arbitrary++;return route.abort();});
+  await page.route(url,route=>route.fulfill({body:sampleWav(),contentType:"audio/wav"}));
+  await page.route("**/api/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith("/search"))search++;
+    if(path.endsWith("/open-tracks/linked-fixture")){
+      resolve++;
+      return route.fulfill({json:{videoId:id,mode:"publisher_audio",status:"OPEN_LICENSED",
+        recording:{title:"Linked original",artist:"Fixture archive uploader"},publisherAudio:{
+          url,mimeType:"audio/wav",credit:"Fixture archive uploader · Internet Archive",
+          sourceUrl:"https://archive.org/details/linked-fixture",
+          licenseUrl:"https://creativecommons.org/licenses/by/4.0/",sourceProvider:"internet_archive",
+        }}});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  const input=page.getByLabel("Search music",{exact:true});
+  await input.fill("https://example.org/try.mp3");
+  await expect(page.getByText("This link isn’t supported.",{exact:false})).toBeVisible();
+  await input.fill("https://archive.org/details/linked-fixture");
+  await page.getByRole("button",{name:"Play linked audio in Breezze"}).click();
+  const audio=page.locator(".breezze-native-surface audio");
+  await expect(audio).toHaveAttribute("src",url);
+  await expect.poll(()=>audio.evaluate(e=>e.currentTime)).toBeGreaterThan(0.1);
+  await expect(page.getByRole("link",{name:"Recording license"})).toBeVisible();
+  await expect(page.getByText("Linked original",{exact:true}).first()).toBeVisible();
+  expect({arbitrary,resolve,search}).toEqual({arbitrary:0,resolve:1,search:0});
+});
