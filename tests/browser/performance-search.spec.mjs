@@ -17,6 +17,7 @@ async function openSearch(page,handler) {
   await page.goto("/");
   await page.getByRole("button",{name:"Explore everything"}).click();
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.getByRole("button",{name:"YouTube Music",exact:true}).click();
   return page.getByRole("combobox",{name:"Search music"});
 }
 

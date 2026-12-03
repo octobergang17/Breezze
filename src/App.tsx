@@ -35,6 +35,7 @@ import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { isOpenRecording,isCommonsTrackId } from "./domain/providerTrackId";
 import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
 import { musicProviders } from "./api/musicProviders";
+import { OPEN_SEARCH_SOURCES, openCatalogPreview, type OpenSearchSource } from "./domain/federatedSearch";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
 import { nextQueueCursor, resolveQueueCursor } from "./domain/queueCursor";
@@ -384,7 +385,11 @@ export function App() {
   const [category, setCategory] = useState<CatalogCategory>("songs");
   const [spatialMode,setSpatialMode] = useState(loadSpatialMode);
   const [publicDomainOnly,setPublicDomainOnly] = useState(false);
-  const [searchProvider,setSearchProvider] = useState<SearchMusicProvider>("ytmusic");
+  const [searchProvider,setSearchProvider] = useState<SearchMusicProvider|"all">("all");
+  const youtubeSearch=searchProvider==="ytmusic"||searchProvider==="all";
+  const [openMatches,setOpenMatches]=useState<{
+    key:string; sources:Partial<Record<OpenSearchSource,{status:"loading"|"ready"|"unavailable";tracks:Track[]}>>;
+  }>({key:"",sources:{}});
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
   const [artistResults, setArtistResults] = useState<CatalogCard[]>([]);
@@ -439,7 +444,7 @@ export function App() {
   const searchReady=settledSearchKey===searchKey;
   const showSearchLoading=hasSearch&&(!searchReady||searching);
   const visibleSuggestions=searchFocused&&dismissedSuggestions!==searchQuery&&
-    suggestions.query===searchQuery&&hasSearch&&searchProvider==="ytmusic" ? suggestions.items : [];
+    suggestions.query===searchQuery&&hasSearch&&youtubeSearch ? suggestions.items : [];
   const [error, setError] = useState("");
   const [failedPlaybackVideoId, setFailedPlaybackVideoId] = useState<string | null>(null);
   const [recoverySearch,setRecoverySearch] = useState<{
@@ -826,7 +831,7 @@ export function App() {
 
   useEffect(()=>{
     setActiveSuggestion(-1);
-    if(!hasSearch||!searchFocused||searchProvider!=="ytmusic"||
+    if(!hasSearch||!searchFocused||!youtubeSearch||
       searchQuery.length<2||searchQuery.length>120||dismissedSuggestions===searchQuery){
       setSuggestions({query:"",items:[]});
       return;
@@ -838,7 +843,7 @@ export function App() {
       }).catch(()=>{/* Autocomplete must never block full results. */});
     },180);
     return ()=>{window.clearTimeout(timer);controller.abort();};
-  },[hasSearch,searchQuery,searchProvider,searchFocused,dismissedSuggestions]);
+  },[hasSearch,searchQuery,youtubeSearch,searchFocused,dismissedSuggestions]);
 
   useEffect(()=>{
     // The normalized query and filters, rather than raw keystrokes, own one
@@ -847,6 +852,7 @@ export function App() {
     setSearchResults([]);setCatalogResults([]);setArtistResults([]);
     setSearchError(null);setSearchMoreError(null);setSearchNextPage(null);
     setSearchMoreLoading(false);
+    setOpenMatches({key:"",sources:{}});
     if(!hasSearch){setSearching(false);return;}
     const controller=new AbortController();
     const {signal}=controller;
@@ -854,7 +860,7 @@ export function App() {
     setSearching(true);
     const requestPage=async(number:number)=>{
       if(category==="songs"){
-        const result=searchProvider==="ytmusic"
+        const result=searchProvider==="ytmusic"||searchProvider==="all"
           ? await searchSongsPage(searchQuery,number,signal)
           : searchProvider==="internet_archive"
             ? await searchOpenTracksPage(searchQuery,number,signal,publicDomainOnly)
@@ -874,10 +880,28 @@ export function App() {
       if(started||signal.aborted)return;
       started=true;
       window.clearTimeout(timer);
+      if(searchProvider==="all"&&category==="songs"){
+        // All-sources is an explicit search scope, not playback prefetch.
+        // Let each catalog publish independently; no slow provider holds the others.
+        setOpenMatches({key:searchKey,sources:{
+          internet_archive:{status:"loading",tracks:[]},wikimedia_commons:{status:"loading",tracks:[]},
+        }});
+        for(const source of OPEN_SEARCH_SOURCES){
+          const update=(status:"ready"|"unavailable",tracks:Track[]=[])=>{
+            if(!signal.aborted)setOpenMatches(previous=>previous.key===searchKey
+              ? {key:searchKey,sources:{...previous.sources,[source]:{status,tracks}}} : previous);
+          };
+          void (source==="internet_archive"
+            ? searchOpenTracksPage(searchQuery,1,signal).then(page=>page.items)
+            : musicProviders.search(source,searchQuery,signal))
+            .then(rows=>update("ready",openCatalogPreview(source,rows)))
+            .catch(()=>update("unavailable"));
+        }
+      }
       void requestPage(1).then(()=>{
         // Artist suggestions are independently useful, but not on the
         // critical path for primary results or their loading indicator.
-        if(!signal.aborted&&category!=="artists"&&searchProvider==="ytmusic")
+        if(!signal.aborted&&category!=="artists"&&youtubeSearch)
           void searchCatalog(searchQuery,"artists",signal).then(items=>{
             if(!signal.aborted)setArtistResults(items);
           }).catch(()=>{/* Supplementary only. */});
@@ -907,7 +931,7 @@ export function App() {
       window.clearTimeout(timer);controller.abort();
       if(searchWork.current?.key===searchKey)searchWork.current=null;
     };
-  },[hasSearch,searchKey,searchQuery,category,searchProvider,publicDomainOnly]);
+  },[hasSearch,searchKey,searchQuery,category,searchProvider,publicDomainOnly,youtubeSearch]);
 
   function submitSearch(value=searchText){
     const query=value.trim();
@@ -1404,7 +1428,7 @@ export function App() {
     setError("");setFailedPlaybackVideoId(null);
     setSession({...idleSession});
     setWorking(false);setRadioError(null);setSoundCloudTrack("");setMoodTracks([]);
-    setSampleError(null);setSampleLoading(false);setCategory("songs");setSearchProvider("ytmusic");setPublicDomainOnly(false);setPlaylistPicker(false);
+    setSampleError(null);setSampleLoading(false);setCategory("songs");setSearchProvider("all");setPublicDomainOnly(false);setPlaylistPicker(false);
     setSelectedPlaylist(null);setRenameValue("");setNewPlaylistName("");setOnboardName("");
     setNewProfileName("");setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
     setOfflineEntries([]);setOfflineError(null);setArtistMoreLoading(null);
@@ -1841,6 +1865,8 @@ export function App() {
               }}>Open SoundCloud player</button>}
         </section>}
         <div className="filter-scroll" role="group" aria-label="Music sources">
+          <button type="button" aria-pressed={searchProvider==="all"}
+            onClick={()=>{setSearchProvider("all");setCategory("songs");}}>All sources</button>
           <button type="button" aria-pressed={searchProvider==="ytmusic"}
             onClick={()=>setSearchProvider("ytmusic")}>YouTube Music</button>
           <button type="button" aria-pressed={searchProvider==="internet_archive"}
@@ -1854,7 +1880,7 @@ export function App() {
         {searchProvider==="internet_archive"&&<p className="search-source-note">
           Open-licensed Archive recordings. Actual playback depends on the file and your device.
         </p>}
-        {searchProvider==="ytmusic"&&<div className="filter-scroll" role="group" aria-label="Result types">
+        {youtubeSearch&&<div className="filter-scroll" role="group" aria-label="Result types">
           {(["songs","videos","artists","albums","playlists"] as CatalogCategory[]).map(item=>
             <button key={item} type="button" aria-pressed={category===item}
               onClick={()=>setCategory(item)}>
@@ -1866,6 +1892,29 @@ export function App() {
             <Glyph name="refresh"/> Retry search
           </button>
         </div>}
+        {hasSearch&&searchProvider==="all"&&category==="songs"&&openMatches.key===searchKey&&
+          <section className="vertical-results" aria-label="Open recordings">
+            <h2>Open recordings</h2>
+            <p className="search-source-note">Play these separately licensed recordings in Breezze. They may be different versions from the YouTube Music results.</p>
+            {OPEN_SEARCH_SOURCES.map(source=>{
+              const result=openMatches.sources[source];
+              if(!result)return null;
+              const label=source==="internet_archive"?"Internet Archive":"Wikimedia Commons · CC0";
+              return <div key={source}>
+                <h3>{label}</h3>
+                {result.status==="loading" ? <LoadingRows label={"Searching "+label} count={2}/> :
+                  result.status==="unavailable" ? <p className="empty">{label} couldn’t be reached. Other results are still available.</p> :
+                  result.tracks.length ? result.tracks.map(track=><TrackRow key={track.id} track={track}
+                    active={active?.id===track.id} onPlay={song=>void play(song,0,false,result.tracks)}
+                    onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
+                    onLike={t=>apply(l=>toggleFavorite(l,t))}/>) :
+                    <p className="empty">No open recordings found from this source.</p>}
+                {result.status!=="loading"&&<button className="action" type="button" onClick={()=>{
+                  setSearchProvider(source);setCategory("songs");
+                }}>{result.status==="unavailable"?"Retry "+label:"Browse "+label}</button>}
+              </div>;
+            })}
+          </section>}
         {!searchQuery?<div>
           <h2>Explore moods & genres</h2><div className="genre-grid">{MOODS.filter(m=>m!=="All").map(m=>
             <button type="button" key={m} onClick={() => {setSearchText(m+" music");setCategory("songs");}}>
@@ -1875,7 +1924,7 @@ export function App() {
           ? <LoadingRows label="Searching live music results"/>
           : <LoadingCards label="Searching live music results" circular={category==="artists"}/>):<>
           {category==="songs"?<div className="vertical-results">
-            <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":"Songs"}</h2>{searchResults.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
+            <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"YouTube Music songs":"Songs"}</h2>{searchResults.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
               onPlay={play} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
               onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}
             <p className="audio-check-message" role="status">{checkMessage}</p>
