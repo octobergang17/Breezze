@@ -1,0 +1,11 @@
+.bz-recap{color:#fff;background:#0b0b0e;border:1px solid #34343b;border-radius:24px;max-width:760px;margin:24px auto;padding:clamp(16px,4vw,32px);display:grid;gap:16px}
+.bz-recap-head,.bz-recap-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.bz-recap-head img{width:108px;max-height:32px}.bz-recap button,.bz-recap select{color:#fff;background:#24242b;border:1px solid #666;border-radius:100px;padding:10px 16px;font:inherit;cursor:pointer}
+.bz-recap button:disabled{opacity:.45;cursor:default}.bz-recap button:focus-visible,.bz-recap select:focus-visible{outline:2px solid white;outline-offset:3px}
+.bz-recap-progress{display:flex;gap:5px}.bz-recap-progress button{height:8px;min-width:0;flex:1;padding:0;background:#41414a;border:0;border-radius:5px}.bz-recap-progress button[aria-current]{background:#fff}
+.bz-recap-story{min-height:340px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:14px;padding:clamp(20px,5vw,44px);border-radius:22px;background:radial-gradient(ellipse at top right,#34364b 0%,#171820 50%,#101012 85%);overflow-wrap:anywhere;animation:bz-recap-in .25s ease-out}
+.bz-recap-story[data-step="3"],.bz-recap-story[data-step="6"]{background:radial-gradient(ellipse at top right,#48334b,#17151c 60%,#101012)}
+.bz-recap-kicker{font-size:.72rem;letter-spacing:.2em}.bz-recap-story h2{font-size:clamp(1.4rem,4vw,2rem);margin:0}.bz-recap-value{font-size:clamp(2rem,7vw,4rem);line-height:1.05;letter-spacing:-.04em}.bz-recap-art{width:min(180px,60%);aspect-ratio:1;object-fit:cover;border-radius:16px}.bz-recap-list{margin:0;padding-left:1.4em;display:grid;gap:6px}.bz-recap small{color:#c3c3c9}
+@keyframes bz-recap-in{from{opacity:.6;transform:translateY(5px)}to{opacity:1;transform:none}}
+.reduce-motion .bz-recap-story{animation:none}@media(prefers-reduced-motion:reduce){.bz-recap-story{animation:none}}
+.bz-recap-entry{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin:12px 0;padding:20px;border:1px solid #41414a;border-radius:18px;background:linear-gradient(125deg,#19191d,#34364b);color:white;text-align:left;cursor:pointer}.bz-recap-entry strong{display:block;font-size:1.2rem}.bz-recap-entry small{display:block;margin-top:5px;color:#d6d6dc}
