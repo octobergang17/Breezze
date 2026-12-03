@@ -101,13 +101,12 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     ];
     handlers.forEach(([event, fn]) => element.addEventListener(event, fn));
 
-    // Spatial enhancement only for audio elements and only when opted in.
-    // Cross-origin streams without CORS will silently skip (active stays false).
+    // Spatial enhancement only for audio. CORS-blocked streams skip silently.
+    // Do not set crossOrigin on the element — that would break non-CORS sources.
     spatialRef.current?.dispose();
     spatialRef.current = null;
     if (kind === "audio" && spatialEnabled) {
-      const handle = attachSpatialAudio(element, loadSpatialMode());
-      spatialRef.current = handle;
+      spatialRef.current = attachSpatialAudio(element, loadSpatialMode());
     }
 
     if (element.readyState >= 1) ready();
@@ -128,9 +127,9 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     aria-label={kind === "audio" ? "Song playback" : "Video playback"}>
     {kind === "video"
       ? <video key={stream.url} ref={el => { mediaRef.current = el; }}
-          src={stream.url} controls playsInline preload="metadata" crossOrigin="anonymous"/>
+          src={stream.url} controls playsInline preload="metadata"/>
       : <audio key={stream.url} ref={el => { mediaRef.current = el; }}
-          src={stream.url} preload="metadata" crossOrigin="anonymous"/>}
+          src={stream.url} preload="metadata"/>}
     {kind === "audio" && <div className="audio-visualization" aria-hidden="true">
       <ArtworkImage sizes="(max-width:800px) 86vw, 620px" className={artwork?"now-cover":"now-mark"} src={artwork || "/brand/breezze-symbol-white.svg"} alt="" referrerPolicy="no-referrer"/>
     </div>}
