@@ -310,8 +310,12 @@ def make_handler(source: YTMusicSource, *,
             elif path == "/health":
                 status, result = dispatch(source, self.path)
                 if shared_budget is not None and status == 200:
-                    result = {**result, "quotaShared": True, "quotaReady": shared_budget.ready(),
+                    quota_ready = shared_budget.ready()
+                    result = {**result, "ok": quota_ready, "quotaShared": True, "quotaReady": quota_ready,
                               "accountQuotaConfigured": identity is not None and account_budget is not None}
+                    if not quota_ready:
+                        busy = True
+                        status = 503
             elif path == "/ready":
                 if self.path != "/ready":
                     status, result = 400, {"error": "Invalid readiness request"}

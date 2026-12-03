@@ -63,9 +63,11 @@ def probe(name, env, *, send=False, run_id=None):
             if not init_sentry():
                 raise RuntimeError("sdk_not_initialized")
             import sentry_sdk
-            capture_gateway_error(RuntimeError("Breezze controlled smoke"))
+            event_id = capture_gateway_error(RuntimeError("Breezze controlled smoke"))
+            if not isinstance(event_id, str) or not re.fullmatch(r"[0-9a-f]{32}", event_id):
+                raise RuntimeError("missing_event_id")
             sentry_sdk.flush(timeout=5)
-            return {"status": "submitted_not_receipt_verified"}
+            return {"status": "submitted_not_receipt_verified", "event_id": event_id}
         if name == "upstash":
             from redis import Redis
             from urllib.parse import urlsplit

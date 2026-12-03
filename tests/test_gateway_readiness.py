@@ -6,6 +6,7 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 
+from services.ytmusicapi_gateway.operations import QuotaUnavailable
 from services.ytmusicapi_gateway.server import dispatch, make_handler
 
 
@@ -117,6 +118,38 @@ class BackendReadinessTests(unittest.TestCase):
             server.server_close()
             thread.join(3)
             blocker.join(3)
+
+    def test_railway_health_and_catalog_fail_closed_when_shared_quota_is_down(self):
+        class UnavailableSharedQuota:
+            retry_after = 1
+
+            def ready(self):
+                return False
+
+            def allow(self):
+                raise QuotaUnavailable("private Redis connection details")
+
+        source = PublicSource()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(
+            source, shared_budget=UnavailableSharedQuota(),
+        ))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            status, headers, body = request(server.server_port, "/health")
+            self.assertEqual(status, 503)
+            self.assertEqual(headers.get("Retry-After"), "1")
+            self.assertIn('"ok": false', body)
+            self.assertIn('"quotaReady": false', body)
+            self.assertEqual(request(server.server_port, "/ready")[0], 503)
+            status, _, body = request(server.server_port, "/v1/search?q=fixture")
+            self.assertEqual(status, 503)
+            self.assertNotIn("private", body)
+            self.assertEqual(source.calls, 0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(3)
 
     def test_provider_status_maps_to_safe_retry_with_no_secrets(self):
         for mode,expected in (("rate-limited",429),("timeout",504)):

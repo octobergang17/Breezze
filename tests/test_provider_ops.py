@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from services.ytmusicapi_gateway import provider_ops
+from services.ytmusicapi_gateway import provider_ops, sentry_optional
 from services.ytmusicapi_gateway.sentry_optional import sanitize_event
 
 class ProviderOpsTests(unittest.TestCase):
@@ -32,6 +32,21 @@ class ProviderOpsTests(unittest.TestCase):
         with patch.object(provider_ops, "request", side_effect=RuntimeError("secret")):
             self.assertEqual(provider_ops.probe("clerk", {"CLERK_SECRET_KEY": "secret"}),
                              {"status": "probe_failed"})
+
+    def test_sentry_smoke_requires_a_correlatable_event_id(self):
+        env = {"SENTRY_DSN": "fixture"}
+        with patch.object(sentry_optional, "init_sentry", return_value=True), \
+                patch.object(sentry_optional, "capture_gateway_error") as capture, \
+                patch("sentry_sdk.flush") as flush:
+            for missing in (None, "not-an-event-id"):
+                capture.return_value = missing
+                self.assertEqual(provider_ops.probe("sentry", env, send=True), {"status": "probe_failed"})
+            flush.assert_not_called()
+            capture.return_value = "a" * 32
+            self.assertEqual(provider_ops.probe("sentry", env, send=True), {
+                "status": "submitted_not_receipt_verified", "event_id": "a" * 32,
+            })
+            flush.assert_called_once_with(timeout=5)
 
     def test_sentry_redaction(self):
         event = {"request": {"url": "secret"}, "breadcrumbs": ["secret"],
