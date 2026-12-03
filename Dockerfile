@@ -1,8 +1,8 @@
 # Protected staging image, not a public production release.
 FROM node:22-bookworm-slim AS web
 WORKDIR /app
-COPY package.json ./
-RUN npm install --no-audit --no-fund
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 COPY . .
 ARG VITE_BREEZZE_SUPABASE_URL
 ARG VITE_BREEZZE_SUPABASE_PUBLISHABLE_KEY

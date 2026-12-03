@@ -26,7 +26,7 @@ With the web app and gateway running and Playwright installed, `node scripts/liv
 ## Development
 
 ```sh
-npm install
+npm ci
 npm run dev
 # separate terminal:
 python -m pip install -r services/ytmusicapi_gateway/requirements.txt

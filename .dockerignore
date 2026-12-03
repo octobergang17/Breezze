@@ -9,3 +9,5 @@ dist
 **/*browser-auth*.json
 **/*oauth*.json
 *.zip
+playwright-report
+test-results

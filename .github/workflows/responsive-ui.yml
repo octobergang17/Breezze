@@ -7,6 +7,8 @@ on:
       - 'public/**'
       - 'tests/browser/**'
       - 'playwright.config.mjs'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/responsive-ui.yml'
   workflow_dispatch:
 
@@ -23,9 +25,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install application and browser-test runner
-        run: |
-          npm install --no-audit --no-fund
-          npm install --no-save --no-audit --no-fund @playwright/test@^1.56.0
+        run: npm ci --no-audit --no-fund
       - name: Install Playwright Chromium runtime
         run: npx playwright install --with-deps chromium
       - name: Typecheck production interface
