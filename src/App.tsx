@@ -1,3 +1,4 @@
+import { AvailabilityBadge, AvailabilityContext, confirmsFullRecording, type Availability } from "./ui/PlaybackAvailability";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
@@ -78,16 +79,19 @@ function Cover({ track }: { track: Track }) {
 }
 const CloudAccountPanel = lazy(() => import("./cloud/CloudAccountPanel").then(module => ({ default: module.CloudAccountPanel })));
 
-function TrackRow({ track, active, onPlay, onLike, liked }: {
+function TrackRow({ track, active, onPlay, onLike, liked, onCheck, checking }: {
   track: Track; active: boolean; onPlay: (track: Track) => void;
   onLike?: (track: Track) => void; liked?: boolean;
+  onCheck?: (track: Track) => void; checking?: boolean;
 }) {
   return <div className={"track-row" + (active ? " is-active" : "")}>
     <button type="button" className="track-main" onClick={() => onPlay(track)}
       ><span className="visually-hidden">Play </span>
       <span className="track-thumb"><Cover track={track}/></span>
-      <span className="track-meta"><strong>{track.title}</strong><small>by {track.artist}</small></span>
+      <span className="track-meta"><strong>{track.title}</strong><small>by {track.artist}</small><AvailabilityBadge id={track.id}/></span>
     </button>
+    {onCheck && <button type="button" className="check-audio" disabled={checking}
+      aria-label={`Check audio for ${track.title}`} onClick={()=>onCheck(track)}>{checking ? "Checking…" : "Check audio"}</button>}
     {onLike && <button type="button" className="icon-plain" onClick={() => onLike(track)}
       aria-pressed={liked??false} aria-label={liked ? "Remove from Liked Songs" : "Add to Liked Songs"}>
       <Glyph name={liked ? "heart-filled" : "heart"}/></button>}
@@ -109,6 +113,7 @@ function TrackCards({ tracks, onPlay, activeId, onPin, pinned, railRef }: {
         <span className="card-play-indicator" aria-hidden="true"><Glyph name="play"/></span>
         <strong title={track.title}>{track.title}</strong>
         <span className="music-card-artist" title={track.artist}>by {track.artist}</span>
+        <AvailabilityBadge id={track.id}/>
       </button>
       {onPin && <button type="button" className="card-pin-action"
         onClick={()=>onPin(track)} aria-pressed={pinned?.has(track.id)??false}
@@ -217,6 +222,52 @@ async function convertCustomCover(file: File): Promise<string> {
 export function App() {
   const [library, setLibrary] = useState<LocalLibrary>(loadLibrary);
   const profile = currentProfile(library);
+  const [availability, setAvailability] = useState<Map<string, Availability>>(() => new Map());
+  const [checkingAudio, setCheckingAudio] = useState<string | null>(null);
+  const [checkMessage, setCheckMessage] = useState("");
+  const audioProbe = useRef<AbortController | null>(null);
+  useEffect(() => () => audioProbe.current?.abort(), []);
+
+  function rememberAvailability(id: string, evidence: Availability) {
+    setAvailability(previous => {
+      const old = previous.get(id);
+      const next = {...old, ...evidence};
+      if (old?.audio === "full" && next.audio === "playing") next.audio = "full";
+      if (evidence.audio === "source" && (old?.audio === "full" || old?.audio === "playing")) next.audio = old.audio;
+      if (old && old.audio === next.audio && old.video === next.video) return previous;
+      const updated = new Map(previous);
+      updated.delete(id);
+      updated.set(id, next);
+      if (updated.size > 250) updated.delete(updated.keys().next().value!);
+      return updated;
+    });
+  }
+
+  function cancelAudioCheck() {
+    audioProbe.current?.abort();
+    audioProbe.current = null;
+    setCheckingAudio(null);
+    setCheckMessage("");
+  }
+
+  async function checkAudio(track: Track) {
+    cancelAudioCheck();
+    const controller = new AbortController();
+    audioProbe.current = controller;
+    setCheckingAudio(track.id);
+    try {
+      const result = await musicProviders.resolve({id:track.id, profileId:profile.id, mode:"audio",
+        signal:controller.signal, canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime)});
+      if (controller.signal.aborted) return;
+      const found = result.provider === "local" ? result.mode === "audio" : result.options.some(option=>option.mode === "audio");
+      rememberAvailability(track.id, {audio:found ? "source" : "missing"});
+      setCheckMessage(track.title + (found ? " has an audio source." : " has no compatible audio source right now."));
+    } catch {
+      if (!controller.signal.aborted) setCheckMessage("Couldn’t check " + track.title + ". Try again.");
+    } finally {
+      if (audioProbe.current === controller) { audioProbe.current = null; setCheckingAudio(null); }
+    }
+  }
   const [storageWarning, setStorageWarning] = useState(false);
   const [onboardName, setOnboardName] = useState("");
   const [emailReturn] = useState(() => {
@@ -727,6 +778,7 @@ export function App() {
   useEffect(() => {
     // Clear previous query results before debounce starts, not after network
     // completion. A slow or aborted request must never display old suggestions.
+    cancelAudioCheck();
     setSearchResults([]);setCatalogResults([]);setArtistResults([]);
     setSearchError(null);
     if (page !== "search" || soundCloudUrl || !searchText.trim()) {
@@ -900,6 +952,7 @@ export function App() {
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true,
                       mode: "audio" | "video" = "audio", stage: PlaybackStage = "primary", playlist?: RecapPlaylist, crossfade?:Resolved) {
+    cancelAudioCheck();
     if (!crossfade) transition.stop();
     preparedNext.current=null;
     if (!preserveQueue) autoMixQueue.current=false;
@@ -1014,6 +1067,7 @@ export function App() {
         // Playback remains responsive with the discovered track/queue even
         // when the optional provider watch queue is slow or unavailable.
       });
+      if (!options.length && mode === "audio") rememberAvailability(track.id, {audio:"missing"});
       if (!options.length) throw new Error(mode === "audio"
         ? resolved.provider === "ytmusic"
           ? "Audio is unavailable for this recording. You can choose to watch the video."
@@ -1113,6 +1167,7 @@ export function App() {
     const requestId = emittedRequestId;
     setSession(previous=>advanceSession(previous,{...signal,requestId}));
     if(signal.type==="PLAYING" && active) {
+      rememberAvailability(active.id, activeCandidate?.mode === "audio" ? {audio:"playing"} : {video:"playing"});
       setError(""); setFailedPlaybackVideoId(null);
       // Ignore duplicate PLAYING events after buffering/pause for this request.
       if (playRecordedRef.current !== requestId) {
@@ -1126,6 +1181,8 @@ export function App() {
     }
     if(signal.type==="ENDED") {
       if (playRecordedRef.current !== requestId) return;
+      if (active && signal.completeAudioSeconds && confirmsFullRecording(active, signal.completeAudioSeconds))
+        rememberAvailability(active.id, {audio:"full"});
       if (active) apply(l=>recordListeningSignal(l,active.id,"complete"));
       if(repeatOne){
         setSession(previous=>advanceSession(previous,{type:"RESTART",requestId}));
@@ -1133,6 +1190,7 @@ export function App() {
       } else if(next)void play(next,0,true,undefined,false);
     }
     if(signal.type==="ERROR"||signal.type==="BLOCKED"||signal.type==="AUTOPLAY_BLOCKED") {
+      if (active && signal.type === "ERROR" && signal.videoUnavailable) rememberAvailability(active.id, {video:"blocked"});
       setError(signal.message);
       // Do not auto-open external content: the user explicitly chooses it.
       if (signal.type!=="AUTOPLAY_BLOCKED") setFailedPlaybackVideoId(active?.id ?? null);
@@ -1170,6 +1228,7 @@ export function App() {
     },
   };
   function activateLibrary(snapshot: LocalLibrary) {
+    cancelAudioCheck();setAvailability(new Map());
     transition.stop();autoMixQueue.current=false;preparedNext.current=null;
     if(offlineBlobUrlRef.current){
       URL.revokeObjectURL(offlineBlobUrlRef.current);
@@ -1296,7 +1355,7 @@ export function App() {
     setOnboardName("");
   }
 
-  return <div data-page={page} data-player-mode={active ? session.mode : undefined} data-player-active={Boolean(active)} data-shell={mobileShell?"mobile":"desktop"}
+  return <AvailabilityContext.Provider value={availability}><div data-page={page} data-player-mode={active ? session.mode : undefined} data-player-active={Boolean(active)} data-shell={mobileShell?"mobile":"desktop"}
     className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
     <a className="skip-to-main" href="#main">Skip to main content</a>
     <aside className="sidebar" aria-label="Desktop main navigation">
@@ -1617,8 +1676,9 @@ export function App() {
             </div></section>}
           {category==="songs"?<div className="vertical-results">
             <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":"Songs"}</h2>{searchResults.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
-              onPlay={play} liked={likedIds.has(track.id)}
+              onPlay={play} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
               onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}
+            <p className="audio-check-message" role="status">{checkMessage}</p>
             {!searching&&!searchError&&!searchResults.length&&<p className="empty">No songs found for this search.</p>}
           </div>:<section className="shelf"><h2>{category[0].toUpperCase()+category.slice(1)}</h2>
             <div className="catalog-grid">{catalogResults.map(c=><button className="catalog-card" type="button"
@@ -2250,5 +2310,5 @@ export function App() {
         aria-current={activeMobileNavigation(navigationPage)===item.id?"page":undefined}
         onClick={()=>switchPage(item.id)}><Glyph name={item.icon}/><span>{item.label}</span></button>)}
     </nav>
-  </div>;
+  </div></AvailabilityContext.Provider>;
 }

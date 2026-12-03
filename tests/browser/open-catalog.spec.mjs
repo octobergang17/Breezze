@@ -67,12 +67,18 @@ test("open licensed catalog uses native Archive ID, direct audio and Next",async
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.getByRole("button",{name:"Open music · no login"}).click();
   await page.locator("#music-search").fill("Original");
+  const firstRow=page.locator(".track-row").filter({hasText:"Original One"}).first();
+  await expect(firstRow.locator(".track-availability")).toHaveCount(0);
+  await page.getByRole("button",{name:"Check audio for Original One"}).click();
+  await expect(firstRow.locator(".track-availability")).toHaveText("Audio source found");
+  await expect(page.locator("audio")).toHaveCount(0);
   await page.getByRole("button",{name:"Play Original One by QA Composer"}).first().click();
   const audio=page.locator(".breezze-native-surface audio");
   await expect(audio).toHaveAttribute("src",urls[0]);
   await expect(page.locator(".media-mode-toolbar")).toContainText("Internet Archive");
   await expect(page.locator(".player-status")).toContainText("Playback: playing");
   await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeGreaterThan(0.15);
+  await expect(firstRow.locator(".track-availability")).toHaveText("Audio available");
   await expect(page.getByRole("group",{name:"Recording format"})).toHaveCount(0);
   await page.getByRole("button",{name:"Next track"}).click();
   await expect(audio).toHaveAttribute("src",urls[1]);
@@ -80,6 +86,9 @@ test("open licensed catalog uses native Archive ID, direct audio and Next",async
   // race the provider's playing event and pause the track we intend to verify.
   await expect(page.locator(".player-status")).toContainText("Playback: playing");
   await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeGreaterThan(0.15);
+  const secondRow=page.locator(".track-row").filter({hasText:"Original Two"}).first();
+  await expect(secondRow.locator(".track-availability")).toHaveText("Full audio", {timeout:10000});
+  await expect(firstRow.locator(".track-availability")).toHaveText("Audio available");
   expect(youtubeMediaRequests).toBe(0);
   expect(await page.evaluate(() => window.breezzeMediaGraphCount)).toBe(0);
 });

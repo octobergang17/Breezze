@@ -1,3 +1,4 @@
+import { AvailabilityBadge } from "./PlaybackAvailability";
 import { useState } from "react";
 import type { Track } from "../api/ytmusic";
 import type { HomeMix } from "../domain/homeCuration";
@@ -38,7 +39,7 @@ export function HomeSpeedDial({tracks,pinned,onPlay,onPin,onDiscover}:{
         <button type="button" className="speed-play"
           onClick={()=>onPlay(track)} ><span className="visually-hidden">Play </span>
           <span className="speed-art"><TileArtwork track={track}/></span>
-          <span className="speed-meta"><strong>{track.title}</strong><small>by {track.artist}</small></span>
+          <span className="speed-meta"><strong>{track.title}</strong><small>by {track.artist}</small><AvailabilityBadge id={track.id}/></span>
           <img className="speed-play-indicator" src={iconUrl("play")} alt=""/>
         </button>
         <button type="button" className={"speed-pin"+(pinned.has(track.id)?" is-pinned":"")}
@@ -77,7 +78,7 @@ export function HomeQuickPicks({tracks,pinned,onPlay,onPin,onPlayAll}:{
         <button className="quick-pick-main" type="button" onClick={()=>onPlay(track)}
           ><span className="visually-hidden">Play </span>
           <span className="quick-pick-art"><TileArtwork track={track}/></span>
-          <span className="quick-pick-info"><strong>{track.title}</strong><small>by {track.artist}</small></span>
+          <span className="quick-pick-info"><strong>{track.title}</strong><small>by {track.artist}</small><AvailabilityBadge id={track.id}/></span>
           <img className="quick-pick-play" src={iconUrl("play")} alt=""/>
         </button>
         <button className="quick-pick-pin" type="button"

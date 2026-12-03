@@ -41,10 +41,11 @@ declare global {
   }
 }
 export type YouTubePlayerSignal =
-  | { type: "READY" | "PLAYING" | "PAUSED" | "BUFFERING" | "ENDED" }
+  | { type: "READY" | "PLAYING" | "PAUSED" | "BUFFERING" }
+  | { type: "ENDED"; completeAudioSeconds?: number }
   | { type: "SEEKING" }
   | { type: "POSITION"; seconds: number; durationSeconds?: number; playbackRate?: number }
-  | { type: "BLOCKED" | "ERROR" | "AUTOPLAY_BLOCKED"; message: string };
+  | { type: "BLOCKED" | "ERROR" | "AUTOPLAY_BLOCKED"; message: string; videoUnavailable?: boolean };
 
 export interface YouTubePlayerHandle {
   releaseAudioTail?(): HTMLAudioElement | null;
@@ -251,6 +252,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
             if (!abandoned) latestSignal.current({
               type: "ERROR",
               message: explainYoutubeEmbedError(event.data),
+              videoUnavailable: [100,101,150].includes(Number(event.data)),
             });
           },
           onAutoplayBlocked: () => {

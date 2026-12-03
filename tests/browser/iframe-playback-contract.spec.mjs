@@ -79,6 +79,7 @@ test("iframe READY does not count as full-song PLAYING; actual player state does
   await expect(page.locator(".player-status")).not.toContainText("Playback: playing");
   await page.evaluate(()=>window.__breezzeTestPlayer.triggerPlaying());
   await expect(page.locator(".player-status")).toContainText("Playback: playing");
+  await expect(page.locator(".track-row .track-availability").first()).toHaveText("Video available");
   await page.getByRole("button",{name:"Pause",exact:true}).click();
   await expect(page.locator(".player-status")).toContainText("Playback: paused");
   await page.getByRole("button",{name:"Play",exact:true}).click();
@@ -94,6 +95,7 @@ test("YouTube embedding restriction stays inside Breezze and offers alternatives
     .toContainText(/Playback: error|Playback: blocked/);
   await expect(page.getByRole("button",{name:"Try Alternative QA Recording inside Breezze"}))
     .toBeVisible();
+  await expect(page.locator(".track-row .track-availability").first()).toHaveText("Unavailable");
   expect(page.url()).not.toContain("youtube.com");
   await page.getByRole("button",{name:"Try Alternative QA Recording inside Breezze"}).click();
   await expect(page.locator("[data-mock-iframe-mounted=true]")).toHaveAttribute("data-video-id",OTHER_ID);

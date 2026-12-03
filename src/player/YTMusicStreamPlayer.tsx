@@ -110,7 +110,13 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     const playing = () => { clearStall(); signal({ type: "PLAYING" }); };
     const paused = () => { if (element.paused) { clearStall(); signal({ type: "PAUSED" }); } };
     const waiting = () => { watchStall(); signal({ type: "BUFFERING" }); };
-    const ended = () => { clearStall(); signal({ type: "ENDED" }); };
+    const ended = () => {
+      clearStall();
+      const ranges = element.played;
+      const complete = kind === "audio" && Number.isFinite(element.duration) &&
+        ranges.length === 1 && ranges.start(0) <= 0.1 && ranges.end(0) >= element.duration - 0.1;
+      signal({ type: "ENDED", completeAudioSeconds: complete ? element.duration : undefined });
+    };
     const error = () => signal({
       type: "ERROR",
       message: "This media file could not play on this device. Check the format or try another file.",
