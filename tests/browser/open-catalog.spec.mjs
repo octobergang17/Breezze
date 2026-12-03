@@ -125,13 +125,15 @@ test("AutoMix overlaps two real audio elements and pausing stops both",async({pa
 
 test("pasted Archive item opens its licensed audio by exact ID and doesn't fetch unknown hosts",async({page})=>{
   const id="archive:linked-fixture", url="https://archive.org/download/linked-fixture/sample.wav";
-  let arbitrary=0, resolve=0, search=0;
+  let arbitrary=0, resolve=0;
+  const searchQueries=[];
   await page.setViewportSize({width:390,height:844});
   await page.route("https://example.org/**",route=>{arbitrary++;return route.abort();});
   await page.route(url,route=>route.fulfill({body:sampleWav(),contentType:"audio/wav"}));
   await page.route("**/api/v1/**",route=>{
-    const path=new URL(route.request().url()).pathname;
-    if(path.endsWith("/search"))search++;
+    const requestUrl=new URL(route.request().url());
+    const path=requestUrl.pathname;
+    if(path.endsWith("/search"))searchQueries.push(requestUrl.searchParams.get("q")||"");
     if(path.endsWith("/open-tracks/linked-fixture")){
       resolve++;
       return route.fulfill({json:{videoId:id,mode:"publisher_audio",status:"OPEN_LICENSED",
@@ -156,5 +158,7 @@ test("pasted Archive item opens its licensed audio by exact ID and doesn't fetch
   await expect.poll(()=>audio.evaluate(e=>e.currentTime)).toBeGreaterThan(0.1);
   await expect(page.getByRole("link",{name:"Recording license"})).toBeVisible();
   await expect(page.getByText("Linked original",{exact:true}).filter({visible:true}).first()).toBeVisible();
-  expect({arbitrary,resolve,search}).toEqual({arbitrary:0,resolve:1,search:0});
+  expect({arbitrary,resolve}).toEqual({arbitrary:0,resolve:1});
+  // Playback may seed artist discovery; pasted URLs must not become search terms.
+  expect(searchQueries.filter(q=>/https?:|linked-fixture|example[.]org/i.test(q))).toEqual([]);
 });
