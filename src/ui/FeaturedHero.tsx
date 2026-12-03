@@ -8,7 +8,7 @@ export function FeaturedHero({track,recent,liked,onPlay,onDiscover,onLike}: {
 }) {
   return <section className="hero premium-featured-hero" aria-label="Featured music">
     {track?.artwork && <ArtworkImage className="feature-cover" sizes="(max-width:920px) 85vw, (max-width:1500px) 60vw, 1000px" key={track.artwork} src={track.artwork}
-      alt="" fetchPriority="high" referrerPolicy="no-referrer"/>}
+      alt="" loading="eager" fetchPriority="high"/>}
     <div className="premium-featured-content">
       <span className="feature-label">{track ? recent ? "Listen again" : "In rotation" : "Your library"}</span>
       <h2>{track?.title || "Find your first song"}</h2>

@@ -106,29 +106,28 @@ class ProviderSongsTests(unittest.TestCase):
     def test_artist_full_songs_and_videos_follow_real_browse_pointers(self):
         for kind in ("songs", "videos"):
             with self.subTest(kind=kind):
-                self.client.calls.clear()
                 status, payload = dispatch(self.source,
                     "/v1/artist-releases/UCartist12345678?kind=" + kind)
                 self.assertEqual(status, 200)
                 self.assertEqual(payload["kind"], kind)
                 self.assertEqual(len(payload["results"]), 2)
-                self.assertEqual(self.client.calls[0], ("get_artist", "UCartist12345678"))
-                self.assertEqual(self.client.calls[1][0], "get_playlist")
-                self.assertEqual(self.client.calls[1][2], 100)
-                self.assertEqual(len(self.client.calls), 2)
+        self.assertEqual(self.client.calls[0], ("get_artist", "UCartist12345678"))
+        self.assertEqual(len(self.client.calls), 3)
+        self.assertTrue(all(call[0] == "get_playlist" and call[2] == 100
+                            for call in self.client.calls[1:]))
+        self.assertNotEqual(self.client.calls[1][1], self.client.calls[2][1])
 
     def test_artist_full_albums_and_singles_use_provider_params(self):
         for kind in ("albums", "singles"):
             with self.subTest(kind=kind):
-                self.client.calls.clear()
                 status, payload = dispatch(self.source,
                     "/v1/artist-releases/UCartist12345678?kind=" + kind)
                 self.assertEqual(status, 200)
                 self.assertEqual(payload["results"][0]["title"], "Real Album")
-                self.assertEqual(self.client.calls[0], ("get_artist", "UCartist12345678"))
-                self.assertEqual(self.client.calls[1],
-                    ("get_artist_albums", "UCartist12345678",
-                     "6gPTAUNwc0JDbndLYlFBQV", 100))
+        self.assertEqual(self.client.calls, [
+            ("get_artist", "UCartist12345678"),
+            ("get_artist_albums", "UCartist12345678", "6gPTAUNwc0JDbndLYlFBQV", 100),
+        ])
 
     def test_artist_more_rejects_unsafe_kind_and_unexpected_params(self):
         for path in (

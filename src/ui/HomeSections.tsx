@@ -1,3 +1,4 @@
+import { ArtworkImage } from "./ArtworkImage";
 import { AvailabilityBadge } from "./PlaybackAvailability";
 import { useState } from "react";
 import type { Track } from "../api/ytmusic";
@@ -6,7 +7,7 @@ import { iconUrl } from "./icons";
 
 function TileArtwork({track}: {track:Track}) {
   return track.artwork
-    ? <img src={track.artwork} alt="" loading="lazy" referrerPolicy="no-referrer"/>
+    ? <ArtworkImage src={track.artwork} sizes="160px"/>
     : <img src="/brand/breezze-symbol-white.svg" className="home-fallback-art" alt=""/>;
 }
 
@@ -112,7 +113,7 @@ export function HomeMixRail({mixes,onPlayMix,onSaveMix,savedIds,libraryFull}:{
         <span className="home-mix-art">
           {Array.from({length:4},(_,i)=><span className="home-mix-art-tile" key={i}>
             {mix.tracks[i]?.artwork
-              ? <img src={mix.tracks[i].artwork!} alt="" loading="lazy" referrerPolicy="no-referrer"/>
+              ? <ArtworkImage src={mix.tracks[i].artwork!} sizes="96px"/>
               : <img src="/brand/breezze-symbol-white.svg" alt="" className="home-fallback-art"/>}
           </span>)}
           <span className="breezze-mix-badge">Breezze AutoMix</span>

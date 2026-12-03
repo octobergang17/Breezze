@@ -1,21 +1,32 @@
 import { useEffect, useState } from "react";
+import { webpArtworkVariants } from "../domain/artworkFormats";
 
-/** Decode the next cover before fading between the two most recent covers. */
+/** Decode a bounded rendition of the next cover before fading it in. */
 export function AmbientArtwork({src}: {src: string}) {
   const [layers, setLayers] = useState<string[]>([]);
   useEffect(() => {
     let current = true;
     const cover = new Image();
     cover.referrerPolicy = "no-referrer";
+    cover.decoding = "async";
+    const variants = webpArtworkVariants(src);
+    const preferred = variants.find(({ width }) => !width || width >= 256)?.url ?? variants.at(-1)?.url ?? src;
+    let selected = preferred;
+    cover.onerror = () => {
+      if (selected !== src && current) {
+        selected = src;
+        cover.src = src;
+      }
+    };
     cover.onload = async () => {
       try { await cover.decode(); } catch { /* Already loaded on older WebViews. */ }
-      if (current) setLayers(old => old[0] === src ? old : [src,...old.slice(0,1)]);
+      if (current) setLayers(old => old[0] === selected ? old : [selected,...old.slice(0,1)]);
     };
-    cover.src = src;
-    return () => { current = false; cover.onload = null; };
+    cover.src = preferred;
+    return () => { current = false; cover.onload = null; cover.onerror = null; };
   }, [src]);
   return <div className="art-ambient" aria-hidden="true">
-    {layers.map((url,index) => <img key={url} src={url} alt="" referrerPolicy="no-referrer"
+    {layers.map((url,index) => <img key={url} src={url} alt="" decoding="async" referrerPolicy="no-referrer"
       className={index === 0 ? "visible" : ""}/>)}
   </div>;
 }

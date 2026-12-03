@@ -1,3 +1,4 @@
+import { ArtworkImage } from "./ArtworkImage";
 import type { LibraryPlaylist, LibraryTrack } from "../domain/localLibrary";
 
 export function PlaylistArtwork({playlist, tracks}: {
@@ -14,7 +15,7 @@ export function PlaylistArtwork({playlist, tracks}: {
   </span>;
   return <span className="playlist-mosaic" data-tiles={covers.length} aria-hidden="true">
     {covers.map((url, index) => <span className="mosaic-tile" key={index}>
-      <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer"/>
+      <ArtworkImage src={url} sizes="96px"/>
     </span>)}
   </span>;
 }

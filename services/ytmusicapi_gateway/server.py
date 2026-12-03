@@ -17,6 +17,7 @@ from threading import BoundedSemaphore, Lock
 from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
 from .public_cache import PublicMetadataCache
+from .discovery_jobs import DiscoveryRefreshQueue
 from .operations import RequestBudget, RedisRequestBudget, QuotaUnavailable, CircuitBreaker, CircuitOpen, request_event
 from .recording_audio import RecordingGrant, load_recording_grants
 from .sentry_optional import init_sentry, capture_gateway_error
@@ -44,6 +45,8 @@ def dispatch(source: YTMusicSource, target: str, *,
              playback_source: YTMusicSource | None = None,
              recording_grants: dict[str, RecordingGrant] | None = None,
              cache_stats: dict | None = None) -> tuple[int, object]:
+    from .catalog_pages import parse_page
+
     try:
         uri = urlsplit(target)
         if uri.scheme or uri.netloc or uri.fragment:
@@ -60,8 +63,8 @@ def dispatch(source: YTMusicSource, target: str, *,
             "/ready": frozenset(),
             "/metrics": frozenset(),
             "/v1/catalog-status": frozenset(),
-            "/v1/search": frozenset(("q", "filter")),
-            "/v1/open-tracks/search": frozenset(("q","rights")),
+            "/v1/search": frozenset(("q", "filter", "page", "pageSize")),
+            "/v1/open-tracks/search": frozenset(("q", "rights", "page", "pageSize")),
             "/v1/suggestions": frozenset(("q",)),
             "/v1/home": frozenset(("limit",)),
             "/v1/explore": frozenset(),
@@ -101,9 +104,13 @@ def dispatch(source: YTMusicSource, target: str, *,
             adapter = getattr(source, "audio_fallback", None)
             if adapter is None:
                 return 503, {"error": "Open catalog is not configured"}
-            if "rights" in q:
-                if one("rights") != "public-domain":
-                    raise ProviderInputError("Invalid open catalog rights filter")
+            public_domain = "rights" in q
+            if public_domain and one("rights") != "public-domain":
+                raise ProviderInputError("Invalid open catalog rights filter")
+            if "page" in q or "pageSize" in q:
+                page, size = parse_page(one("page", "1"), one("pageSize", "12"))
+                return 200, adapter.search_public_page(one("q"), page=page, size=size, public_domain_only=public_domain)
+            if public_domain:
                 return 200, adapter.search_public(one("q"), public_domain_only=True)
             return 200, adapter.search_public(one("q"))
         if uri.path.startswith("/v1/open-tracks/"):
@@ -115,6 +122,9 @@ def dispatch(source: YTMusicSource, target: str, *,
             recording = adapter.playback_public(uri.path[len("/v1/open-tracks/"):])
             return (200, recording) if recording else (404, {"error": "Open recording is not available"})
         if uri.path == "/v1/search":
+            if "page" in q or "pageSize" in q:
+                page, size = parse_page(one("page", "1"), one("pageSize", "12"))
+                return 200, source.search_page(one("q"), one("filter", None), page, size)
             return 200, source.search(one("q"), one("filter", None))
         if uri.path == "/v1/suggestions":
             return 200, source.suggestions(one("q"))
@@ -230,10 +240,44 @@ def make_handler(source: YTMusicSource, *,
     if type(max_response_bytes) is not int or not 65536 <= max_response_bytes <= 8_000_000:
         raise ValueError("max_response_bytes must be between 65536 and 8000000")
     slots = BoundedSemaphore(max_upstream)
-    cache = PublicMetadataCache()
+    # One refresh may borrow otherwise available upstream capacity. With one
+    # slot the foreground must keep exclusive use, so disable stale serving.
+    cache = PublicMetadataCache(
+        max_item_bytes=min(750_000, max_response_bytes),
+        stale_seconds=120 if max_upstream > 1 else 0,
+    )
     metrics = GatewayMetrics()
     budget = shared_budget if shared_budget is not None else RequestBudget(requests_per_minute, request_burst)
     circuit = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
+
+    def request_upstream(target):
+        if not circuit.allow():
+            return 503, {"error": "Music provider circuit open. Retry shortly."}
+        try:
+            status, result = dispatch(source, target, recording_grants=recording_grants)
+            if status == 200:
+                circuit.record_success()
+            elif status >= 500 or status == 429:
+                circuit.record_failure()
+            else:
+                circuit.release_probe()
+            return status, result
+        except Exception:
+            circuit.record_failure()
+            return 500, {"error": "Unexpected gateway error"}
+
+    def refresh_public_metadata(target):
+        if not cache.refreshable(target) or not slots.acquire(blocking=False):
+            return None
+        try:
+            status, result = request_upstream(target)
+            if status != 200:
+                return False
+            return True if cache.put(target, result, only_if_stale=True) else None
+        finally:
+            slots.release()
+
+    discovery_jobs = DiscoveryRefreshQueue(refresh_public_metadata)
 
     def quota_status():
         try:
@@ -262,6 +306,8 @@ def make_handler(source: YTMusicSource, *,
             auth_slots.release()
 
     class Handler(BaseHTTPRequestHandler):
+        close_discovery_jobs = staticmethod(discovery_jobs.close)
+
         def _deny_method(self):
             body = b'{"error":"Method not allowed"}'
             self.send_response(405)
@@ -346,6 +392,7 @@ def make_handler(source: YTMusicSource, *,
                     "gateway": "breezze-public-metadata",
                     "metrics": metrics.snapshot(),
                     "cache": cache.stats(),
+                    "discoveryRefresh": discovery_jobs.stats(),
                     "quota": {
                         "limit": budget.limit(),
                         "remaining": budget.remaining(),
@@ -369,29 +416,20 @@ def make_handler(source: YTMusicSource, *,
             elif (self.path.startswith("/v1/playback/") and
                   (master := publisher_playback(recording_grants, self.path[len("/v1/playback/"):]))):
                 status, result = 200, master
-            elif (cached := cache.get(self.path)) is not None:
-                status, result = 200, cached
+            elif (cached := cache.lookup(self.path, allow_stale=True)) is not None:
+                result, stale = cached
+                status = 200
                 cache_hit = True
+                if stale:
+                    discovery_jobs.submit(self.path)
             elif not slots.acquire(blocking=False):
                 busy = True
                 status, result = 503, {"error": "Music gateway is busy. Retry shortly."}
             else:
                 try:
-                    if not circuit.allow():
-                        busy = True
-                        status, result = 503, {"error": "Music provider circuit open. Retry shortly."}
-                    else:
-                        status, result = dispatch(source, self.path, recording_grants=recording_grants)
-                        if status == 200:
-                            circuit.record_success()
-                            cache.put(self.path, result)
-                        elif status >= 500 or status == 429:
-                            circuit.record_failure()
-                        else:
-                            circuit.release_probe()
-                except Exception:
-                    circuit.record_failure()
-                    status, result = 500, {"error": "Unexpected gateway error"}
+                    status, result = request_upstream(self.path)
+                    if status == 200:
+                        cache.put(self.path, result)
                 finally:
                     slots.release()
 
@@ -493,6 +531,9 @@ def main():
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
+        pass
+    finally:
+        handler.close_discovery_jobs()
         httpd.server_close()
 
 

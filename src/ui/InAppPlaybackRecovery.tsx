@@ -1,3 +1,4 @@
+import { ArtworkImage } from "./ArtworkImage";
 import type { CatalogCard, Track } from "../api/ytmusic";
 import { iconUrl } from "./icons";
 
@@ -35,7 +36,7 @@ export function InAppPlaybackRecovery({
           <button type="button" className="in-app-recovery-result"
             onClick={()=>onChoose(card)} aria-label={"Try "+card.title+" inside Breezze"}>
             <span className="in-app-recovery-cover">
-              {card.artwork?<img src={card.artwork} alt="" loading="lazy" referrerPolicy="no-referrer"/>:
+              {card.artwork?<ArtworkImage src={card.artwork} sizes="96px"/>:
                 <img className="in-app-recovery-fallback" src="/brand/breezze-symbol-white.svg" alt=""/>}
             </span>
             <span className="in-app-recovery-text">

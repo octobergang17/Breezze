@@ -35,6 +35,15 @@ jobs:
           asset="$(curl -fsS -u "breezze:$password" http://127.0.0.1:18080/ | grep -oE '/assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8,}[.](js|css)' | head -n 1)"
           test -n "$asset"
           curl -fsSI "http://127.0.0.1:18080$asset" | grep -i 'cache-control: public, max-age=31536000, immutable'
+          curl -fsS -H 'Accept-Encoding: gzip' -D /tmp/breezze-static-headers -o /dev/null "http://127.0.0.1:18080$asset"
+          grep -Ei '^content-encoding: gzip' /tmp/breezze-static-headers
+          grep -Ei '^vary:.*accept-encoding' /tmp/breezze-static-headers
+          curl -fsSI http://127.0.0.1:18080/brand/breezze-logo-white.svg | grep -Ei '^cache-control: public, max-age=3600'
+          curl -fsSI http://127.0.0.1:18080/brand/breezze-logo-white.svg | grep -Ei '^content-type: image/svg[+]xml'
+          for missing in /assets/missing-aBcDeF12.webp /brand/nonexistent.svg; do
+            test "$(curl -sS -D /tmp/breezze-static-headers -o /dev/null -w '%{http_code}' "http://127.0.0.1:18080$missing")" = 404
+            grep -Ei '^cache-control: no-store' /tmp/breezze-static-headers
+          done
           curl -fsSI -u "breezze:$password" http://127.0.0.1:18080/ | grep -i 'cache-control: private, no-store'
           # Bounded local load: unknown routes do not call the upstream provider.
           export password

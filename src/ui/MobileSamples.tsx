@@ -1,6 +1,8 @@
+import { ArtworkImage } from "./ArtworkImage";
 import { useRef, useState } from "react";
 import type { CatalogCard, Track } from "../api/ytmusic";
 import { iconUrl } from "./icons";
+import { LoadingSample } from "./LoadingSkeleton";
 
 const ID=/^[A-Za-z0-9_-]{11}$/;
 export function sampleToTrack(card:CatalogCard):Track|null {
@@ -41,9 +43,8 @@ export function MobileSamples({cards,loading,error,onPlay,onLike,liked,onBrowse,
     </div>
     {error&&<div className="samples-error" role="alert">{error}
       <button type="button" onClick={onRetry}>Retry videos</button></div>}
-    {!item ? <div className="samples-empty">
-      {loading?<p role="status">Finding videos…</p>:
-        <p>No videos to show yet.</p>}
+    {!item ? loading?<LoadingSample/>:<div className="samples-empty">
+      {!error&&<p>No videos to show yet.</p>}
       <button type="button" onClick={onBrowse}>Explore music</button>
     </div> : <>
       <div className="samples-viewport" role="region" tabIndex={0}
@@ -65,10 +66,10 @@ export function MobileSamples({cards,loading,error,onPlay,onLike,liked,onBrowse,
         }}>
         <article className="sample-story" aria-live="polite" key={item.id}>
           <div className="sample-story-backdrop" aria-hidden="true">
-            {item.artwork&&<img src={item.artwork} alt="" referrerPolicy="no-referrer"/>}
+            {item.artwork&&<ArtworkImage src={item.artwork} sizes="70vw" loading="eager"/>}
           </div>
           <div className="sample-story-cover">
-            {item.artwork?<img src={item.artwork} alt="" referrerPolicy="no-referrer"/>:
+            {item.artwork?<ArtworkImage src={item.artwork} sizes="70vw" loading="eager"/>:
               <img src="/brand/breezze-symbol-white.svg" alt="" className="sample-story-mark"/>}
           </div>
           <div className="sample-story-content">
