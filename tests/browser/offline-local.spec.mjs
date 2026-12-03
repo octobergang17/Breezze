@@ -102,6 +102,30 @@ test("own audio file persists offline and plays only inside Breezze",async({page
   await expect(row).toHaveCount(0);
 });
 
+test("opt-in spatial audio keeps a single graph for a local recording", async ({page}) => {
+  await page.setViewportSize({width:375,height:812});
+  await page.addInitScript(() => {
+    localStorage.setItem("breezze.spatialMode", "wide");
+    window.breezzeMediaGraphCount = 0;
+    const createSource = AudioContext.prototype.createMediaElementSource;
+    AudioContext.prototype.createMediaElementSource = function(element) {
+      window.breezzeMediaGraphCount++;
+      return createSource.call(this, element);
+    };
+  });
+  await page.route("**/api/v1/**",route=>route.fulfill({json:[]}));
+  await page.goto("/");
+  await openOfflineLibrary(page);
+  await page.getByLabel("Choose your own audio or video file").setInputFiles({
+    name:"Spatial Regression.wav", mimeType:"audio/wav", buffer:ownToneWav(),
+  });
+  await page.locator(".offline-library-row").getByRole("button",{name:"Play in Breezze"}).click();
+  const audio = page.locator(".breezze-native-surface audio");
+  await expect(audio).toHaveAttribute("src", /^blob:/);
+  await expect.poll(() => audio.evaluate(element => element.currentTime)).toBeGreaterThan(0.15);
+  expect(await page.evaluate(() => window.breezzeMediaGraphCount)).toBe(1);
+});
+
 test("Commons admits the CC0 recording and plays the saved bytes",async({page})=>{
   const bytes=ownToneWav();
   const media="https://upload.wikimedia.org/example.wav";

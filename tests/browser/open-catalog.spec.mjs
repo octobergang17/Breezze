@@ -20,6 +20,15 @@ test("open licensed catalog uses native Archive ID, direct audio and Next",async
   const ids=[first,second];
   const urls=ids.map(id=>"https://archive.org/download/"+id.slice(8)+"/sample.wav");
   let youtubeMediaRequests=0;
+  await page.addInitScript(() => {
+    localStorage.setItem("breezze.spatialMode", "wide");
+    window.breezzeMediaGraphCount = 0;
+    const createSource = AudioContext.prototype.createMediaElementSource;
+    AudioContext.prototype.createMediaElementSource = function(element) {
+      window.breezzeMediaGraphCount++;
+      return createSource.call(this, element);
+    };
+  });
   await page.route("https://www.youtube.com/iframe_api",route=>{
     youtubeMediaRequests++;return route.abort();
   });
@@ -72,4 +81,5 @@ test("open licensed catalog uses native Archive ID, direct audio and Next",async
   await expect(page.locator(".player-status")).toContainText("Playback: playing");
   await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeGreaterThan(0.15);
   expect(youtubeMediaRequests).toBe(0);
+  expect(await page.evaluate(() => window.breezzeMediaGraphCount)).toBe(0);
 });

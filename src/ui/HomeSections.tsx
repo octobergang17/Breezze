@@ -95,8 +95,9 @@ export function HomeQuickPicks({tracks,pinned,onPlay,onPin,onPlayAll}:{
   </section>;
 }
 
-export function HomeMixRail({mixes,onPlayMix}:{
-  mixes:HomeMix<Track>[];onPlayMix:(tracks:Track[])=>void;
+export function HomeMixRail({mixes,onPlayMix,onSaveMix,savedIds,libraryFull}:{
+  mixes:HomeMix<Track>[];onPlayMix:(mix:HomeMix<Track>)=>void;
+  onSaveMix:(mix:HomeMix<Track>)=>void; savedIds:readonly string[]; libraryFull:boolean;
 }) {
   if(!mixes.length) return null;
   return <section className="home-mix-rail" aria-labelledby="home-mix-title">
@@ -104,8 +105,8 @@ export function HomeMixRail({mixes,onPlayMix}:{
       <h2 id="home-mix-title">Mixed for you</h2>
     </div></div>
     <div className="home-mix-scroll">
-      {mixes.map(mix=><button type="button" className={"home-mix-card mix-"+mix.id}
-        key={mix.id} onClick={()=>onPlayMix(mix.tracks)}
+      {mixes.map(mix=><div className="mix-entry" key={mix.id}><button type="button" className={"home-mix-card mix-"+mix.id}
+        onClick={()=>onPlayMix(mix)}
         aria-label={"Play "+mix.title+", "+mix.tracks.length+" tracks"}>
         <span className="home-mix-art">
           {Array.from({length:4},(_,i)=><span className="home-mix-art-tile" key={i}>
@@ -113,10 +114,17 @@ export function HomeMixRail({mixes,onPlayMix}:{
               ? <img src={mix.tracks[i].artwork!} alt="" loading="lazy" referrerPolicy="no-referrer"/>
               : <img src="/brand/breezze-symbol-white.svg" alt="" className="home-fallback-art"/>}
           </span>)}
+          <span className="breezze-mix-badge">Breezze AutoMix</span>
           <span className="home-mix-play"><img src={iconUrl("play")} alt=""/></span>
         </span>
         <strong>{mix.title}</strong><small>{mix.description}</small>
-      </button>)}
+      </button>
+        <button type="button" className="action mix-library-action"
+          disabled={libraryFull && !savedIds.includes("breezze-mix-"+mix.id)}
+          aria-label={ (savedIds.includes("breezze-mix-"+mix.id) ? "Open " : "Save ") + mix.title }
+          onClick={()=>onSaveMix(mix)}>
+          {savedIds.includes("breezze-mix-"+mix.id) ? "Open in Library" : libraryFull ? "Library full" : "Save playlist"}
+        </button></div>)}
     </div>
   </section>;
 }

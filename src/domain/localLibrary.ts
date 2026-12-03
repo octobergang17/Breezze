@@ -252,6 +252,18 @@ export function saveRecapPlaylist(library:LocalLibrary, year:number, tracks:Libr
   }));
   return next;
 }
+export function saveHomeMix(library: LocalLibrary, mixId: string, title: string, tracks: LibraryTrack[]): LocalLibrary {
+  const id = "breezze-mix-" + mixId;
+  const valid = tracks.filter(allowedTrack).slice(0, 100);
+  if (!valid.length) return library;
+  return updateActive(library, profile => {
+    if (profile.playlists.length >= 150 || profile.playlists.some(list => list.id === id)) return profile;
+    const ids = new Set(valid.map(track => track.id));
+    return { ...profile, playlists: [...profile.playlists, {
+      id, name: title, trackIds: [...ids], createdAt: Date.now(),
+    }], savedTracks: [...valid, ...profile.savedTracks.filter(track => !ids.has(track.id))].slice(0, 1000) };
+  });
+}
 export function clearHistory(library: LocalLibrary): LocalLibrary {
   return updateActive(library, p => ({ ...p, history: [], signals: [], recap: [] }));
 }

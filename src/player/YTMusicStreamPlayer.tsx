@@ -3,7 +3,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { MediaDescriptor } from "../api/ytmusic";
 import type { YouTubePlayerHandle, YouTubePlayerSignal } from "./YouTubePlayer";
 import { clampPlayerVolume } from "../domain/playerVolume";
-import { attachSpatialAudio, loadSpatialMode, type SpatialAudioHandle } from "./spatialAudio";
+import { attachSpatialAudio, isLocalSpatialAudioSource, loadSpatialMode, type SpatialAudioHandle } from "./spatialAudio";
 
 /** Shared HTML media renderer for catalog audio, publisher masters, and local media. */
 export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
@@ -19,7 +19,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   stream, kind, startSeconds = 0, volume = 100, artwork, spatialEnabled = true, onSignal,
 }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
-  const spatialRef = useRef<SpatialAudioHandle | null>(null);
+  const spatialRef = useRef<{ element: HTMLMediaElement; handle: SpatialAudioHandle; lease: object } | null>(null);
   const notifyRef = useRef(onSignal);
   notifyRef.current = onSignal;
   useEffect(() => {
@@ -101,14 +101,6 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     ];
     handlers.forEach(([event, fn]) => element.addEventListener(event, fn));
 
-    // Spatial enhancement only for audio. CORS-blocked streams skip silently.
-    // Do not set crossOrigin on the element — that would break non-CORS sources.
-    spatialRef.current?.dispose();
-    spatialRef.current = null;
-    if (kind === "audio" && spatialEnabled) {
-      spatialRef.current = attachSpatialAudio(element, loadSpatialMode());
-    }
-
     if (element.readyState >= 1) ready();
     void element.play().catch(error => {
       if (!(error instanceof DOMException && error.name === "AbortError")) signal(playFailure(error));
@@ -118,17 +110,43 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       clearStall();
       handlers.forEach(([event, fn]) => element.removeEventListener(event, fn));
       element.pause();
-      spatialRef.current?.dispose();
-      spatialRef.current = null;
     };
   }, [stream.url, kind, startSeconds, spatialEnabled]);
+
+  useEffect(() => {
+    const element = mediaRef.current;
+    if (kind !== "audio" || !spatialEnabled || !element
+        || !isLocalSpatialAudioSource(stream.url, window.location.origin)) return;
+    const mode = loadSpatialMode();
+    if (mode === "off") return;
+    const lease = {};
+    let graph = spatialRef.current;
+    if (graph?.element !== element) {
+      graph?.handle.dispose();
+      graph = { element, handle: attachSpatialAudio(element, mode), lease };
+      spatialRef.current = graph;
+    } else {
+      graph.lease = lease;
+    }
+    const attached = graph;
+    return () => {
+      // StrictMode immediately sets effects up again on the same element.
+      // Closing its context in that cleanup would permanently mute it.
+      queueMicrotask(() => {
+        if (spatialRef.current === attached && attached.lease === lease) {
+          attached.handle.dispose();
+          spatialRef.current = null;
+        }
+      });
+    };
+  }, [stream.url, kind, spatialEnabled]);
 
   return <div className={"breezze-native-surface " + (kind === "audio" ? "audio-only" : "video-mode")}
     aria-label={kind === "audio" ? "Song playback" : "Video playback"}>
     {kind === "video"
       ? <video key={stream.url} ref={el => { mediaRef.current = el; }}
           src={stream.url} controls playsInline preload="metadata"/>
-      : <audio key={stream.url} ref={el => { mediaRef.current = el; }}
+      : <audio key={JSON.stringify([stream.url, spatialEnabled])} ref={el => { mediaRef.current = el; }}
           src={stream.url} preload="metadata"/>}
     {kind === "audio" && <div className="audio-visualization" aria-hidden="true">
       <ArtworkImage sizes="(max-width:800px) 86vw, 620px" className={artwork?"now-cover":"now-mark"} src={artwork || "/brand/breezze-symbol-white.svg"} alt="" referrerPolicy="no-referrer"/>

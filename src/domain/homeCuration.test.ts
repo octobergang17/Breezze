@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeHomeMixes, quickPickTracks, speedDialTracks, uniqueHomeTracks,
+import { autoMixOrder, makeHomeMixes, quickPickTracks, speedDialTracks, uniqueHomeTracks,
   type HomeTrack } from "./homeCuration.ts";
 const a: HomeTrack = {id:"dQw4w9WgXcQ",title:"One",artist:"Artist A",artwork:"https://example.test/a.jpg"};
 const b: HomeTrack = {id:"RgKAFK5djSk",title:"Two",artist:"Artist B",artwork:null};
@@ -36,4 +36,11 @@ test("no previous user leaks into mixes when new profile is empty",()=>{
     fresh:[c],publicDiscovery:[d],signals:[],following:[]});
   assert.deepEqual(fresh.map(m=>m.id),["discover","fresh"]);
   assert.ok(fresh.every(m=>m.tracks.every(t=>t.id!==a.id)));
+});
+
+test("AutoMix keeps track metadata, separates artists and accepts open-catalog pins",()=>{
+  const archive = {...b,id:"archive:artist-open",artist:a.artist};
+  assert.deepEqual(autoMixOrder([a,archive,c,a]),[a,c,archive]);
+  assert.deepEqual(speedDialTracks([archive.id],[archive],[],[]),[archive]);
+  assert.deepEqual(autoMixOrder([archive]),[archive]);
 });

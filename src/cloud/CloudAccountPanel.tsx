@@ -18,10 +18,12 @@ export function CloudAccountPanel({library,onRestore}:{
   useEffect(()=>{
     if(!client)return;
     let alive=true;
+    let sessionChanged=false;
     void client.auth.getUser().then(({data})=>{
-      if(alive)setUser(data.user??null);
-    }).catch(()=>{if(alive)setUser(null)});
+      if(alive && !sessionChanged)setUser(data.user??null);
+    }).catch(()=>{if(alive && !sessionChanged)setUser(null)});
     const {data}=client.auth.onAuthStateChange((_event,session)=>{
+      sessionChanged=true;
       if(alive)setUser(session?.user??null);
     });
     return ()=>{alive=false;data.subscription.unsubscribe()};

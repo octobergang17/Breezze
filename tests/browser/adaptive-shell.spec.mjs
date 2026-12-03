@@ -380,3 +380,22 @@ test("first launch remains usable on WebViews without native modal dialogs",asyn
   await expect(page.locator("main")).not.toHaveAttribute("aria-hidden","true");
   await expect(page.getByRole("heading",{name:"Listen now"})).toBeVisible();
 });
+
+test("a Home AutoMix opens as an editable Library playlist and plays its own queue",async({page})=>{
+  await installMockCatalog(page);
+  await page.goto("/");
+  const onboarding=page.getByRole("button",{name:"Explore everything"});
+  if(await onboarding.isVisible()) await onboarding.click();
+  await page.getByRole("button",{name:"Save Discover Mix",exact:true}).click();
+  const detail=page.locator(".playlist-detail");
+  await expect(detail.getByRole("heading",{name:"Discover Mix"})).toBeVisible();
+  const rows=detail.locator(".playlist-track");
+  const count=await rows.count();
+  expect(count).toBeGreaterThan(1);
+  await detail.getByRole("button",{name:"Play AutoMix"}).click();
+  await page.getByRole("button",{name:"Show queue",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Next track",exact:true})).toBeEnabled();
+  await page.reload();
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem("breezze.v8.local-accounts"))
+    .profiles[0].playlists.filter(p=>p.id==="breezze-mix-discover").length)).toBe(1);
+});

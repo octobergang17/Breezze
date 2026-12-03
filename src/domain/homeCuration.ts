@@ -1,6 +1,7 @@
 /** Deterministic Home shelves assembled from real ytmusicapi track metadata.
  * No preselected video IDs, invented playlists, music bytes or third-party feeds.
  */
+import { isCatalogTrackId } from "./providerTrackId.ts";
 import { rankRecommendations, type ListeningSignal, type RecommendationTrack } from "./recommendations.ts";
 
 export interface HomeTrack extends RecommendationTrack {
@@ -13,19 +14,33 @@ export interface HomeMix<T extends HomeTrack> {
   description: string;
   tracks: T[];
 }
-const ID = /^[A-Za-z0-9_-]{11}$/;
+
 
 /** A user can replay pinned and previously listened songs without a provider account. */
 export function uniqueHomeTracks<T extends HomeTrack>(source: readonly T[], limit = 60): T[] {
   const seen = new Set<string>();
   const result: T[] = [];
+  if (limit <= 0) return result;
   for (const item of source) {
-    if (!item || !ID.test(item.id) || !item.title?.trim() || seen.has(item.id)) continue;
+    if (!item || !isCatalogTrackId(item.id) || !item.title?.trim() || seen.has(item.id)) continue;
     seen.add(item.id);
     result.push(item);
     if (result.length >= Math.max(0, limit)) break;
   }
   return result;
+}
+/** Keep the opening track and separate consecutive artists when the queue allows it. */
+export function autoMixOrder<T extends HomeTrack>(tracks: readonly T[]): T[] {
+  const remaining = uniqueHomeTracks(tracks, 100);
+  const ordered: T[] = [];
+  let lastArtist = "";
+  while (remaining.length) {
+    const other = remaining.findIndex(track => track.artist.trim().toLowerCase() !== lastArtist);
+    const [track] = remaining.splice(ordered.length ? Math.max(0, other) : 0, 1);
+    ordered.push(track);
+    lastArtist = track.artist.trim().toLowerCase();
+  }
+  return ordered;
 }
 export function speedDialTracks<T extends HomeTrack>(
   pinned: readonly string[], saved: readonly T[], history: readonly T[],

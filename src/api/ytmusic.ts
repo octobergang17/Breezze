@@ -315,12 +315,12 @@ function publicEmbedAttempt(id: string): Playback {
  * the optional catalog API is slow, down or unavailable in a native build.
  * Experimental direct format descriptors still require a working backend.
  */
-export async function getPlaybackOrGuest(id: string): Promise<Playback> {
+export async function getPlaybackOrGuest(id: string, signal?: AbortSignal): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
   if (import.meta.env?.VITE_BREEZZE_PREFER_DIRECT_MEDIA === "1") {
     try {
-      return await getPlayback(id, true);
-    } catch { /* direct player data unavailable; public iframe is independent */ }
+      return await getPlayback(id, true, signal);
+    } catch { signal?.throwIfAborted(); /* public iframe is independent */ }
   }
   return publicEmbedAttempt(id);
 }
@@ -330,17 +330,17 @@ export async function getGuestPlayback(id: string): Promise<Playback> {
   return parsePlayback(id, await getJson("/v1/playback/" + id + "?guest=1"));
 }
 
-export async function getPlayback(id: string, catalogOnly = false): Promise<Playback> {
+export async function getPlayback(id: string, catalogOnly = false, signal?: AbortSignal): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
-  return parsePlayback(id, await getJson("/v1/playback/" + id + (catalogOnly ? "?catalog=1" : "")));
+  return parsePlayback(id, await getJson("/v1/playback/" + id + (catalogOnly ? "?catalog=1" : ""), signal));
 }
 
 
 /** Standalone open-license tracks from Internet Archive (no YT track matching). */
-export async function searchOpenTracks(query: string, signal?: AbortSignal): Promise<Track[]> {
+export async function searchOpenTracks(query: string, signal?: AbortSignal, publicDomainOnly = false): Promise<Track[]> {
   const text = query.trim();
   if (!text || text.length > 120) return [];
-  const raw = await getJson("/v1/open-tracks/search?q=" + encodeURIComponent(text), signal);
+  const raw = await getJson("/v1/open-tracks/search?q=" + encodeURIComponent(text) + (publicDomainOnly ? "&rights=public-domain" : ""), signal);
   if (!Array.isArray(raw)) throw new Error("Invalid open music search response");
   const seen = new Set<string>();
   return raw.slice(0, 30).flatMap(value => {
@@ -357,16 +357,16 @@ export async function searchOpenTracks(query: string, signal?: AbortSignal): Pro
 }
 
 /** Revalidate open license and file metadata at the moment Play is selected. */
-export async function getOpenTrackPlayback(id: string): Promise<Playback> {
+export async function getOpenTrackPlayback(id: string, signal?: AbortSignal): Promise<Playback> {
   const identifier = archiveIdentifier(id);
   if (!identifier) throw new Error("Invalid open music track");
-  return parsePlayback(id, await getJson("/v1/open-tracks/" + identifier));
+  return parsePlayback(id, await getJson("/v1/open-tracks/" + identifier, signal));
 }
 
 /** Request the lazy, no-credentials open-license fallback after primary audio fails. */
-export async function getOpenAudioPlayback(id: string): Promise<Playback> {
+export async function getOpenAudioPlayback(id: string, signal?: AbortSignal): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
-  return parsePlayback(id, await getJson("/v1/playback/" + id + "?open-audio=1"));
+  return parsePlayback(id, await getJson("/v1/playback/" + id + "?open-audio=1", signal));
 }
 
 function publisherHttps(value: unknown): string | null {
