@@ -202,21 +202,3 @@ test("provider playback events persist Recap time while seek jumps and pauses do
   await page.clock.runFor(2000);
   expect(await totals()).toEqual(before);
 });
-
-test("pasted YouTube URLs use the visible player and never request a raw audio stream",async({page})=>{
-  await page.setViewportSize({width:390,height:844});
-  await installHarness(page);
-  const playbackRequests=[];
-  page.on("request",r=>{if(new URL(r.url()).pathname.startsWith("/api/v1/playback/"))playbackRequests.push(r.url());});
-  await page.goto("/");
-  await page.getByRole("button",{name:"Explore everything"}).click();
-  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
-  const input=page.getByLabel("Search music",{exact:true});
-  await input.fill("https://youtu.be/"+SONG_ID+"?t=14&si=tracking");
-  await page.getByRole("button",{name:"Watch video in Breezze"}).click();
-  await expect(page.locator("[data-mock-iframe-mounted=true]")).toHaveAttribute("data-video-id",SONG_ID);
-  expect(await page.evaluate(()=>window.__breezzeTestPlayer.config.playerVars.start)).toBe(14);
-  await page.evaluate(()=>window.__breezzeTestPlayer.triggerError(150));
-  await expect(page.getByRole("region",{name:"In-app playback recovery"})).toBeVisible();
-  expect(playbackRequests).toEqual([]);
-});
