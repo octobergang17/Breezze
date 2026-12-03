@@ -15,6 +15,7 @@ function setup() {
       calls.push(["local",id,profile]);
       return {entry:{id,kind:"audio",mimeType:"audio/mpeg"},blob:new Blob(["fixture"])};
     },
+    commons:{search:async()=>[],playback:async()=>({mode:"publisher_audio"})},
     archive:{
       search:async(q,s)=>{calls.push(["archive search",q,s]);return [];},
       playback:async(id,s)=>{

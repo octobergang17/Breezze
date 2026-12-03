@@ -7,7 +7,7 @@ import { recapMetadata, type RecapMetadata } from "../domain/recapMetadata.ts";
 export interface Track extends RecapMetadata {
   id: string;
   /** Only user-imported device files set this; provider IDs are unchanged. */
-  source?: "local" | "internet_archive";
+  source?: "local" | "internet_archive" | "wikimedia_commons";
   recordingKind?: "song" | "video" | "episode";
   title: string;
   artist: string;
@@ -20,7 +20,7 @@ export interface PublisherAudio extends MediaDescriptor {
   credit: string;
   sourceUrl: string;
   licenseUrl: string;
-  sourceProvider?: "internet_archive";
+  sourceProvider?: "internet_archive" | "wikimedia_commons";
 }
 export type Playback = {
   publisherAudio?: PublisherAudio;

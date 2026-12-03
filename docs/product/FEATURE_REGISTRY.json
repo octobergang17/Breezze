@@ -2,7 +2,7 @@
   "schemaVersion": "1.0.0",
   "lastUpdated": "2026-12-03",
   "project": "Breezze",
-  "sourcePolicy": "sigma67/ytmusicapi only; no paid Breezze subscription; no media storage",
+  "sourcePolicy": "YouTube Music discovery through ytmusicapi, Archive and Wikimedia Commons open recordings, and user-owned local media. Breezze does not host a music catalog.",
   "trackingPolicy": "planned is not implemented; gates require automated and real-device evidence",
   "states": [
     "planned",
@@ -68,8 +68,8 @@
       "domain": "playback",
       "phase": "P3",
       "feasibility": "conditional",
-      "implementation_status": "planned",
-      "notes": "Available only for controllable, gapless/native sources; cannot process protected embeds."
+      "implementation_status": "in_progress",
+      "notes": "AutoMix crossfades eligible direct audio for three seconds on players with independent volume control. Gapless decoding and loudness normalization remain planned."
     },
     {
       "id": "aud-07",

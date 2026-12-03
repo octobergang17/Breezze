@@ -1,8 +1,8 @@
 import type { Track } from "../api/ytmusic.ts";
-import { isArchiveTrackId, isCatalogTrackId } from "./providerTrackId.ts";
+import { isArchiveTrackId, isCommonsTrackId, isCatalogTrackId } from "./providerTrackId.ts";
 import { transportCandidates, type PlaybackFormats, type TransportCandidate } from "./playbackRecovery.ts";
 
-export type SearchMusicProvider = "ytmusic" | "internet_archive";
+export type SearchMusicProvider = "ytmusic" | "internet_archive" | "wikimedia_commons";
 export type PlaybackProvider = SearchMusicProvider | "local";
 export type PlaybackStage = "primary" | "catalog-only" | "open-audio";
 type Kind = "audio" | "video";
@@ -18,6 +18,7 @@ type ResolverDeps = {
     video(id: string, signal?: AbortSignal): Promise<CatalogPlayback>;
     openAudio(id: string, signal?: AbortSignal): Promise<CatalogPlayback>;
   };
+  commons: {search:CatalogSearch; playback(id:string, signal?:AbortSignal):Promise<CatalogPlayback>};
   archive: {
     search: (query: string, signal?: AbortSignal, publicDomainOnly?: boolean) => Promise<Track[]>;
     playback(id: string, signal?: AbortSignal): Promise<CatalogPlayback>;
@@ -37,6 +38,7 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
   return {
     search(provider: SearchMusicProvider, query: string, signal?: AbortSignal, publicDomainOnly = false) {
       signal?.throwIfAborted();
+      if(provider==="wikimedia_commons")return deps.commons.search(query,signal);
       return provider === "internet_archive" ? deps.archive.search(query, signal, publicDomainOnly) : deps.youtube.search(query, signal);
     },
     async resolve({id, profileId, mode, stage = "primary", signal, canDecode}: ResolveRequest): Promise<ResolvedPlayback> {
@@ -48,11 +50,12 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
           throw new Error("This device cannot decode the selected local media format.");
         return {provider:"local", mode:recording.entry.kind, recording, stage:"primary"};
       }
-      if (isArchiveTrackId(id)) {
+      if (isArchiveTrackId(id) || isCommonsTrackId(id)) {
         if (mode === "video") throw new Error("This open recording is audio-only.");
-        const info = await deps.archive.playback(id, signal);
+        const commons=isCommonsTrackId(id);
+        const info = await (commons?deps.commons:deps.archive).playback(id, signal);
         signal?.throwIfAborted();
-        return {provider:"internet_archive", mode, options:transportCandidates(info, canDecode, mode), stage:"primary"};
+        return {provider:commons?"wikimedia_commons":"internet_archive", mode, options:transportCandidates(info, canDecode, mode), stage:"primary"};
       }
       if (!isCatalogTrackId(id)) throw new Error("Invalid track");
       let info = mode === "video" ? await deps.youtube.video(id, signal)

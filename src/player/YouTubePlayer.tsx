@@ -47,6 +47,7 @@ export type YouTubePlayerSignal =
   | { type: "BLOCKED" | "ERROR" | "AUTOPLAY_BLOCKED"; message: string };
 
 export interface YouTubePlayerHandle {
+  releaseAudioTail?(): HTMLAudioElement | null;
   play(): void;
   pause(): void;
   seek(seconds: number): void;

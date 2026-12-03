@@ -37,6 +37,7 @@ export const GENRES = ["Afrobeats","Bongo Flava","Amapiano","Hip-Hop","Pop",
   "R&B","Gospel","Jazz","Dancehall","Electronic","Classical","Rock"] as const;
 export type Genre = typeof GENRES[number];
 export interface UserPreferences {
+  crossfade?: boolean;
   historyEnabled: boolean;
   ambientEffects: boolean;
   notificationsEnabled: boolean;
@@ -70,7 +71,7 @@ export interface LocalLibrary {
 }
 export const STORAGE_KEY = "breezze.v8.local-accounts";
 const DEFAULT_SETTINGS: UserPreferences = Object.freeze({
-  historyEnabled: true, ambientEffects: true, notificationsEnabled: true,
+  crossfade:true, historyEnabled: true, ambientEffects: true, notificationsEnabled: true,
   reduceMotion: false,
 });
 const max = (value: string, count: number): string => value.trim().slice(0, count);
@@ -366,6 +367,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
       at: Number.isFinite(x.at) ? x.at : Date.now(),
     })) : [],
     preferences: {
+      crossfade: p.preferences?.crossfade !== false,
       historyEnabled: p.preferences?.historyEnabled !== false,
       ambientEffects: p.preferences?.ambientEffects !== false,
       notificationsEnabled: p.preferences?.notificationsEnabled !== false,

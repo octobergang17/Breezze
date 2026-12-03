@@ -16,6 +16,10 @@ export default defineConfig({
   },
   webServer:{
     command:"npm run dev",
+    env:{
+      VITE_BREEZZE_SUPABASE_URL:"https://fixture.breezze.invalid",
+      VITE_BREEZZE_SUPABASE_PUBLISHABLE_KEY:"sb_publishable_browser_contract_fixture",
+    },
     url:"http://127.0.0.1:5173",
     timeout:60000,
     reuseExistingServer:!process.env.CI,

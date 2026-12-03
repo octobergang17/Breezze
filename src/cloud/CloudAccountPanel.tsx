@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { finishEmailSignIn } from "./emailSignIn";
 import type { User } from "@supabase/supabase-js";
 import type { LocalLibrary } from "../domain/localLibrary";
 import {
   deleteCloudLibrary, downloadCloudLibrary, getCloudClient, uploadCloudLibrary,
 } from "./cloudLibrary";
 
-export function CloudAccountPanel({library,onRestore}:{
-  library:LocalLibrary;onRestore:(next:LocalLibrary)=>void;
+export function CloudAccountPanel({library,onRestore,emailReturnError}:{
+  library:LocalLibrary;onRestore:(next:LocalLibrary)=>void;emailReturnError:boolean;
 }) {
   const client=getCloudClient();
   const [user,setUser]=useState<User|null>(null);
@@ -14,16 +15,23 @@ export function CloudAccountPanel({library,onRestore}:{
   const [code,setCode]=useState("");
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
-  const [error,setError]=useState("");
+  const [error,setError]=useState(emailReturnError ? "This email link could not sign you in. Request a fresh sign-in email below." : "");
+  const accountId=useRef<string | null>(null);
+  const restoreVersion=useRef(0);
+  useEffect(()=>()=>{restoreVersion.current++;},[library.activeId]);
   useEffect(()=>{
     if(!client)return;
     let alive=true;
     let sessionChanged=false;
     void client.auth.getUser().then(({data})=>{
-      if(alive && !sessionChanged)setUser(data.user??null);
+      if(alive && !sessionChanged){accountId.current=data.user?.id??null;setUser(data.user??null);}
     }).catch(()=>{if(alive && !sessionChanged)setUser(null)});
     const {data}=client.auth.onAuthStateChange((_event,session)=>{
+      if(!alive)return;
       sessionChanged=true;
+      const id=session?.user?.id??null;
+      if(id!==accountId.current)restoreVersion.current++;
+      accountId.current=id;
       if(alive)setUser(session?.user??null);
     });
     return ()=>{alive=false;data.subscription.unsubscribe()};
@@ -43,22 +51,21 @@ export function CloudAccountPanel({library,onRestore}:{
       setError("Enter a valid email address.");return;
     }
     await perform(async()=>{
-      const {error}=await client.auth.signInWithOtp({email:address});
+      const {error}=await client.auth.signInWithOtp({email:address,
+        options:location.protocol==="https:" ? {emailRedirectTo:location.origin+"/"} : undefined,
+      });
       if(error)throw error;
-      setStatus("Check your inbox. Follow the sign-in link or enter the code from your email.");
+      setStatus("Check your inbox. Open the link, or copy it into Breezze on this device.");
     });
   }
   async function verifyCode(){
     if(!client)return;
-    if(!/^\d{6,8}$/.test(code.trim())){
-      setError("Enter the numeric email verification code.");return;
-    }
+    const address=email.trim().toLowerCase();
+    const proof=code;
+    setCode("");
     await perform(async()=>{
-      const {data,error}=await client.auth.verifyOtp({
-        email:email.trim().toLowerCase(), token:code.trim(),type:"email",
-      });
-      if(error)throw error;
-      setUser(data.user??null);setCode("");
+      const verified=await finishEmailSignIn(client,address,proof);
+      setUser(verified);
       setStatus("Signed in. Cloud library upload and restore are available.");
     });
   }
@@ -73,7 +80,9 @@ export function CloudAccountPanel({library,onRestore}:{
   async function restore(){
     if(!client)return;
     await perform(async()=>{
+      const version=restoreVersion.current;
       const snapshot=await downloadCloudLibrary(client);
+      if(restoreVersion.current!==version)return;
       if(!snapshot){setStatus("No cloud library snapshot exists for this account.");return}
       if(!window.confirm(
         "Replace all local Breezze profiles, playlists, likes and history on this device with your cloud snapshot? This cannot be undone unless you have a backup.")){
@@ -139,14 +148,14 @@ export function CloudAccountPanel({library,onRestore}:{
       <form className="cloud-account-form" onSubmit={event=>{
         event.preventDefault();void verifyCode();
       }}>
-        <label htmlFor="cloud-code">Code from your email</label>
+        <label htmlFor="cloud-code">Verification link or code from your email</label>
         <div>
-          <input id="cloud-code" type="text" inputMode="numeric"
-            autoComplete="one-time-code" maxLength={8}
-            placeholder="Verification code" value={code}
+          <input id="cloud-code" type="password" spellCheck={false}
+            autoComplete="one-time-code" maxLength={4096}
+            placeholder="Paste link or code" value={code}
             onChange={event=>setCode(event.target.value)}/>
           <button type="submit" className="action"
-            disabled={busy||!email.trim()}>Verify email code</button>
+            disabled={busy||!email.trim()||!code.trim()}>Verify and sign in</button>
         </div>
       </form>
     </>}
