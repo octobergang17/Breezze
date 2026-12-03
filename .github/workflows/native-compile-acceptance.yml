@@ -44,7 +44,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           # v3's default also tries to install the retired "tools" package.
           packages: 'platform-tools'
