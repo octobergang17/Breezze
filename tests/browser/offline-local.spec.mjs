@@ -185,7 +185,7 @@ test("Commons Search rechecks CC0 and streams the selected page inside Breezze",
     if(id){expect(id).toBe("231");resolutions++;}
     return route.fulfill({json:{query:{pages:{231:{title:"File:Evening.wav",imageinfo:[{
       url,mime:"audio/wav",size:bytes.length,extmetadata:{Artist:{value:"Fixture Artist"},
-        LicenseUrl:{value:"https://creativecommons.org/publicdomain/zero/1.0/"}}}]}}}}});
+        LicenseUrl:{value:"http://creativecommons.org/publicdomain/zero/1.0/deed.en"}}}]}}}}});
   });
   await page.route(url,route=>route.fulfill({body:bytes,contentType:"audio/wav"}));
   await page.goto("/");

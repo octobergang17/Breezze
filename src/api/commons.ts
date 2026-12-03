@@ -43,7 +43,7 @@ async function recordings(selector: Record<string, string>, signal?: AbortSignal
     if (typeof mime !== "string" || !audioFormats.has(mime) ||
         typeof info.url !== "string" || !info.url.startsWith("https://upload.wikimedia.org/") ||
         typeof info.size !== "number" || !Number.isSafeInteger(info.size) || info.size <= 0 ||
-        typeof license !== "string" || !/^https?:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0\/?$/.test(license)) continue;
+        typeof license !== "string" || !/^https?:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0(?:\/deed\.[a-z]{2,3}(?:[-_][a-zA-Z]{2,8})?)?\/?$/.test(license)) continue;
 
     const credit = info.extmetadata?.Artist?.value;
     const artist = typeof credit === "string" ? credit.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) : "";
