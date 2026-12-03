@@ -3,10 +3,11 @@ import { Capacitor } from "@capacitor/core";
 import { resolveGatewayBase } from "../domain/backendEndpoint.ts";
 import { gatewayErrorMessage } from "../domain/gatewayErrors.ts";
 import { archiveIdentifier, isArchiveTrackId } from "../domain/providerTrackId.ts";
-export interface Track {
+import { recapMetadata, type RecapMetadata } from "../domain/recapMetadata.ts";
+export interface Track extends RecapMetadata {
   id: string;
   /** Only user-imported device files set this; provider IDs are unchanged. */
-  source?: "local" | "internet_archive";
+  source?: "local" | "internet_archive" | "wikimedia_commons";
   recordingKind?: "song" | "video" | "episode";
   title: string;
   artist: string;
@@ -19,7 +20,7 @@ export interface PublisherAudio extends MediaDescriptor {
   credit: string;
   sourceUrl: string;
   licenseUrl: string;
-  sourceProvider?: "internet_archive";
+  sourceProvider?: "internet_archive" | "wikimedia_commons";
 }
 export type Playback = {
   publisherAudio?: PublisherAudio;
@@ -70,6 +71,7 @@ export function toTrack(value: unknown): Track | null {
   const artists = Array.isArray(item.artists) ? item.artists : [];
   const names = artists.map(a => object(a)?.name).filter((x): x is string => typeof x === "string" && !!x.trim());
   return {
+    ...recapMetadata(item),
     id: item.videoId,
     recordingKind: item.videoType === "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" ? "episode" :
       item.resultType === "video" || ["MUSIC_VIDEO_TYPE_OMV","MUSIC_VIDEO_TYPE_UGC"].includes(String(item.videoType)) ? "video" :
@@ -313,12 +315,12 @@ function publicEmbedAttempt(id: string): Playback {
  * the optional catalog API is slow, down or unavailable in a native build.
  * Experimental direct format descriptors still require a working backend.
  */
-export async function getPlaybackOrGuest(id: string): Promise<Playback> {
+export async function getPlaybackOrGuest(id: string, signal?: AbortSignal): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
   if (import.meta.env?.VITE_BREEZZE_PREFER_DIRECT_MEDIA === "1") {
     try {
-      return await getPlayback(id, true);
-    } catch { /* direct player data unavailable; public iframe is independent */ }
+      return await getPlayback(id, true, signal);
+    } catch { signal?.throwIfAborted(); /* public iframe is independent */ }
   }
   return publicEmbedAttempt(id);
 }
@@ -328,17 +330,17 @@ export async function getGuestPlayback(id: string): Promise<Playback> {
   return parsePlayback(id, await getJson("/v1/playback/" + id + "?guest=1"));
 }
 
-export async function getPlayback(id: string, catalogOnly = false): Promise<Playback> {
+export async function getPlayback(id: string, catalogOnly = false, signal?: AbortSignal): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
-  return parsePlayback(id, await getJson("/v1/playback/" + id + (catalogOnly ? "?catalog=1" : "")));
+  return parsePlayback(id, await getJson("/v1/playback/" + id + (catalogOnly ? "?catalog=1" : ""), signal));
 }
 
 
 /** Standalone open-license tracks from Internet Archive (no YT track matching). */
-export async function searchOpenTracks(query: string, signal?: AbortSignal): Promise<Track[]> {
+export async function searchOpenTracks(query: string, signal?: AbortSignal, publicDomainOnly = false): Promise<Track[]> {
   const text = query.trim();
   if (!text || text.length > 120) return [];
-  const raw = await getJson("/v1/open-tracks/search?q=" + encodeURIComponent(text), signal);
+  const raw = await getJson("/v1/open-tracks/search?q=" + encodeURIComponent(text) + (publicDomainOnly ? "&rights=public-domain" : ""), signal);
   if (!Array.isArray(raw)) throw new Error("Invalid open music search response");
   const seen = new Set<string>();
   return raw.slice(0, 30).flatMap(value => {
@@ -355,16 +357,16 @@ export async function searchOpenTracks(query: string, signal?: AbortSignal): Pro
 }
 
 /** Revalidate open license and file metadata at the moment Play is selected. */
-export async function getOpenTrackPlayback(id: string): Promise<Playback> {
+export async function getOpenTrackPlayback(id: string, signal?: AbortSignal): Promise<Playback> {
   const identifier = archiveIdentifier(id);
   if (!identifier) throw new Error("Invalid open music track");
-  return parsePlayback(id, await getJson("/v1/open-tracks/" + identifier));
+  return parsePlayback(id, await getJson("/v1/open-tracks/" + identifier, signal));
 }
 
 /** Request the lazy, no-credentials open-license fallback after primary audio fails. */
-export async function getOpenAudioPlayback(id: string): Promise<Playback> {
+export async function getOpenAudioPlayback(id: string, signal?: AbortSignal): Promise<Playback> {
   if (!idPattern.test(id)) throw new Error("Invalid track");
-  return parsePlayback(id, await getJson("/v1/playback/" + id + "?open-audio=1"));
+  return parsePlayback(id, await getJson("/v1/playback/" + id + "?open-audio=1", signal));
 }
 
 function publisherHttps(value: unknown): string | null {
@@ -585,7 +587,11 @@ export async function getAlbumDetail(id: string, signal?: AbortSignal): Promise<
   if (!/^[A-Za-z0-9_-]{4,160}$/.test(id)) throw new Error("Invalid album");
   const data = object(await getJson("/v1/album/" + id, signal));
   return { title: typeof data?.title === "string" ? data.title : "Album",
-    artwork: data ? firstArtwork(data) : null, tracks: tracksFrom(data?.tracks) };
+    artwork: data ? firstArtwork(data) : null, tracks: tracksFrom(data?.tracks).map(track => ({
+      ...recapMetadata(data), ...track,
+      album: { id, title: typeof data?.title === "string" ? data.title : "Album",
+        ...(typeof data?.trackCount === "number" ? { trackCount: data.trackCount } : {}) },
+    })) };
 }
 
 /** Chart and related-song discovery uses sigma67/ytmusicapi exclusively. */

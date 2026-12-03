@@ -175,3 +175,26 @@ test("a song search streams playable audio without mounting a video",async({page
   await expect(page.locator(".player video, .player iframe")).toHaveCount(0);
   expect(iframeRequests).toBe(0);
 });
+
+test("Commons Search rechecks CC0 and streams the selected page inside Breezze",async({page})=>{
+  const bytes=ownToneWav(),url="https://upload.wikimedia.org/example.wav";
+  let resolutions=0;
+  await page.route("**/api/v1/**",route=>route.fulfill({json:[]}));
+  await page.route("https://commons.wikimedia.org/w/api.php?**",route=>{
+    const id=new URL(route.request().url()).searchParams.get("pageids");
+    if(id){expect(id).toBe("231");resolutions++;}
+    return route.fulfill({json:{query:{pages:{231:{title:"File:Evening.wav",imageinfo:[{
+      url,mime:"audio/wav",size:bytes.length,extmetadata:{Artist:{value:"Fixture Artist"},
+        LicenseUrl:{value:"http://creativecommons.org/publicdomain/zero/1.0/deed.en"}}}]}}}}});
+  });
+  await page.route(url,route=>route.fulfill({body:bytes,contentType:"audio/wav"}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("navigation",{name:"Primary",exact:true}).getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("button",{name:"Wikimedia Commons · CC0"}).click();
+  await page.locator("#music-search").fill("Evening");
+  await page.getByRole("button",{name:"Play Evening.wav by Fixture Artist"}).click();
+  await expect.poll(()=>page.locator(".player audio").evaluate(e=>e.currentTime)).toBeGreaterThan(.1);
+  expect(resolutions).toBe(1);
+  await expect(page.getByRole("link",{name:"Recording license"})).toHaveAttribute("href","https://creativecommons.org/publicdomain/zero/1.0/");
+});

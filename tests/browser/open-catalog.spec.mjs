@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 
 /** Synthetic, original PCM recording verifies actual HTML audio decoder events. */
-function sampleWav() {
-  const rate=16000, samples=rate*4;
+function sampleWav(seconds=4) {
+  const rate=16000, samples=rate*seconds;
   const data=Buffer.alloc(44+samples*2);
   data.write("RIFF",0);data.writeUInt32LE(data.length-8,4);
   data.write("WAVEfmt ",8);data.writeUInt32LE(16,16);
@@ -67,17 +67,58 @@ test("open licensed catalog uses native Archive ID, direct audio and Next",async
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.getByRole("button",{name:"Open music · no login"}).click();
   await page.locator("#music-search").fill("Original");
+  const firstRow=page.locator(".track-row").filter({hasText:"Original One"}).first();
+  await expect(firstRow.locator(".track-availability")).toHaveCount(0);
+  await page.getByRole("button",{name:"Check audio for Original One"}).click();
+  await expect(firstRow.locator(".track-availability")).toHaveText("Audio source found");
+  await expect(page.locator("audio")).toHaveCount(0);
   await page.getByRole("button",{name:"Play Original One by QA Composer"}).first().click();
   const audio=page.locator(".breezze-native-surface audio");
   await expect(audio).toHaveAttribute("src",urls[0]);
   await expect(page.locator(".media-mode-toolbar")).toContainText("Internet Archive");
   await expect(page.locator(".player-status")).toContainText("Playback: playing");
   await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeGreaterThan(0.15);
+  await expect(firstRow.locator(".track-availability")).toHaveText("Audio available");
   await expect(page.getByRole("group",{name:"Recording format"})).toHaveCount(0);
   await page.getByRole("button",{name:"Next track"}).click();
   await expect(audio).toHaveAttribute("src",urls[1]);
+  // Next starts playback asynchronously. Toggling a transient Play label can
+  // race the provider's playing event and pause the track we intend to verify.
   await expect(page.locator(".player-status")).toContainText("Playback: playing");
   await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeGreaterThan(0.15);
+  const secondRow=page.locator(".track-row").filter({hasText:"Original Two"}).first();
+  await expect(secondRow.locator(".track-availability")).toHaveText("Full audio", {timeout:10000});
+  await expect(firstRow.locator(".track-availability")).toHaveText("Audio available");
   expect(youtubeMediaRequests).toBe(0);
   expect(await page.evaluate(() => window.breezzeMediaGraphCount)).toBe(0);
+});
+
+test("AutoMix overlaps two real audio elements and pausing stops both",async({page})=>{
+  const tracks=["one","two"].map((title,i)=>({id:"archive:mix-"+title,title,artist:"Artist "+i,artwork:null}));
+  await page.addInitScript(tracks=>{
+    localStorage.setItem("breezze.v8.local-accounts",JSON.stringify({version:2,activeId:"fixture",
+      profiles:[{id:"fixture",name:"Listener",onboarded:true,savedTracks:tracks,
+        playlists:[{id:"mix-list",name:"Evening",createdAt:1,trackIds:tracks.map(t=>t.id)}]}]}));
+    window.mixElements=[];
+    document.addEventListener("playing",event=>{
+      if(event.target instanceof HTMLAudioElement && !window.mixElements.includes(event.target))
+        window.mixElements.push(event.target);
+    },true);
+  },tracks);
+  await page.route("**/api/v1/**",route=>{
+    const id=new URL(route.request().url()).pathname.split("/").pop();
+    if(!id?.startsWith("mix-"))return route.fulfill({json:[]});
+    return route.fulfill({json:{videoId:"archive:"+id,mode:"publisher_audio",publisherAudio:{
+      url:"https://archive.org/download/"+id+"/sample.wav",mimeType:"audio/wav",credit:"QA",
+      licenseUrl:"https://creativecommons.org/licenses/by/4.0",sourceUrl:"https://archive.org/details/"+id,sourceProvider:"internet_archive"}}});
+  });
+  await page.route("https://archive.org/download/**",route=>route.fulfill({body:sampleWav(10),contentType:"audio/wav"}));
+  await page.goto("/");
+  await page.locator(".home-playlist-card").filter({hasText:"Evening"}).click();
+  await page.getByRole("button",{name:"Play AutoMix",exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.mixElements.length)).toBe(1);
+  await expect.poll(()=>page.evaluate(()=>window.mixElements.length===2 &&
+    window.mixElements.every(e=>!e.paused && e.currentTime>0 && e.volume>0 && e.volume<1)),{timeout:18000}).toBe(true);
+  await page.locator(".play-toggle").click();
+  await expect.poll(()=>page.evaluate(()=>window.mixElements.every(e=>e.paused))).toBe(true);
 });

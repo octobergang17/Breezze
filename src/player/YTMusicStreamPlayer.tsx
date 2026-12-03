@@ -1,3 +1,4 @@
+import type { AutoMixTransition } from "./autoMixTransition";
 import { ArtworkImage } from "../ui/ArtworkImage";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { MediaDescriptor } from "../api/ytmusic";
@@ -8,6 +9,7 @@ import { attachSpatialAudio, isLocalSpatialAudioSource, loadSpatialMode, type Sp
 /** Shared HTML media renderer for catalog audio, publisher masters, and local media. */
 export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   stream: MediaDescriptor;
+  transition?: AutoMixTransition;
   kind: "audio" | "video";
   startSeconds?: number;
   volume?: number;
@@ -16,9 +18,10 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   spatialEnabled?: boolean;
   onSignal: (signal: YouTubePlayerSignal) => void;
 }>(function YTMusicStreamPlayer({
-  stream, kind, startSeconds = 0, volume = 100, artwork, spatialEnabled = true, onSignal,
+  transition, stream, kind, startSeconds = 0, volume = 100, artwork, spatialEnabled = true, onSignal,
 }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const released = useRef<HTMLAudioElement | null>(null);
   const spatialRef = useRef<{ element: HTMLMediaElement; handle: SpatialAudioHandle; lease: object } | null>(null);
   const notifyRef = useRef(onSignal);
   notifyRef.current = onSignal;
@@ -34,6 +37,22 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       : "The selected media file could not start on this device." };
   }
   useImperativeHandle(ref, () => ({
+    releaseAudioTail: () => {
+      const media = mediaRef.current;
+      if (!(media instanceof HTMLAudioElement) || media.paused || media.ended ||
+          !media.currentSrc.startsWith("https:") || !Number.isFinite(media.duration)) return null;
+      // Some mobile players leave gain under hardware control.
+      const originalVolume = media.volume;
+      const testVolume = originalVolume > 0.5 ? originalVolume - 0.01 : originalVolume + 0.01;
+      try {
+        media.volume = testVolume;
+        const adjustable = Math.abs(media.volume - testVolume) < 0.005;
+        media.volume = originalVolume;
+        if (!adjustable) return null;
+      } catch { return null; }
+      released.current = media;
+      return media;
+    },
     play: () => {
       const element = mediaRef.current;
       if (!element) return;
@@ -59,6 +78,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     const element = mediaRef.current;
     if (!element) return;
     element.volume = clampPlayerVolume(volume)/100;
+    if (element instanceof HTMLAudioElement) transition?.attach(element);
     let destroyed = false;
     const signal = (message: YouTubePlayerSignal) => {
       if (!destroyed) notifyRef.current(message);
@@ -83,21 +103,27 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       const seconds = element.currentTime;
       const durationSeconds = element.duration;
       if (Number.isFinite(seconds) && seconds >= 0)
-        signal({ type: "POSITION", seconds,
+        signal({ type: "POSITION", seconds, playbackRate: element.playbackRate,
           ...(Number.isFinite(durationSeconds) && durationSeconds >= 0 ?
             { durationSeconds } : {}) });
     };
     const playing = () => { clearStall(); signal({ type: "PLAYING" }); };
-    const paused = () => { clearStall(); signal({ type: "PAUSED" }); };
+    const paused = () => { if (element.paused) { clearStall(); signal({ type: "PAUSED" }); } };
     const waiting = () => { watchStall(); signal({ type: "BUFFERING" }); };
-    const ended = () => { clearStall(); signal({ type: "ENDED" }); };
+    const ended = () => {
+      clearStall();
+      const ranges = element.played;
+      const complete = kind === "audio" && Number.isFinite(element.duration) &&
+        ranges.length === 1 && ranges.start(0) <= 0.1 && ranges.end(0) >= element.duration - 0.1;
+      signal({ type: "ENDED", completeAudioSeconds: complete ? element.duration : undefined });
+    };
     const error = () => signal({
       type: "ERROR",
       message: "This media file could not play on this device. Check the format or try another file.",
     });
     const handlers: [string, EventListener][] = [
       ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["playing", playing],
-      ["play", watchStall], ["pause", paused], ["waiting", waiting], ["ended", ended], ["error", error],
+      ["seeking", waiting], ["seeked", () => { if (!element.paused && !element.ended) playing(); }], ["play", watchStall], ["pause", paused], ["waiting", waiting], ["ended", ended], ["error", error],
     ];
     handlers.forEach(([event, fn]) => element.addEventListener(event, fn));
 
@@ -109,7 +135,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       destroyed = true;
       clearStall();
       handlers.forEach(([event, fn]) => element.removeEventListener(event, fn));
-      element.pause();
+      if (!(element instanceof HTMLAudioElement && released.current === element && transition?.retain(element))) element.pause();
     };
   }, [stream.url, kind, startSeconds, spatialEnabled]);
 

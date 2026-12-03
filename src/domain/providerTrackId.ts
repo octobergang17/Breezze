@@ -6,8 +6,12 @@ export function isArchiveTrackId(value: unknown): value is string {
   const identifier = value.slice(8);
   return ARCHIVE.test(identifier) && !identifier.includes("..");
 }
+export function isCommonsTrackId(value:unknown):value is string {
+  return typeof value==="string" && /^commons:[1-9][0-9]{0,11}$/.test(value);
+}
+export function isOpenRecording(value:unknown) { return isArchiveTrackId(value) || isCommonsTrackId(value); }
 export function isCatalogTrackId(value: unknown): value is string {
-  return typeof value === "string" && (YOUTUBE.test(value) || isArchiveTrackId(value));
+  return typeof value === "string" && (YOUTUBE.test(value) || isOpenRecording(value));
 }
 export function archiveIdentifier(value: string): string | null {
   return isArchiveTrackId(value) ? value.slice(8) : null;

@@ -61,7 +61,7 @@ def dispatch(source: YTMusicSource, target: str, *,
             "/metrics": frozenset(),
             "/v1/catalog-status": frozenset(),
             "/v1/search": frozenset(("q", "filter")),
-            "/v1/open-tracks/search": frozenset(("q",)),
+            "/v1/open-tracks/search": frozenset(("q","rights")),
             "/v1/suggestions": frozenset(("q",)),
             "/v1/home": frozenset(("limit",)),
             "/v1/explore": frozenset(),
@@ -101,6 +101,10 @@ def dispatch(source: YTMusicSource, target: str, *,
             adapter = getattr(source, "audio_fallback", None)
             if adapter is None:
                 return 503, {"error": "Open catalog is not configured"}
+            if "rights" in q:
+                if one("rights") != "public-domain":
+                    raise ProviderInputError("Invalid open catalog rights filter")
+                return 200, adapter.search_public(one("q"), public_domain_only=True)
             return 200, adapter.search_public(one("q"))
         if uri.path.startswith("/v1/open-tracks/"):
             if q:

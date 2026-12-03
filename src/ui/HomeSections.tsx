@@ -1,3 +1,4 @@
+import { AvailabilityBadge } from "./PlaybackAvailability";
 import { useState } from "react";
 import type { Track } from "../api/ytmusic";
 import type { HomeMix } from "../domain/homeCuration";
@@ -36,9 +37,9 @@ export function HomeSpeedDial({tracks,pinned,onPlay,onPin,onDiscover}:{
     {visible.length ? <div className="speed-grid" aria-label={"Speed Dial page "+(page+1)}>
       {visible.map(track=><div className="speed-tile" key={track.id}>
         <button type="button" className="speed-play"
-          onClick={()=>onPlay(track)} aria-label={"Play "+track.title+" by "+track.artist}>
+          onClick={()=>onPlay(track)} ><span className="visually-hidden">Play </span>
           <span className="speed-art"><TileArtwork track={track}/></span>
-          <span className="speed-meta"><strong>{track.title}</strong><small>{track.artist}</small></span>
+          <span className="speed-meta"><strong>{track.title}</strong><small>by {track.artist}</small><AvailabilityBadge id={track.id}/></span>
           <img className="speed-play-indicator" src={iconUrl("play")} alt=""/>
         </button>
         <button type="button" className={"speed-pin"+(pinned.has(track.id)?" is-pinned":"")}
@@ -75,9 +76,9 @@ export function HomeQuickPicks({tracks,pinned,onPlay,onPin,onPlayAll}:{
     <div className="quick-picks-grid">
       {visible.map(track=><div className="quick-pick" key={track.id}>
         <button className="quick-pick-main" type="button" onClick={()=>onPlay(track)}
-          aria-label={"Play "+track.title+" by "+track.artist}>
+          ><span className="visually-hidden">Play </span>
           <span className="quick-pick-art"><TileArtwork track={track}/></span>
-          <span className="quick-pick-info"><strong>{track.title}</strong><small>{track.artist}</small></span>
+          <span className="quick-pick-info"><strong>{track.title}</strong><small>by {track.artist}</small><AvailabilityBadge id={track.id}/></span>
           <img className="quick-pick-play" src={iconUrl("play")} alt=""/>
         </button>
         <button className="quick-pick-pin" type="button"
@@ -95,8 +96,9 @@ export function HomeQuickPicks({tracks,pinned,onPlay,onPin,onPlayAll}:{
   </section>;
 }
 
-export function HomeMixRail({mixes,onPlayMix}:{
-  mixes:HomeMix<Track>[];onPlayMix:(tracks:Track[])=>void;
+export function HomeMixRail({mixes,onPlayMix,onSaveMix,savedIds,libraryFull}:{
+  mixes:HomeMix<Track>[];onPlayMix:(mix:HomeMix<Track>)=>void;
+  onSaveMix:(mix:HomeMix<Track>)=>void; savedIds:readonly string[]; libraryFull:boolean;
 }) {
   if(!mixes.length) return null;
   return <section className="home-mix-rail" aria-labelledby="home-mix-title">
@@ -104,19 +106,26 @@ export function HomeMixRail({mixes,onPlayMix}:{
       <h2 id="home-mix-title">Mixed for you</h2>
     </div></div>
     <div className="home-mix-scroll">
-      {mixes.map(mix=><button type="button" className={"home-mix-card mix-"+mix.id}
-        key={mix.id} onClick={()=>onPlayMix(mix.tracks)}
-        aria-label={"Play "+mix.title+", "+mix.tracks.length+" tracks"}>
+      {mixes.map(mix=><div className="mix-entry" key={mix.id}><button type="button" className={"home-mix-card mix-"+mix.id}
+        onClick={()=>onPlayMix(mix)}
+        ><span className="visually-hidden">Play </span>
         <span className="home-mix-art">
           {Array.from({length:4},(_,i)=><span className="home-mix-art-tile" key={i}>
             {mix.tracks[i]?.artwork
               ? <img src={mix.tracks[i].artwork!} alt="" loading="lazy" referrerPolicy="no-referrer"/>
               : <img src="/brand/breezze-symbol-white.svg" alt="" className="home-fallback-art"/>}
           </span>)}
+          <span className="breezze-mix-badge">Breezze AutoMix</span>
           <span className="home-mix-play"><img src={iconUrl("play")} alt=""/></span>
         </span>
         <strong>{mix.title}</strong><small>{mix.description}</small>
-      </button>)}
+      </button>
+        <button type="button" className="action mix-library-action"
+          disabled={libraryFull && !savedIds.includes("breezze-mix-"+mix.id)}
+          aria-label={(savedIds.includes("breezze-mix-"+mix.id) ? "Open in Library" : libraryFull ? "Library full" : "Save playlist") + " · " + mix.title}
+          onClick={()=>onSaveMix(mix)}>
+          {savedIds.includes("breezze-mix-"+mix.id) ? "Open in Library" : libraryFull ? "Library full" : "Save playlist"}
+        </button></div>)}
     </div>
   </section>;
 }

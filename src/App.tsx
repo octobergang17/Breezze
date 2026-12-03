@@ -1,3 +1,4 @@
+import { AvailabilityBadge, AvailabilityContext, confirmsFullRecording, type Availability } from "./ui/PlaybackAvailability";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { iconUrl, type BreezzeIconName } from "./ui/icons";
@@ -6,11 +7,14 @@ import { ArtworkImage } from "./ui/ArtworkImage";
 import { ExploreMoodGrid } from "./ui/ExploreMoodGrid";
 import { AmbientArtwork } from "./ui/AmbientArtwork";
 import { PlaylistArtwork } from "./ui/PlaylistArtwork";
-import { makeHomeMixes, quickPickTracks, speedDialTracks } from "./domain/homeCuration";
+import { autoMixOrder, makeHomeMixes, quickPickTracks, speedDialTracks } from "./domain/homeCuration";
 import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { FeaturedHero } from "./ui/FeaturedHero";
 import { DesktopLibraryPanel } from "./ui/DesktopLibraryPanel";
 import { MobileSamples } from "./ui/MobileSamples";
+import { Recap } from "./ui/Recap";
+import { RecapMeter } from "./domain/recap";
+import type { RecapPlaylist } from "./domain/recapMetadata";
 import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
   type AppPage, type LibraryView } from "./domain/adaptiveNavigation";
 import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
@@ -23,24 +27,28 @@ import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
   removeLocalMedia, type OfflineMediaEntry } from "./offline/offlineMedia";
 import { selectPlatformShell } from "./domain/platformShell";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
-import { isArchiveTrackId } from "./domain/providerTrackId";
+import { isOpenRecording,isCommonsTrackId } from "./domain/providerTrackId";
+import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
+import { musicProviders } from "./api/musicProviders";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
 import { nextQueueCursor, resolveQueueCursor } from "./domain/queueCursor";
 import { clampPlayerVolume } from "./domain/playerVolume";
 import { bindMediaSessionActions, getMediaSession, updateMediaSessionMetadata,
   updateMediaSessionPosition, type MediaTransportControls } from "./domain/mediaSession";
-import { nextCandidate, restoreQueue, transportCandidates,
+import { nextCandidate, restoreQueue,
   type TransportCandidate } from "./domain/playbackRecovery";
 import { YouTubePlayer, warmYouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
+import { loadSpatialMode, saveSpatialMode, spatialAudioSupported } from "./player/spatialAudio";
+import { AutoMixTransition } from "./player/autoMixTransition";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getPlayback, getPlaybackOrGuest, getOpenAudioPlayback, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
-  searchSongs, searchCatalog, searchOpenTracks, getOpenTrackPlayback, type Shelf, type Track, type CatalogCard, type CatalogCategory,
+import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
+  searchSongs, searchCatalog, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
-  recordPlay, recordListeningSignal, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
+  recordPlay, recordListeningSignal, recordRecap, saveHomeMix, saveRecapPlaylist, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
   restartOnboarding, setProfileName, setMood, setPlaylistCover, setPreference, switchLocalProfile, toggleFavorite,
   toggleSpeedDialPin, toggleSavedAlbum,
   toggleInterest, GENRES, MOODS, type LocalLibrary, type Mood } from "./domain/localLibrary";
@@ -71,16 +79,19 @@ function Cover({ track }: { track: Track }) {
 }
 const CloudAccountPanel = lazy(() => import("./cloud/CloudAccountPanel").then(module => ({ default: module.CloudAccountPanel })));
 
-function TrackRow({ track, active, onPlay, onLike, liked }: {
+function TrackRow({ track, active, onPlay, onLike, liked, onCheck, checking }: {
   track: Track; active: boolean; onPlay: (track: Track) => void;
   onLike?: (track: Track) => void; liked?: boolean;
+  onCheck?: (track: Track) => void; checking?: boolean;
 }) {
   return <div className={"track-row" + (active ? " is-active" : "")}>
     <button type="button" className="track-main" onClick={() => onPlay(track)}
-      aria-label={"Play " + track.title + " by " + track.artist}>
+      ><span className="visually-hidden">Play </span>
       <span className="track-thumb"><Cover track={track}/></span>
-      <span className="track-meta"><strong>{track.title}</strong><small>{track.artist}</small></span>
+      <span className="track-meta"><strong>{track.title}</strong><small>by {track.artist}</small><AvailabilityBadge id={track.id}/></span>
     </button>
+    {onCheck && <button type="button" className="check-audio" disabled={checking}
+      aria-label={`Check audio for ${track.title}`} onClick={()=>onCheck(track)}>{checking ? "Checking…" : "Check audio"}</button>}
     {onLike && <button type="button" className="icon-plain" onClick={() => onLike(track)}
       aria-pressed={liked??false} aria-label={liked ? "Remove from Liked Songs" : "Add to Liked Songs"}>
       <Glyph name={liked ? "heart-filled" : "heart"}/></button>}
@@ -97,11 +108,12 @@ function TrackCards({ tracks, onPlay, activeId, onPin, pinned, railRef }: {
     {tracks.map(track => <article role="listitem" key={track.id}
       className={"music-card" + (activeId === track.id ? " selected" : "")}>
       <button type="button" className="music-card-main"
-        onClick={() => onPlay(track)} aria-label={"Play " + track.title + " by " + track.artist}>
+        onClick={() => onPlay(track)} ><span className="visually-hidden">Play </span>
         <span className="artwork"><Cover track={track}/></span>
         <span className="card-play-indicator" aria-hidden="true"><Glyph name="play"/></span>
         <strong title={track.title}>{track.title}</strong>
-        <span className="music-card-artist" title={track.artist}>{track.artist}</span>
+        <span className="music-card-artist" title={track.artist}>by {track.artist}</span>
+        <AvailabilityBadge id={track.id}/>
       </button>
       {onPin && <button type="button" className="card-pin-action"
         onClick={()=>onPin(track)} aria-pressed={pinned?.has(track.id)??false}
@@ -154,7 +166,7 @@ function Shelf({ title, subtitle, tracks, onPlay, activeId, onPin, pinned,
       className={"catalog-grid home-source-cards"+(!tracks.length?" catalog-rail":"")}>
       {cards.map(card=><button className="catalog-card" key={card.id} type="button"
         onClick={()=>onCatalog(card)}
-        aria-label={"Open "+card.category.slice(0,-1)+" "+card.title}>
+        ><span className="visually-hidden">Open {card.category.slice(0,-1)} </span>
         <span className={"catalog-art"+(card.category==="artists"?" circular":"")}>
           {card.artwork?<img src={card.artwork} alt="" loading="lazy"/>:
             <Glyph name={card.category==="artists"?"artists":card.category==="albums"?"albums":"playlists"}/>}
@@ -210,12 +222,66 @@ async function convertCustomCover(file: File): Promise<string> {
 export function App() {
   const [library, setLibrary] = useState<LocalLibrary>(loadLibrary);
   const profile = currentProfile(library);
+  const [availability, setAvailability] = useState<Map<string, Availability>>(() => new Map());
+  const [checkingAudio, setCheckingAudio] = useState<string | null>(null);
+  const [checkMessage, setCheckMessage] = useState("");
+  const audioProbe = useRef<AbortController | null>(null);
+  useEffect(() => () => audioProbe.current?.abort(), []);
+
+  function rememberAvailability(id: string, evidence: Availability) {
+    setAvailability(previous => {
+      const old = previous.get(id);
+      const next = {...old, ...evidence};
+      if (old?.audio === "full" && next.audio === "playing") next.audio = "full";
+      if (evidence.audio === "source" && (old?.audio === "full" || old?.audio === "playing")) next.audio = old.audio;
+      if (old && old.audio === next.audio && old.video === next.video) return previous;
+      const updated = new Map(previous);
+      updated.delete(id);
+      updated.set(id, next);
+      if (updated.size > 250) updated.delete(updated.keys().next().value!);
+      return updated;
+    });
+  }
+
+  function cancelAudioCheck() {
+    audioProbe.current?.abort();
+    audioProbe.current = null;
+    setCheckingAudio(null);
+    setCheckMessage("");
+  }
+
+  async function checkAudio(track: Track) {
+    cancelAudioCheck();
+    const controller = new AbortController();
+    audioProbe.current = controller;
+    setCheckingAudio(track.id);
+    try {
+      const result = await musicProviders.resolve({id:track.id, profileId:profile.id, mode:"audio",
+        signal:controller.signal, canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime)});
+      if (controller.signal.aborted) return;
+      const found = result.provider === "local" ? result.mode === "audio" : result.options.some(option=>option.mode === "audio");
+      rememberAvailability(track.id, {audio:found ? "source" : "missing"});
+      setCheckMessage(track.title + (found ? " has an audio source." : " has no compatible audio source right now."));
+    } catch {
+      if (!controller.signal.aborted) setCheckMessage("Couldn’t check " + track.title + ". Try again.");
+    } finally {
+      if (audioProbe.current === controller) { audioProbe.current = null; setCheckingAudio(null); }
+    }
+  }
   const [storageWarning, setStorageWarning] = useState(false);
   const [onboardName, setOnboardName] = useState("");
+  const [emailReturn] = useState(() => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    if (params.has("access_token") && params.has("refresh_token")) return "session";
+    if (params.has("error") && params.has("error_code")) return "error";
+    return null;
+  });
+  const [page, setPage] = useState<Page>(emailReturn ? "profile" : "home");
+  const showOnboarding = !profile.onboarded && !(emailReturn && page === "profile");
   const onboarding = useRef<HTMLDialogElement>(null);
   useLayoutEffect(()=>{
     const dialog=onboarding.current;
-    if(profile.onboarded || !dialog || dialog.open) return;
+    if(!showOnboarding || !dialog || dialog.open) return;
     if(typeof dialog.showModal==="function"){dialog.showModal();return;}
     // iOS 15.0–15.3 WebViews predate the native modal dialog.
     dialog.setAttribute("open","");dialog.classList.add("legacy-dialog");
@@ -235,8 +301,7 @@ export function App() {
       dialog.removeAttribute("open");dialog.classList.remove("legacy-dialog");
       background.forEach((node,i)=>{if(previousHidden[i]===null)node.removeAttribute("aria-hidden");
         else node.setAttribute("aria-hidden",previousHidden[i]!);});};
-  },[profile.id,profile.onboarded]);
-  const [page, setPage] = useState<Page>("home");
+  },[profile.id,showOnboarding]);
   const [detailOrigin,setDetailOrigin] = useState<Page>("home");
   const onDetailPage = page==="artist" || page==="album" || page==="providerPlaylist";
   const navigationPage = onDetailPage ? detailOrigin : page;
@@ -312,7 +377,9 @@ export function App() {
   const soundCloudLink = searchText.trim().match(/^https:\/\/(?:www\.)?soundcloud\.com\/([a-z0-9_-]+\/[a-z0-9_-]+)\/?(?:\?[^#]*)?$/i);
   const soundCloudUrl = soundCloudLink ? "https://soundcloud.com/" + soundCloudLink[1] : "";
   const [category, setCategory] = useState<CatalogCategory>("songs");
-  const [searchProvider,setSearchProvider] = useState<"ytmusic"|"internet_archive">("ytmusic");
+  const [spatialMode,setSpatialMode] = useState(loadSpatialMode);
+  const [publicDomainOnly,setPublicDomainOnly] = useState(false);
+  const [searchProvider,setSearchProvider] = useState<SearchMusicProvider>("ytmusic");
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
   const [artistResults, setArtistResults] = useState<CatalogCard[]>([]);
@@ -354,6 +421,10 @@ export function App() {
   const [alternate, setAlternate] = useState<Track | null>(null);
   const [alternateType, setAlternateType] = useState<string | null>(null);
   const [session, setSession] = useState({ ...idleSession });
+  const recapMeter = useRef(new RecapMeter());
+  const recapListen = useRef(0);
+  const recapTrack = useRef<Track | null>(null);
+  const recapContext = useRef<RecapPlaylist | undefined>(undefined);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<TransportCandidate[]>([]);
   const [candidateIndex, setCandidateIndex] = useState(0);
@@ -362,17 +433,27 @@ export function App() {
   const playRecordedRef = useRef<number>(-1);
   const curatedQueueRef = useRef<Track[] | null>(null);
   const activeCandidate = candidates[candidateIndex] || null;
+  const [transition] = useState(() => new AutoMixTransition());
+  const autoMixQueue = useRef(false);
+  type Resolved = Awaited<ReturnType<typeof musicProviders.resolve>>;
+  const preparedNext = useRef<{id:string; request:number; result?:Resolved} | null>(null);
+  useEffect(()=>()=>transition.stop(),[transition]);
+  useEffect(()=>{if(profile.preferences.crossfade===false)transition.stop();},[transition,profile.preferences.crossfade]);
   const [resumeAt, setResumeAt] = useState(0);
   const [working, setWorking] = useState(false);
   const [expandedPlayer, setExpandedPlayer] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
   const [repeatOne, setRepeatOne] = useState(false);
   const [volume,setVolume] = useState(100);
+  useEffect(()=>{transition.setVolume(volume);},[transition,volume]);
   const player = useRef<YouTubePlayerHandle | null>(null);
   const offlineBlobUrlRef=useRef<string|null>(null);
   useEffect(()=>()=>{if(offlineBlobUrlRef.current)
     URL.revokeObjectURL(offlineBlobUrlRef.current);},[]);
   const requestSeq = useRef(0);
+  const playbackAbort = useRef<AbortController | null>(null);
+  const playbackRoute = useRef<{provider: PlaybackProvider; stage: PlaybackStage} | null>(null);
+  useEffect(() => () => playbackAbort.current?.abort(), []);
   const mediaControlsRef = useRef<MediaTransportControls | null>(null);
   useEffect(() => bindMediaSessionActions(getMediaSession(), {
     play: () => mediaControlsRef.current?.play(),
@@ -391,7 +472,7 @@ export function App() {
       session.positionSeconds,session.durationSeconds);
   }, [session.phase,session.positionSeconds,session.durationSeconds]);
   useEffect(()=>{
-    if(mobileShell) return;
+    if(mobileShell || page === "recap") return;
     const onShortcut=(event:KeyboardEvent)=>{
       const focus=document.activeElement as HTMLElement|null;
       const editing=!!focus && (
@@ -412,7 +493,7 @@ export function App() {
     };
     window.addEventListener("keydown",onShortcut);
     return ()=>window.removeEventListener("keydown",onShortcut);
-  },[mobileShell,session.phase]);
+  },[mobileShell,session.phase,page]);
   useEffect(() => {
     if (!expandedPlayer) return;
     const onEscape=(event:KeyboardEvent)=>{
@@ -434,7 +515,7 @@ export function App() {
   // failure. Search stays inside Breezze and never declares a result playable.
   useEffect(()=>{
     const failed=active&&["blocked","error"].includes(session.phase);
-    if(!failed || !active || isOfflineMediaId(active.id) || isArchiveTrackId(active.id)) {
+    if(!failed || !active || isOfflineMediaId(active.id) || isOpenRecording(active.id)) {
       setRecoverySearch({forId:"",loading:false,results:[]});
       return;
     }
@@ -455,7 +536,23 @@ export function App() {
   },[active?.id,session.phase,session.mode]);
 
   const apply = useCallback((fn: (previous: LocalLibrary) => LocalLibrary) => setLibrary(fn), []);
-  useEffect(() => { setStorageWarning(!saveLibrary(library)); }, [library]);
+  // Playback samples can arrive four times a second. Persist at most once a
+  // second, and flush the latest account metadata before the page is hidden.
+  const latestLibrary = useRef(library);
+  latestLibrary.current = library;
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (saveTimer.current !== null) return;
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
+      setStorageWarning(!saveLibrary(latestLibrary.current));
+    }, 1000);
+  }, [library]);
+  useEffect(() => {
+    const flush = () => { saveLibrary(latestLibrary.current); };
+    window.addEventListener("pagehide", flush);
+    return () => { window.removeEventListener("pagehide", flush); if (saveTimer.current) clearTimeout(saveTimer.current); saveTimer.current = null; flush(); };
+  }, []);
   const likedIds = useMemo(() => new Set(profile.favorites.map(t => t.id)), [profile.favorites]);
   const pinnedIds = useMemo(() => new Set(profile.pinnedTrackIds),
     [profile.pinnedTrackIds]);
@@ -681,6 +778,7 @@ export function App() {
   useEffect(() => {
     // Clear previous query results before debounce starts, not after network
     // completion. A slow or aborted request must never display old suggestions.
+    cancelAudioCheck();
     setSearchResults([]);setCatalogResults([]);setArtistResults([]);
     setSearchError(null);
     if (page !== "search" || soundCloudUrl || !searchText.trim()) {
@@ -692,7 +790,7 @@ export function App() {
     const query = searchText.trim();
     const timer = window.setTimeout(() => {
       const primary = category === "songs"
-        ? (searchProvider==="internet_archive" ? searchOpenTracks(query,controller.signal) : searchSongs(query,controller.signal)).then(items=>{
+        ? musicProviders.search(searchProvider,query,controller.signal,publicDomainOnly).then(items=>{
           if(!controller.signal.aborted)setSearchResults(items);
         })
         : searchCatalog(query,category,controller.signal).then(items=>{
@@ -711,7 +809,7 @@ export function App() {
       });
     }, 320);
     return () => {clearTimeout(timer);controller.abort();};
-  }, [page, searchText, category,searchProvider,searchRevision]);
+  }, [page, searchText, category,searchProvider,publicDomainOnly,searchRevision]);
 
   function switchPage(destination: Page) {
     // Any previous artist/album/playlist query is no longer relevant.
@@ -733,7 +831,7 @@ export function App() {
     switchPage("library");setLibraryView("playlists");setSelectedPlaylist(id);
   }
   function openArtistSearch(artist: string) {
-    switchPage("search");setSearchText(artist);setCategory("artists");
+    switchPage("search");setSearchText(artist);setSearchProvider("ytmusic");setCategory("artists");
   }
   function openCreatePlaylist() {
     switchPage("library");setLibraryView("playlists");
@@ -760,6 +858,7 @@ export function App() {
       await removeLocalMedia(entry.id,profile.id);
       if(active?.id===entry.id){
         ++requestSeq.current;
+        playbackAbort.current?.abort();playbackRoute.current=null;
         setPlayerId(null);setActive(null);setQueue([]);setQueueCursorId(null);
         setSession({...idleSession});
         if(offlineBlobUrlRef.current){
@@ -805,7 +904,7 @@ export function App() {
     }finally{setOfflineBusy(false)}
   }
   async function startSongRadio() {
-    if(!active||isOfflineMediaId(active.id)||isArchiveTrackId(active.id)||radioLoading)return;
+    if(!active||isOfflineMediaId(active.id)||isOpenRecording(active.id)||radioLoading)return;
     const currentId=active.id;
     const requestId=requestSeq.current;
     radioAbortRef.current?.abort();
@@ -825,6 +924,7 @@ export function App() {
       setQueue([active,...upcoming].slice(0,100));
       setQueueCursorId(currentId);
       radioQueueOverrideRef.current=true;
+      recapContext.current=undefined;autoMixQueue.current=false;
       curatedQueueRef.current=null;
       setShowQueue(true);
     }catch(error){
@@ -838,27 +938,43 @@ export function App() {
     }
   }
   function playVideo(track:Track) { return play(track,0,false,undefined,true,"video"); }
-  function playCollection(tracks: Track[]) {
+  function playCollection(tracks: Track[], playlist?: RecapPlaylist) {
     if (!tracks.length) return;
-    void play(tracks[0],0,false,tracks);
+    void play(tracks[0],0,false,tracks,true,"audio","primary",playlist);
+  }
+  function playAutoMix(tracks:Track[], playlist:RecapPlaylist) {
+    playCollection(autoMixOrder(tracks),playlist);
+    autoMixQueue.current=true;
   }
   function togglePin(track: Track) {
     apply(l=>toggleSpeedDialPin(l,track));
   }
   async function play(track: Track, atSeconds = 0, preserveQueue = false,
                       curatedQueue?: Track[], expandOnSelect = true,
-                      mode: "audio" | "video" = "audio", catalogOnly = false,
-                      openAudioOnly = false) {
+                      mode: "audio" | "video" = "audio", stage: PlaybackStage = "primary", playlist?: RecapPlaylist, crossfade?:Resolved) {
+    cancelAudioCheck();
+    if (!crossfade) transition.stop();
+    preparedNext.current=null;
+    if (!preserveQueue) autoMixQueue.current=false;
+    const continuingListen = preserveQueue && (active?.id === track.id || atSeconds > 0);
+    if (!continuingListen) { recapListen.current++; recapTrack.current = track; }
+    if (!preserveQueue) recapContext.current = playlist;
+    // Reset the position anchor across candidate/mode changes without counting another play.
+    recapMeter.current.observe(profile.id + ":" + recapListen.current, "BUFFERING", undefined, Date.now());
     if (mode === "video") warmYouTubePlayer();
-    const alreadyRecorded = catalogOnly && active?.id === track.id && playRecordedRef.current === requestSeq.current;
+    const alreadyRecorded = stage !== "primary" && active?.id === track.id && playRecordedRef.current === requestSeq.current;
     setSoundCloudTrack("");
     if (!preserveQueue) pairedModes.current=null;
     const requestId = ++requestSeq.current;
+    playbackAbort.current?.abort();
+    const resolveController = new AbortController();
+    playbackAbort.current = resolveController;
+    playbackRoute.current = null;
     radioAbortRef.current?.abort();
     radioAbortRef.current=null;
     setRadioLoading(false);setRadioError(null);
     // Early manual selection is a weak negative signal, not a failed play.
-    if (active && track.id !== active.id &&
+    if (!crossfade && active && track.id !== active.id &&
         ["playing", "paused", "buffering"].includes(session.phase) &&
         session.positionSeconds >= 1 && session.positionSeconds < 20) {
       apply(l => recordListeningSignal(l, active.id, "skip"));
@@ -891,7 +1007,7 @@ export function App() {
     setQueueCursorId(current=>nextQueueCursor(queue,track.id,current,preserveQueue));
     if (!preserveQueue) {
       setQueue(curatedQueue?.length
-        ? restoreQueue(track,curatedQueue,allTracks)
+        ? restoreQueue(track,curatedQueue,curatedQueue)
         : restoreQueue(track,[],allTracks));
     }
     setSession(previous => advanceSession(previous, {
@@ -899,48 +1015,27 @@ export function App() {
       mode,
     }));
     try {
-      if(isOfflineMediaId(track.id)){
-        // Explicit user-imported, on-device media. Never call ytmusicapi for it
-        // and never route the file through a server or another application.
-        const offline=await openLocalMedia(track.id,profile.id);
-        if(requestId!==requestSeq.current)return;
-        if(document.createElement(offline.entry.kind).canPlayType(offline.entry.mimeType)==="")
-          throw new Error("This device cannot decode the selected local media format.");
+      const resolved = crossfade ?? await musicProviders.resolve({
+        id:track.id, profileId:profile.id, mode, stage, signal:resolveController.signal,
+        canDecode:(kind,mime)=>document.createElement(kind).canPlayType(mime)!=="",
+      });
+      if(requestId!==requestSeq.current || resolveController.signal.aborted)return;
+      playbackRoute.current = {provider:resolved.provider, stage:resolved.stage};
+      if(resolved.provider==="local"){
+        const offline=resolved.recording;
         const fileUrl=URL.createObjectURL(offline.blob);
-        if(requestId!==requestSeq.current){
-          URL.revokeObjectURL(fileUrl);return;
-        }
         offlineBlobUrlRef.current=fileUrl;
         const option:TransportCandidate={
-          mode:offline.entry.kind,key:"local:"+offline.entry.id,
+          mode:resolved.mode,key:"local:"+offline.entry.id,
           stream:{url:fileUrl,mimeType:offline.entry.mimeType,bitrate:0},
         };
         setCandidates([option]);setCandidateIndex(0);
         setResumeAt(Math.max(0,Math.floor(atSeconds)));
         setPlayerId(track.id);
-        setSession(previous=>advanceSession(previous,{
-          type:"SWITCH",requestId,mode:offline.entry.kind,
-        }));
+        setSession(previous=>advanceSession(previous,{type:"SWITCH",requestId,mode:resolved.mode}));
         return;
       }
-      // Provider-specific media IDs are never sent to YouTube player-data routes.
-      if (isArchiveTrackId(track.id) && mode === "video")
-        throw new Error("This open recording is audio-only.");
-      const info = isArchiveTrackId(track.id)
-        ? await getOpenTrackPlayback(track.id)
-        : mode === "audio"
-          ? await (openAudioOnly ? getOpenAudioPlayback(track.id) : getPlayback(track.id, catalogOnly))
-          : await getPlaybackOrGuest(track.id);
-      if (requestId !== requestSeq.current) return;
-      const canDecode = (kind: "audio" | "video", mime: string) => document.createElement(kind).canPlayType(mime) !== "";
-      let options = transportCandidates(info, canDecode, mode);
-      if (mode === "video") {
-        options = options.filter(candidate => candidate.mode === "embed");
-      }
-      if (mode === "audio" && !catalogOnly && info.mode === "publisher_audio" && !options.length) {
-        options = transportCandidates(await getPlayback(track.id, true), canDecode, mode);
-        if (requestId !== requestSeq.current) return;
-      }
+      const options=resolved.options;
       setCandidates(options);
       setCandidateIndex(0);
       currentCandidateRef.current=0;
@@ -951,7 +1046,7 @@ export function App() {
       // Never hold transport controls in a busy state while those HTTP calls
       // are pending: browser autoplay may need a manual Play tap immediately.
       // Guard every late result against song/profile changes.
-      if (!isArchiveTrackId(track.id)) void getQueueContext(track.id).then((context: QueueContext) => {
+      if (resolved.provider === "ytmusic") void getQueueContext(track.id).then((context: QueueContext) => {
         if (requestId !== requestSeq.current) return;
         if (!preserveQueue && !curatedQueue?.length && !radioQueueOverrideRef.current) {
           setQueue(restoreQueue(track, context.tracks, allTracks));
@@ -972,8 +1067,11 @@ export function App() {
         // Playback remains responsive with the discovered track/queue even
         // when the optional provider watch queue is slow or unavailable.
       });
+      if (!options.length && mode === "audio") rememberAvailability(track.id, {audio:"missing"});
       if (!options.length) throw new Error(mode === "audio"
-        ? "Audio is unavailable for this recording. You can choose to watch the video."
+        ? resolved.provider === "ytmusic"
+          ? "Audio is unavailable for this recording. You can choose to watch the video."
+          : "This source has no compatible audio for the selected recording."
         : "Video is unavailable for this recording.");
     } catch (failure) {
       if (requestId === requestSeq.current) {
@@ -997,7 +1095,7 @@ export function App() {
   }
   const pairedModes = useRef<{audio:Track;video:Track} | null>(null);
   function switchRecordingMode(mode:"audio"|"video") {
-    if (!active || isArchiveTrackId(active.id) || mode === session.mode) return;
+    if (!active || isOpenRecording(active.id) || mode === session.mode) return;
     const pair = pairedModes.current;
     let target = active;
     if (pair && pair[session.mode].id === active.id) {
@@ -1018,30 +1116,58 @@ export function App() {
     // Prevent late events from old songs, even if both use candidate 0.
     if (emittedRequestId !== requestSeq.current ||
         emittedCandidate !== currentCandidateRef.current) return;
-    if (signal.type==="ERROR" || signal.type==="BLOCKED") {
-      if (candidates[emittedCandidate]?.credits?.sourceProvider !== "internet_archive" &&
-          candidates[emittedCandidate]?.credits && active) {
-        void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", true);
-        return;
+    if(active && profile.preferences.historyEnabled){
+      const now=Date.now();
+      const sample=recapMeter.current.observe(profile.id+":"+recapListen.current,signal.type,signal.type==="POSITION"?signal.seconds:undefined,now,signal.type==="POSITION"?signal.playbackRate:1);
+      const measuredTrack = recapTrack.current || active;
+      const measuredContext = { playlist: recapContext.current, mode: session.mode };
+      if(sample)apply(l=>recordRecap(l,profile.id,measuredTrack,sample,now,measuredContext));
+    }else recapMeter.current=new RecapMeter();
+    if (["SEEKING","ERROR","AUTOPLAY_BLOCKED","BLOCKED"].includes(signal.type) ||
+        (signal.type==="PAUSED" && playRecordedRef.current===emittedRequestId)) transition.stop();
+    if (signal.type === "SEEKING") return;
+    if (signal.type==="POSITION" && signal.durationSeconds && signal.durationSeconds >= 8 &&
+        autoMixQueue.current && profile.preferences.crossfade !== false && !repeatOne && next &&
+        activeCandidate?.mode==="audio" && session.phase==="playing" && !isOfflineMediaId(next.id)) {
+      const remaining = signal.durationSeconds - signal.seconds;
+      if (remaining > 0 && remaining <= 12) {
+        const entry=preparedNext.current;
+        if (!entry || entry.request!==emittedRequestId || entry.id!==next.id) {
+          const pending:{id:string;request:number;result?:Resolved} = {id:next.id,request:emittedRequestId};
+          preparedNext.current=pending;
+          void musicProviders.resolve({id:next.id,profileId:profile.id,mode:"audio",
+            signal:playbackAbort.current?.signal,
+            canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime),
+          }).then(result=>{if(preparedNext.current===pending)pending.result=result;}).catch(()=>{});
+        } else if (remaining<=3 && entry.result && entry.result.provider!=="local" &&
+                   entry.result.options[0]?.mode==="audio") {
+          const tail=player.current?.releaseAudioTail?.();
+          if(tail){
+            transition.begin(tail,volume);
+            void play(next,0,true,undefined,false,"audio","primary",undefined,entry.result);
+            return;
+          }
+        }
       }
+    }
+    if (signal.type==="ERROR" || signal.type==="BLOCKED") {
       attemptedCandidatesRef.current.add(emittedCandidate);
-      const fallback = nextCandidate(candidates, attemptedCandidatesRef.current,
-        emittedCandidate);
+      const fallback = nextCandidate(candidates, attemptedCandidatesRef.current, emittedCandidate);
       if (fallback !== null) {
         selectCandidate(fallback);
         return;
       }
-      if (session.mode === "audio" && active &&
-          candidates[emittedCandidate]?.credits?.sourceProvider !== "internet_archive" &&
-          !isOfflineMediaId(active.id)) {
-        void play(active, session.positionSeconds || resumeAt, true, undefined, false,
-          "audio", false, true);
+      const route = playbackRoute.current;
+      const nextStage = route && nextPlaybackStage(route.provider, session.mode, route.stage, candidates[emittedCandidate]);
+      if (active && nextStage) {
+        void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", nextStage);
         return;
       }
     }
     const requestId = emittedRequestId;
     setSession(previous=>advanceSession(previous,{...signal,requestId}));
     if(signal.type==="PLAYING" && active) {
+      rememberAvailability(active.id, activeCandidate?.mode === "audio" ? {audio:"playing"} : {video:"playing"});
       setError(""); setFailedPlaybackVideoId(null);
       // Ignore duplicate PLAYING events after buffering/pause for this request.
       if (playRecordedRef.current !== requestId) {
@@ -1055,6 +1181,8 @@ export function App() {
     }
     if(signal.type==="ENDED") {
       if (playRecordedRef.current !== requestId) return;
+      if (active && signal.completeAudioSeconds && confirmsFullRecording(active, signal.completeAudioSeconds))
+        rememberAvailability(active.id, {audio:"full"});
       if (active) apply(l=>recordListeningSignal(l,active.id,"complete"));
       if(repeatOne){
         setSession(previous=>advanceSession(previous,{type:"RESTART",requestId}));
@@ -1062,6 +1190,7 @@ export function App() {
       } else if(next)void play(next,0,true,undefined,false);
     }
     if(signal.type==="ERROR"||signal.type==="BLOCKED"||signal.type==="AUTOPLAY_BLOCKED") {
+      if (active && signal.type === "ERROR" && signal.videoUnavailable) rememberAvailability(active.id, {video:"blocked"});
       setError(signal.message);
       // Do not auto-open external content: the user explicitly chooses it.
       if (signal.type!=="AUTOPLAY_BLOCKED") setFailedPlaybackVideoId(active?.id ?? null);
@@ -1099,6 +1228,8 @@ export function App() {
     },
   };
   function activateLibrary(snapshot: LocalLibrary) {
+    cancelAudioCheck();setAvailability(new Map());
+    transition.stop();autoMixQueue.current=false;preparedNext.current=null;
     if(offlineBlobUrlRef.current){
       URL.revokeObjectURL(offlineBlobUrlRef.current);
       offlineBlobUrlRef.current=null;
@@ -1110,6 +1241,7 @@ export function App() {
     radioAbortRef.current?.abort();radioAbortRef.current=null;
     setRadioLoading(false);setArtistMore(null);setArtistMoreError(null);
     ++requestSeq.current;
+    playbackAbort.current?.abort();playbackRoute.current=null;
     curatedQueueRef.current=null;playRecordedRef.current=-1;
     setPlayerId(null);setCandidates([]);
     setActive(null);setQueue([]);setQueueCursorId(null);
@@ -1122,11 +1254,12 @@ export function App() {
     setError("");setFailedPlaybackVideoId(null);
     setSession({...idleSession});
     setWorking(false);setRadioError(null);setSoundCloudTrack("");setMoodTracks([]);
-    setSampleError(null);setSampleLoading(false);setCategory("songs");setPlaylistPicker(false);
+    setSampleError(null);setSampleLoading(false);setCategory("songs");setSearchProvider("ytmusic");setPublicDomainOnly(false);setPlaylistPicker(false);
     setSelectedPlaylist(null);setRenameValue("");setNewPlaylistName("");setOnboardName("");
     setNewProfileName("");setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
     setOfflineEntries([]);setOfflineError(null);setArtistMoreLoading(null);
     pairedModes.current=null;radioQueueOverrideRef.current=false;
+    recapMeter.current=new RecapMeter();recapTrack.current=null;recapContext.current=undefined;
     setLibrary(snapshot);switchPage("home");
   }
   function changeProfile(id: string) {
@@ -1222,7 +1355,7 @@ export function App() {
     setOnboardName("");
   }
 
-  return <div data-page={page} data-player-mode={active ? session.mode : undefined} data-player-active={Boolean(active)} data-shell={mobileShell?"mobile":"desktop"}
+  return <AvailabilityContext.Provider value={availability}><div data-page={page} data-player-mode={active ? session.mode : undefined} data-player-active={Boolean(active)} data-shell={mobileShell?"mobile":"desktop"}
     className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
     <a className="skip-to-main" href="#main">Skip to main content</a>
     <aside className="sidebar" aria-label="Desktop main navigation">
@@ -1249,7 +1382,7 @@ export function App() {
         <div className="header-title">
           <div className="mobile-brand"><img src="/brand/breezze-logo-white.svg" alt="Breezze"/></div>
           <h1>{page==="home"?"Listen now":page==="new"?"Explore":page==="library"?"Your Library":
-            page==="search"?"Search":page==="samples"?"Samples":page==="activity"?"Activity":page==="profile"?"Your profile":
+            page==="search"?"Search":page==="samples"?"Samples":page==="activity"?"Activity":page==="profile"?"Your profile":page==="recap"?"Breezze Recap":
             page==="artist"?(artistDetail?.title||"Artist"):page==="providerPlaylist"?(providerPlaylistDetail?.title||"Playlist"):albumDetail?.title||"Album"}</h1>
         </div>
         <div className="top-actions">
@@ -1281,7 +1414,11 @@ export function App() {
         }}>Dismiss</button>
       </div>}
 
+      {page==="recap" && <Recap key={profile.id} rows={profile.recap||[]} enabled={profile.preferences.historyEnabled} reduceMotion={profile.preferences.reduceMotion}
+        onClose={()=>switchPage("home")} onSettings={()=>switchPage("profile")} onPlay={track=>void play(track,0,false,undefined,false)}
+        onSave={(year,tracks)=>{if(profile.playlists.length>=150&&!profile.playlists.some(list=>list.name==="Breezze Recap "+year))return false;apply(l=>saveRecapPlaylist(l,year,tracks));return true;}}/>}
       {page==="home" && <>
+        <button type="button" className="bz-recap-entry" onClick={()=>switchPage("recap")}><span><strong>Breezze Recap {new Date().getFullYear()}</strong><small>Your year. Your music. Your story.</small></span><span aria-hidden="true">→</span></button>
         {loading&&!heroTrack ? <div className="hero premium-featured-hero hero-skeleton" role="status" aria-label="Loading featured music">
           <span className="skeleton skeleton-line"/><span className="skeleton skeleton-title"/>
         </div> : <FeaturedHero track={heroTrack} recent={profile.history.some(t=>t.id===heroTrack?.id)}
@@ -1304,7 +1441,13 @@ export function App() {
           onDiscover={()=>switchPage("search")}/>}
         <HomeQuickPicks tracks={homeQuickPicks} pinned={pinnedIds}
           onPlay={play} onPin={togglePin} onPlayAll={playCollection}/>
-        <HomeMixRail mixes={homeMixes} onPlayMix={playCollection}/>
+        <HomeMixRail mixes={homeMixes} savedIds={profile.playlists.map(list=>list.id)}
+          libraryFull={profile.playlists.length>=150}
+          onPlayMix={mix=>playAutoMix(mix.tracks,{id:"breezze-mix-"+mix.id,name:mix.title})}
+          onSaveMix={mix=>{
+            apply(l=>saveHomeMix(l,mix.id,mix.title,autoMixOrder(mix.tracks)));
+            openSavedPlaylist("breezze-mix-"+mix.id);
+          }}/>
         <Shelf title="Listen again" subtitle="Your last plays, ready to revisit"
           tracks={profile.history} onPlay={play} activeId={active?.id}
           onPin={togglePin} pinned={pinnedIds}/>
@@ -1323,7 +1466,7 @@ export function App() {
             {profile.playlists.slice(0,12).map(list=><button
               className="home-playlist-card" type="button" key={list.id}
               onClick={()=>{switchPage("library");setSelectedPlaylist(list.id);}}
-              aria-label={"Open playlist "+list.name}>
+              ><span className="visually-hidden">Open playlist </span>
               <span className="home-playlist-art"><PlaylistArtwork playlist={list} tracks={trackIndex}/></span>
               <strong>{list.name}</strong>
               <small>{list.trackIds.length} saved tracks</small>
@@ -1369,7 +1512,7 @@ export function App() {
               aria-label={"Browse "+genre+" music"} onClick={()=>{
                 switchPage("search");setCategory("songs");setSearchText(genre+" music");
               }}><span className="home-genre-mark"><Glyph name="songs" /></span>
-                <strong>{genre}</strong><span>Discover</span></button>)}
+                <strong>{genre}</strong></button>)}
           </div>
         </section>
         {!!featuredArtists.length && <section className="shelf artist-spotlight">
@@ -1472,7 +1615,7 @@ export function App() {
         onPlay={playVideo}
         onLike={track=>apply(l=>toggleFavorite(l,track))}
         liked={likedIds} onBrowse={()=>{
-          switchPage("search");setCategory("videos");setSearchText("");
+          switchPage("search");setSearchProvider("ytmusic");setCategory("videos");setSearchText("");
         }}
         onRetry={()=>setSampleRevision(x=>x+1)}/>}
 
@@ -1497,7 +1640,11 @@ export function App() {
           <button type="button" aria-pressed={searchProvider==="internet_archive"}
             onClick={()=>{setSearchProvider("internet_archive");setCategory("songs");}}>
             Open music · no login</button>
+          <button type="button" aria-pressed={searchProvider==="wikimedia_commons"}
+            onClick={()=>{setSearchProvider("wikimedia_commons");setCategory("songs");}}>Wikimedia Commons · CC0</button>
         </div>
+        {searchProvider==="internet_archive"&&<label><input type="checkbox" checked={publicDomainOnly}
+          onChange={event=>setPublicDomainOnly(event.target.checked)}/> Public domain and CC0 only</label>}
         {searchProvider==="internet_archive"&&<p className="search-source-note">
           Open-licensed Archive recordings. Actual playback depends on the file and your device.
         </p>}
@@ -1528,9 +1675,10 @@ export function App() {
                 <strong>{c.title}</strong><small>Artist</small></button>)}
             </div></section>}
           {category==="songs"?<div className="vertical-results">
-            <h2>{searchProvider==="internet_archive"?"Open-licensed music":"Songs"}</h2>{searchResults.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
-              onPlay={play} liked={likedIds.has(track.id)}
+            <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":"Songs"}</h2>{searchResults.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
+              onPlay={play} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
               onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}
+            <p className="audio-check-message" role="status">{checkMessage}</p>
             {!searching&&!searchError&&!searchResults.length&&<p className="empty">No songs found for this search.</p>}
           </div>:<section className="shelf"><h2>{category[0].toUpperCase()+category.slice(1)}</h2>
             <div className="catalog-grid">{catalogResults.map(c=><button className="catalog-card" type="button"
@@ -1569,7 +1717,9 @@ export function App() {
             <div className="playlist-edit"><span className="eyebrow">YOUR PLAYLIST</span>
               <h2>{selected.name}</h2><p>{selected.trackIds.length} tracks · {profile.name}</p>
               {selectedTracks.length>0&&<button type="button" className="primary-action"
-                onClick={()=>playCollection(selectedTracks)}><Glyph name="play"/> Play playlist</button>}
+                onClick={()=>playCollection(selectedTracks,{id:selected.id,name:selected.name})}><Glyph name="play"/> Play playlist</button>}
+              {selectedTracks.length>1&&<button type="button" className="action"
+                onClick={()=>playAutoMix(selectedTracks,{id:selected.id,name:selected.name})}>Play AutoMix</button>}
               <label htmlFor="rename-playlist">Rename</label>
               <div className="inline-actions"><input id="rename-playlist" value={renameValue}
                 placeholder={selected.name} onChange={e=>setRenameValue(e.target.value)}/>
@@ -1590,7 +1740,7 @@ export function App() {
           </div>
           <div className="vertical-results"><h3>Tracks</h3>
             {selectedTracks.map(t=><div key={t.id} className="playlist-track">
-              <TrackRow track={t} active={active?.id===t.id} onPlay={song=>void play(song,0,false,selectedTracks)}/>
+              <TrackRow track={t} active={active?.id===t.id} onPlay={song=>void play(song,0,false,selectedTracks,true,"audio","primary",{id:selected.id,name:selected.name})}/>
               <button type="button" className="icon-plain" aria-label={"Remove "+t.title+" from playlist"}
                 onClick={()=>apply(l=>removePlaylistTrack(l,selected.id,t.id))}><Glyph name="close"/></button>
             </div>)}
@@ -1610,7 +1760,7 @@ export function App() {
               })}><span className="catalog-art">{album.artwork ? <img src={album.artwork} alt=""/> : <Glyph name="albums"/>}</span>
                 <strong>{album.title}</strong><small>{album.artist}</small></button>)}</div> :
               <p className="empty">Albums you save appear here. <button type="button" className="action"
-                onClick={()=>{switchPage("search");setCategory("albums");}}>Find albums</button></p>}
+                onClick={()=>{switchPage("search");setSearchProvider("ytmusic");setCategory("albums");}}>Find albums</button></p>}
           </section>}
         {libraryView==="songs"&&<section className="vertical-results"><h2>Saved songs</h2>
           {savedSongs.map(track=><TrackRow key={track.id} track={track} active={track.id===active?.id}
@@ -1794,12 +1944,14 @@ export function App() {
             <p>{providerPlaylistDetail.creator&&providerPlaylistDetail.creator+" · "}{providerPlaylistDetail.tracks.length} tracks</p>
             <button type="button" className="primary-action"
               disabled={!providerPlaylistDetail.tracks.length}
-              onClick={()=>playCollection(providerPlaylistDetail.tracks)}>
+              onClick={()=>playCollection(providerPlaylistDetail.tracks,{id:detailTarget!.id,name:providerPlaylistDetail.title})}>
               <Glyph name="play"/> Play playlist
             </button>
           </div></div>
+          {providerPlaylistDetail.tracks.length>1&&<button type="button" className="action"
+            onClick={()=>playAutoMix(providerPlaylistDetail.tracks,{id:detailTarget!.id,name:providerPlaylistDetail.title})}>Play AutoMix</button>}
           <Shelf title="Tracklist" tracks={providerPlaylistDetail.tracks}
-            onPlay={song=>void play(song,0,false,providerPlaylistDetail.tracks)} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}/>
+            onPlay={song=>void play(song,0,false,providerPlaylistDetail.tracks,true,"audio","primary",{id:detailTarget!.id,name:providerPlaylistDetail.title})} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}/>
         </>:detailError?<div className="platform-detail-failure" role="alert">
           <h2>Playlist unavailable</h2><p>{detailError}</p>
           <button type="button" className="primary-action" onClick={retryDetail}>
@@ -1833,6 +1985,7 @@ export function App() {
       </section>}
 
       {page==="profile"&&<section className="profile-view">
+        <button type="button" className="bz-recap-entry" onClick={()=>switchPage("recap")}><span><strong>Breezze Recap</strong><small>Explore your listening year</small></span><span aria-hidden="true">→</span></button>
         <div className="profile-hero"><img src="/brand/breezze-symbol-white.svg" alt=""/>
           <div><span className="eyebrow">BREEZZE PROFILE</span><h2>{profile.name}</h2>
             <p>{profile.playlists.length} playlists · {profile.favorites.length} liked songs · {profile.following.length} artists followed</p></div></div>
@@ -1856,6 +2009,12 @@ export function App() {
             Remove current local profile</button>}
         </section>
         <section className="setting-group"><h3>Settings & privacy</h3>
+          {spatialAudioSupported()&&<label>Spatial audio for the next local recording
+            <select value={spatialMode} onChange={event=>{
+              const mode=event.target.value;
+              if(mode==="off"||mode==="wide"||mode==="orbit"){saveSpatialMode(mode);setSpatialMode(mode);}
+            }}><option value="off">Off</option><option value="wide">Wide stereo</option>
+              <option value="orbit">Orbit</option></select></label>}
           <div className="interests-settings">
             <h3>Favorite genres</h3>
             <p>Choose up to four genres for your recommendations.</p>
@@ -1871,21 +2030,22 @@ export function App() {
           }}><Glyph name="sliders"/> Choose my music preferences again</button>
           {([
             ["historyEnabled","Save listening history","Keep a local record only after actual playback starts"],
+            ["crossfade","Crossfade AutoMix songs","Overlap the last three seconds when both recordings support direct audio"],
             ["ambientEffects","Ambient artwork effects","Use subtle blur/tint on the OLED-black background"],
             ["notificationsEnabled","Local activity notifications","Show playlist and follow events inside Breezze"],
             ["reduceMotion","Reduce animations","Minimize transitions and effects"],
           ] as const).map(([key,title,help])=><label key={key} className="setting-row">
             <span><strong>{title}</strong><small>{help}</small></span>
             <input type="checkbox" checked={profile.preferences[key]}
-              onChange={e=>apply(l=>setPreference(l,key,e.target.checked))}/>
+              onChange={e=>{if(key==="historyEnabled")recapMeter.current=new RecapMeter();apply(l=>setPreference(l,key,e.target.checked));}}/>
           </label>)}
           <div className="inline-actions"><button type="button" className="action"
-            onClick={()=>apply(l=>clearHistory(l))}><Glyph name="trash"/> Clear history</button>
+            onClick={()=>{recapMeter.current=new RecapMeter();apply(l=>clearHistory(l));}}><Glyph name="trash"/> Clear history</button>
             <button type="button" className="action"
               onClick={()=>apply(l=>clearActivity(l))}><Glyph name="notifications"/> Clear activity</button></div>
         </section>
         <Suspense fallback={<section className="setting-group" role="status">Loading cloud account settings…</section>}>
-          <CloudAccountPanel library={library} onRestore={activateLibrary}/>
+          <CloudAccountPanel library={library} onRestore={activateLibrary} emailReturnError={emailReturn==="error"}/>
         </Suspense>
         <GatewayDiagnostics/>
       </section>}
@@ -1982,14 +2142,14 @@ export function App() {
       <div className="video">
         <div className="media-mode-toolbar">
           {isOfflineMediaId(active.id)&&<span className="local-mode-label"><Glyph name="downloads"/> Local file</span>}
-          {isArchiveTrackId(active.id)&&<span className="local-mode-label">Internet Archive · open license</span>}
+          {isOpenRecording(active.id)&&<span className="local-mode-label">{isCommonsTrackId(active.id)?"Wikimedia Commons · CC0":"Internet Archive · open license"}</span>}
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
-            {!isOfflineMediaId(active.id)&&!isArchiveTrackId(active.id)&&<div className="recording-modes" role="group" aria-label="Recording format">
+            {!isOfflineMediaId(active.id)&&!isOpenRecording(active.id)&&<div className="recording-modes" role="group" aria-label="Recording format">
               {(["audio","video"] as const).map(mode=><button key={mode} type="button"
                 aria-pressed={session.mode===mode} onClick={()=>switchRecordingMode(mode)}>
                 <Glyph name={mode}/>{mode==="audio"?"Song":"Video"}</button>)}
             </div>}
-            {!isOfflineMediaId(active.id)&&!isArchiveTrackId(active.id)&&<button type="button"
+            {!isOfflineMediaId(active.id)&&!isOpenRecording(active.id)&&<button type="button"
               className="mode-switch" disabled={radioLoading}
               onClick={()=>void startSongRadio()}>
               <Glyph name="radio"/> {radioLoading?"Loading radio…":"Start song radio"}
@@ -2022,7 +2182,7 @@ export function App() {
               }}/>
           : playerId && activeCandidate?.stream
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
-                stream={activeCandidate.stream}
+                stream={activeCandidate.stream} transition={transition}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt}
                 volume={volume} artwork={active.artwork}
                 onSignal={signal=>{
@@ -2063,7 +2223,7 @@ export function App() {
           <button type="button" className="track-main" aria-current={queueCursorId===track.id?"true":undefined}
             onClick={()=>{setShowQueue(false);void play(track,0,true);}}>
             <span className="track-thumb"><Cover track={track}/></span>
-            <span className="track-meta"><strong>{track.title}</strong><small>{track.artist}</small></span>
+            <span className="track-meta"><strong>{track.title}</strong><small>by {track.artist}</small></span>
             {queueCursorId===track.id&&<Glyph name="audio"/>}
           </button>
           <div className="queue-item-actions" role="group" aria-label={"Reorder "+track.title}>
@@ -2121,7 +2281,7 @@ export function App() {
       </section>
     </div>}
 
-    {!profile.onboarded&&<dialog ref={onboarding} className="onboarding-dialog" aria-labelledby="onboard-title"
+    {showOnboarding&&<dialog ref={onboarding} className="onboarding-dialog" aria-labelledby="onboard-title"
       onCancel={event=>{event.preventDefault();finishOnboarding("All");}}>
       <section className="onboarding-panel">
         <img className="onboarding-mark" src="/brand/breezze-symbol-white.svg" alt="Breezze"/>
@@ -2150,5 +2310,5 @@ export function App() {
         aria-current={activeMobileNavigation(navigationPage)===item.id?"page":undefined}
         onClick={()=>switchPage(item.id)}><Glyph name={item.icon}/><span>{item.label}</span></button>)}
     </nav>
-  </div>;
+  </div></AvailabilityContext.Provider>;
 }

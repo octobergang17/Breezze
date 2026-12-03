@@ -1,12 +1,8 @@
+import { searchCommonsRecordings } from "../api/commons";
 import { useEffect, useRef, useState } from "react";
 import { MAX_LOCAL_FILE_BYTES } from "./offlineMedia";
 
 interface Recording { title: string; url: string; mime: string; size: number }
-interface CommonsPage {
-  title: string;
-  imageinfo?: { url: string; mime: string; size: number; extmetadata?: { LicenseUrl?: { value: string } } }[];
-}
-
 export function CommonsImport({onImport, disabled}: {onImport: (file: File) => void; disabled: boolean}) {
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<Recording[]>([]);
@@ -27,22 +23,7 @@ export function CommonsImport({onImport, disabled}: {onImport: (file: File) => v
   }
   async function search(signal: AbortSignal) {
     setRows([]);
-    const params = new URLSearchParams({action:"query", generator:"search", gsrnamespace:"6",
-      gsrsearch:query.trim() + " filetype:audio", gsrlimit:"50", prop:"imageinfo",
-      iiprop:"url|mime|size|extmetadata", iiextmetadatafilter:"LicenseUrl", origin:"*", format:"json"});
-    const response = await fetch("https://commons.wikimedia.org/w/api.php?" + params, {signal});
-    if (!response.ok) throw Error();
-    const data = await response.json();
-    if (data.error) throw Error();
-    const pages = Object.values(data.query?.pages ?? {}) as CommonsPage[];
-    const matches: Recording[] = [];
-    for (const page of pages) {
-      const info = page.imageinfo?.[0];
-      if (!info || !/^https?:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0\/?$/.test(info.extmetadata?.LicenseUrl?.value ?? "")) continue;
-      if (!/^https:\/\/upload\.wikimedia\.org\//.test(info.url) || !["audio/ogg","audio/mpeg","audio/flac","audio/wav"].includes(info.mime)) continue;
-      if (!Number.isSafeInteger(info.size) || info.size <= 0 || info.size > MAX_LOCAL_FILE_BYTES) continue;
-      matches.push({title:page.title.replace(/^File:/,""), url:info.url, mime:info.mime, size:info.size});
-    }
+    const matches=(await searchCommonsRecordings(query,signal)).filter(row=>row.size<=MAX_LOCAL_FILE_BYTES);
     if (signal.aborted) return;
     setRows(matches);
     if (!matches.length) setMessage("No supported CC0 audio among these results. Try another title.");

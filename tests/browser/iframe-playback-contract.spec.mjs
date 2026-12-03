@@ -79,6 +79,7 @@ test("iframe READY does not count as full-song PLAYING; actual player state does
   await expect(page.locator(".player-status")).not.toContainText("Playback: playing");
   await page.evaluate(()=>window.__breezzeTestPlayer.triggerPlaying());
   await expect(page.locator(".player-status")).toContainText("Playback: playing");
+  await expect(page.locator(".track-row .track-availability").first()).toHaveText("Video available");
   await page.getByRole("button",{name:"Pause",exact:true}).click();
   await expect(page.locator(".player-status")).toContainText("Playback: paused");
   await page.getByRole("button",{name:"Play",exact:true}).click();
@@ -94,6 +95,7 @@ test("YouTube embedding restriction stays inside Breezze and offers alternatives
     .toContainText(/Playback: error|Playback: blocked/);
   await expect(page.getByRole("button",{name:"Try Alternative QA Recording inside Breezze"}))
     .toBeVisible();
+  await expect(page.locator(".track-row .track-availability").first()).toHaveText("Unavailable");
   expect(page.url()).not.toContain("youtube.com");
   await page.getByRole("button",{name:"Try Alternative QA Recording inside Breezze"}).click();
   await expect(page.locator("[data-mock-iframe-mounted=true]")).toHaveAttribute("data-video-id",OTHER_ID);
@@ -175,4 +177,28 @@ test("an unreachable publisher master falls back once without mounting YouTube a
   await expect(page.locator(".player iframe")).toHaveCount(0);
   await expect(page.locator(".player")).toHaveAttribute("data-mode","audio");
   expect(requests).toEqual([false,true]);
+});
+
+test("provider playback events persist Recap time while seek jumps and pauses do not", async ({ page }) => {
+  await page.clock.install({ time: new Date() });
+  await playQA(page);
+  await page.evaluate(() => window.__breezzeTestPlayer.triggerPlaying());
+  // Run the real component's polling timer against controlled provider position.
+  for (let position = 0; position <= 31; position++) {
+    await page.evaluate(value => { window.__breezzeTestPlayer.currentTime = value; }, position);
+    await page.clock.runFor(1000);
+  }
+  const totals = () => page.evaluate(() => {
+    const lib = JSON.parse(localStorage.getItem("breezze.v8.local-accounts"));
+    const rows = lib.profiles.find(p => p.id === lib.activeId).recap;
+    return { seconds: rows.reduce((n, row) => n + row.seconds, 0), plays: rows.reduce((n, row) => n + row.plays, 0) };
+  });
+  await page.clock.runFor(1200);
+  const before = await totals();
+  expect(before.seconds).toBeGreaterThanOrEqual(30); expect(before.seconds).toBeLessThanOrEqual(32); expect(before.plays).toBe(1);
+  await page.evaluate(() => { window.__breezzeTestPlayer.currentTime = 160; });
+  await page.clock.runFor(1000);
+  await page.evaluate(() => window.__breezzeTestPlayer.pauseVideo());
+  await page.clock.runFor(2000);
+  expect(await totals()).toEqual(before);
 });

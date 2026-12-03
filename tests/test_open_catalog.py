@@ -46,6 +46,19 @@ class OpenCatalogTests(unittest.TestCase):
         self.assertIn("mediatype:audio", search["q"][0])
         self.assertEqual(search["fl[]"], ["identifier","title","creator","licenseurl"])
 
+    def test_public_domain_filter_searches_and_checks_returned_rights(self):
+        pd = {**SEARCH["response"]["docs"][0], "identifier": "public-recording",
+              "licenseurl": "http://creativecommons.org/publicdomain/zero/1.0/"}
+        self.adapter._json = lambda url: (self.calls.append(url) or
+            {"response": {"docs": [*SEARCH["response"]["docs"], pd]}})
+        status, result = dispatch(self.source, "/v1/open-tracks/search?q=Demo&rights=public-domain")
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in result], ["archive:public-recording"])
+        query = parse_qs(urlsplit(self.calls[0]).query)["q"][0]
+        self.assertIn("/publicdomain/mark/", query)
+        self.assertNotIn("/licenses/by/", query)
+        self.assertEqual(dispatch(self.source, "/v1/open-tracks/search?q=Demo&rights=other")[0], 400)
+
     def test_archive_audio_resolves_by_own_id_no_youtube_login(self):
         status, playback = dispatch(self.source, "/v1/open-tracks/" + IDENTIFIER)
         self.assertEqual(status, 200)
@@ -72,6 +85,11 @@ class OpenCatalogTests(unittest.TestCase):
                      "/v1/open-tracks/search?q=%ZZ"):
             status, _ = dispatch(self.source, path)
             self.assertEqual(status,400,path)
+
+    def test_archive_failure_does_not_look_like_zero_results(self):
+        self.adapter._json = lambda url: None
+        status, _ = dispatch(self.source, "/v1/open-tracks/search?q=Jazz")
+        self.assertGreaterEqual(status, 500)
 
     def test_search_escapes_query_operators(self):
         status, _ = dispatch(self.source, "/v1/open-tracks/search?q=%22%20OR%20%2A%3A%2A")

@@ -88,7 +88,7 @@ def _license_url(value: object) -> str | None:
 class InternetArchiveAudioSource:
     """Search public Archive records and return exact, openly licensed masters."""
 
-    def __init__(self, *, timeout: float = 4.0, opener=urlopen):
+    def __init__(self, *, timeout: float = 8.0, opener=urlopen):
         if not 1 <= timeout <= 15:
             raise ValueError("Archive timeout is outside the safe range")
         self.timeout = timeout
@@ -200,7 +200,7 @@ class InternetArchiveAudioSource:
         cleaned = re.sub(r'([+\-&|!(){}\[\]^"~*?:\\/])', r'\\\1', query.strip())
         return '"' + cleaned + '"'
 
-    def search_public(self, query: str) -> list[dict[str, str | None]]:
+    def search_public(self, query: str, *, public_domain_only: bool = False) -> list[dict[str, str | None]]:
         """Independent, explicitly licensed Archive item discovery.
 
         Search metadata is not proof that any item has a compatible file:
@@ -208,6 +208,12 @@ class InternetArchiveAudioSource:
         """
         phrase = self._public_phrase(query)
         search = "mediatype:audio AND (title:" + phrase + " OR creator:" + phrase + ")"
+        rights = sorted(value for value in _ALLOWED_LICENSES
+                        if not public_domain_only or "/publicdomain/" in value)
+        # Search eligible records before pagination, then validate the returned metadata.
+        terms = [f'licenseurl:"{scheme}://{value}{suffix}"' for value in rights
+                 for scheme in ("http", "https") for suffix in ("", "/")]
+        search += " AND (" + " OR ".join(terms) + ")"
         params = urlencode([
             ("q", search), ("fl[]", "identifier"), ("fl[]", "title"),
             ("fl[]", "creator"), ("fl[]", "licenseurl"),
@@ -217,11 +223,11 @@ class InternetArchiveAudioSource:
         result = data.get("response") if isinstance(data, Mapping) else None
         docs = result.get("docs") if isinstance(result, Mapping) else None
         if not isinstance(docs, list):
-            return []
+            raise RuntimeError("Archive search is temporarily unavailable")
         tracks: list[dict[str, str | None]] = []
         seen: set[str] = set()
         for item in docs[:50]:
-            if not isinstance(item, Mapping) or _license_url(item.get("licenseurl")) is None:
+            if not isinstance(item, Mapping) or (_license_url(item.get("licenseurl")) or "").removeprefix("https://") not in rights:
                 continue
             identifier = _safe_identifier(item.get("identifier"))
             title = _text(item.get("title"))

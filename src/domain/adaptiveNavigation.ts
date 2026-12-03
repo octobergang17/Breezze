@@ -3,7 +3,7 @@
  * All entries resolve to existing app screens powered by the same source API.
  */
 export type AppPage = "home" | "samples" | "new" | "library" | "search" |
-  "activity" | "profile" | "artist" | "album" | "providerPlaylist";
+  "activity" | "profile" | "recap" | "artist" | "album" | "providerPlaylist";
 export type LibraryView = "songs" | "albums" | "all" | "playlists" | "liked" | "history" | "artists" | "downloads";
 export type NavigationId = "home" | "samples" | "new" | "library" | "search";
 export type NavigationItem = {
