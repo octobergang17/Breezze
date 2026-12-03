@@ -59,6 +59,7 @@ test("media key actions remain inside Breezze and clean up",()=>{
   const dispose=bindMediaSessionActions(media,controls);
   handlers.get("play")?.({});
   handlers.get("pause")?.({});
+  handlers.get("stop")?.({});
   handlers.get("previoustrack")?.({});
   handlers.get("nexttrack")?.({});
   handlers.get("seekto")?.({seekTime:27});
@@ -67,7 +68,7 @@ test("media key actions remain inside Breezze and clean up",()=>{
   handlers.get("seekforward")?.({seekOffset:12});
   updateMediaSessionPosition(media,"playing",40,90);
   assert.deepEqual(calls,[
-    "play","pause","previous","next","to:27","back:10","forward:12",
+    "play","pause","pause","previous","next","to:27","back:10","forward:12",
     'position:{"duration":90,"position":40,"playbackRate":1}',
   ]);
   assert.equal(media.playbackState,"playing");

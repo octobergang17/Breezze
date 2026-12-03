@@ -32,3 +32,12 @@ test("does not touch private, signed, unknown, malformed, SVG, or local images",
   ];
   for (const input of inputs) assert.equal(webpArtworkSrcSet(input), undefined, input);
 });
+
+test("Data Saver caps scalable artwork and requests the smaller public YouTube variant", () => {
+  const src = "https://lh3.googleusercontent.com/example=w1000-h500-l90-rj";
+  const variants = webpArtworkVariants(src, 256);
+  assert.deepEqual(variants.map(({width})=>width), [96,160,256]);
+  assert.equal(variants.at(-1)?.url, "https://lh3.googleusercontent.com/example=w256-h128-l90-rw");
+  assert.equal(webpArtworkSrcSet("https://i.ytimg.com/vi/NPdgPZ0u3zQ/maxresdefault.jpg",256),
+    "https://i.ytimg.com/vi_webp/NPdgPZ0u3zQ/mqdefault.webp 1x");
+});

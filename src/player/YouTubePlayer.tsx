@@ -105,12 +105,18 @@ function validId(value: string): boolean { return /^[A-Za-z0-9_-]{11}$/.test(val
 export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
   videoId: string;
   startSeconds?: number;
+  autoPlay?: boolean;
   volume?: number;
   onSignal: (signal: YouTubePlayerSignal) => void;
-}>(function YouTubePlayer({ videoId, startSeconds = 0, volume = 100, onSignal }, ref) {
+}>(function YouTubePlayer({ videoId, startSeconds = 0, autoPlay = true, volume = 100, onSignal }, ref) {
   const container = useRef<HTMLDivElement>(null);
   const player = useRef<YouTubePlayerInstance | null>(null);
-  const canStart = useRef(true);
+  const canStart = useRef(false);
+  const ready=useRef(false);
+  const pendingExplicitPlay=useRef(false);
+  const startupCanceled=useRef(false);
+  const initialAutoPlay=useRef(autoPlay);
+  initialAutoPlay.current=autoPlay;
   const latestSignal = useRef(onSignal);
   latestSignal.current = onSignal;
   const latestVolume = useRef(volume);
@@ -121,8 +127,17 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
   },[volume]);
 
   useImperativeHandle(ref, () => ({
-    play: () => { if (canStart.current && !document.hidden) player.current?.playVideo(); },
-    pause: () => player.current?.pauseVideo(),
+    play: () => {
+      if(!canStart.current||document.hidden)return;
+      startupCanceled.current=false;
+      if(ready.current&&player.current)player.current.playVideo();
+      else pendingExplicitPlay.current=true;
+    },
+    pause: () => {
+      pendingExplicitPlay.current=false;
+      startupCanceled.current=true;
+      player.current?.pauseVideo();
+    },
     seek: seconds => {
       if (Number.isFinite(seconds) && seconds >= 0) {
         latestSignal.current({ type: "SEEKING" });
@@ -147,27 +162,39 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
     let startupTimer: ReturnType<typeof setTimeout> | null = null;
     let didReady = false;
     let didPlay = false;
-    let startWhenVisible = false;
+    let attemptedAutoPlay=false;
     let bufferingTimer: ReturnType<typeof setTimeout> | undefined;
     const clearBuffering = () => { clearTimeout(bufferingTimer); bufferingTimer = undefined; };
-    canStart.current = true;
-    const tryStart = () => {
-      if (startWhenVisible && didReady && canStart.current && !document.hidden && player.current) {
-        startWhenVisible = false;
-        player.current.playVideo();
-      }
+    ready.current=false;
+    const geometryVisible=()=>{
+      const rect=element.getBoundingClientRect();
+      const width=Math.max(0,Math.min(rect.right,window.innerWidth)-Math.max(rect.left,0));
+      const height=Math.max(0,Math.min(rect.bottom,window.innerHeight)-Math.max(rect.top,0));
+      return rect.width>0&&rect.height>0&&(width*height)/(rect.width*rect.height)>0.5;
     };
-    const pauseWhenHidden = () => {
-      if (document.hidden) {
-        if (didReady) player.current?.pauseVideo();
-      } else tryStart();
+    canStart.current=geometryVisible();
+    const interrupt=()=>{
+      pendingExplicitPlay.current=false;
+      startupCanceled.current=true;
+      if(startupTimer)clearTimeout(startupTimer);
+      startupTimer=null;
+      clearBuffering();
+      if(didReady)player.current?.pauseVideo();
     };
-    const observer = new IntersectionObserver(([entry]) => {
+    const pauseWhenHidden = () => { if(document.hidden)interrupt(); };
+    const observer = typeof IntersectionObserver==="undefined"?null:new IntersectionObserver(([entry]) => {
       canStart.current = entry.intersectionRatio > 0.5;
-      if (canStart.current) tryStart();
-      else if (didReady) player.current?.pauseVideo();
+      if (!canStart.current && (attemptedAutoPlay||didReady))interrupt();
     }, {threshold:[0,0.5,0.51,1]});
-    observer.observe(element);
+    observer?.observe(element);
+    const updateGeometry=()=>{
+      canStart.current=geometryVisible();
+      if(!canStart.current&&(attemptedAutoPlay||didReady))interrupt();
+    };
+    if(!observer){
+      window.addEventListener("resize",updateGeometry);
+      window.addEventListener("scroll",updateGeometry,true);
+    }
     document.addEventListener("visibilitychange", pauseWhenHidden);
     // A loaded script is not a ready player; a ready player is not audio.
     // Avoid an indefinitely spinning "Preparing playback" on native WebViews.
@@ -184,10 +211,12 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
       // container intact across retries, track changes and StrictMode cleanup.
       const mount = document.createElement("div");
       element.replaceChildren(mount);
+      attemptedAutoPlay=initialAutoPlay.current&&!startupCanceled.current&&
+        canStart.current&&!document.hidden;
       const instance = new api.Player(mount, {
         videoId, width: "100%", height: "100%",
         playerVars: {
-          autoplay: 1, controls: 1, playsinline: 1,
+          autoplay: attemptedAutoPlay?1:0, controls: 1, playsinline: 1,
           ...(Number.isFinite(startSeconds) && startSeconds > 0 ? { start: Math.floor(startSeconds) } : {}),
           ...(window.location.protocol === "https:" || window.location.protocol === "http:"
             ? { origin: window.location.origin } : {}),
@@ -195,17 +224,22 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
         events: {
           onReady: event => {
             if (abandoned) return;
-            didReady = true;
+            didReady = true;ready.current=true;
             if (readyTimer) clearTimeout(readyTimer);
             readyTimer = null;
             try { event.target.setVolume(clampPlayerVolume(latestVolume.current)); }
             catch { /* SDK may not support it on this device. */ }
             latestSignal.current({ type: "READY" });
-            tryStart();
+            const explicit=pendingExplicitPlay.current;
+            pendingExplicitPlay.current=false;
+            if (!canStart.current||document.hidden||(attemptedAutoPlay&&startupCanceled.current))
+              event.target.pauseVideo();
+            else if(explicit)event.target.playVideo();
             // Some WebViews don't emit onAutoplayBlocked. A real PLAYING
             // event is still required before declaring sound/video started.
+            if((attemptedAutoPlay||explicit)&&!startupCanceled.current&&canStart.current&&!document.hidden)
             startupTimer = setTimeout(() => {
-              if (abandoned || didPlay || bufferingTimer || document.hidden) return;
+              if (abandoned || didPlay || bufferingTimer || document.hidden||startupCanceled.current) return;
               latestSignal.current({
                 type: "AUTOPLAY_BLOCKED",
                 message: "Playback hasn’t started. Press Play to continue.",
@@ -233,6 +267,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
               }, 25000);
             } else if (state && state !== "BUFFERING") clearBuffering();
             if (state === "PLAYING") {
+              if(!canStart.current||document.hidden){event.target.pauseVideo();return;}
               didPlay = true;
               if (startupTimer) clearTimeout(startupTimer);
               startupTimer = null;
@@ -258,14 +293,13 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
           onAutoplayBlocked: () => {
             if (startupTimer) clearTimeout(startupTimer);
             startupTimer = null;
-            if (!abandoned) latestSignal.current({
+            if (!abandoned&&!startupCanceled.current) latestSignal.current({
               type: "AUTOPLAY_BLOCKED", message: "Autoplay was blocked. Tap play to start music.",
             });
           },
         },
       });
       player.current = instance;
-      tryStart();
     }).catch(error => {
       if (readyTimer) clearTimeout(readyTimer);
       readyTimer = null;
@@ -276,7 +310,13 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, {
     return () => {
       abandoned = true;
       clearBuffering();
-      observer.disconnect();
+      ready.current=false;
+      pendingExplicitPlay.current=false;
+      observer?.disconnect();
+      if(!observer){
+        window.removeEventListener("resize",updateGeometry);
+        window.removeEventListener("scroll",updateGeometry,true);
+      }
       document.removeEventListener("visibilitychange", pauseWhenHidden);
       if (readyTimer) clearTimeout(readyTimer);
       if (startupTimer) clearTimeout(startupTimer);
