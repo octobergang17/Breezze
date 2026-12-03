@@ -114,12 +114,13 @@ def dispatch(source: YTMusicSource, target: str, *,
                 return 200, adapter.search_public(one("q"), public_domain_only=True)
             return 200, adapter.search_public(one("q"))
         if uri.path.startswith("/v1/open-tracks/"):
-            if q:
+            if q not in ({}, {"kind": ["video"]}):
                 raise ProviderInputError("Unexpected open recording options")
             adapter = getattr(source, "audio_fallback", None)
             if adapter is None:
                 return 503, {"error": "Open catalog is not configured"}
-            recording = adapter.playback_public(uri.path[len("/v1/open-tracks/"):])
+            identifier = uri.path[len("/v1/open-tracks/"):]
+            recording = adapter.playback_public(identifier, video=True) if q else adapter.playback_public(identifier)
             return (200, recording) if recording else (404, {"error": "Open recording is not available"})
         if uri.path == "/v1/search":
             if "page" in q or "pageSize" in q:

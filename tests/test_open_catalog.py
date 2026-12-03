@@ -64,12 +64,30 @@ class OpenCatalogTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(playback["videoId"], "archive:" + IDENTIFIER)
         self.assertEqual(playback["mode"], "publisher_audio")
+        self.assertEqual(playback["recording"], {"title":"Demo Live","artist":"Artist"})
         self.assertFalse(playback["streamVerified"])
         stream = playback["publisherAudio"]
         self.assertEqual(stream["mimeType"], "audio/mpeg")
         self.assertEqual(stream["licenseUrl"], LICENSE.rstrip("/"))
         self.assertIn("archive.org/download/", stream["url"])
         self.assertNotIn("youtube.com", stream["url"])
+
+    def test_video_requires_explicit_mode_open_license_and_public_video_file(self):
+        path = "/v1/open-tracks/" + IDENTIFIER
+        self.metadata = {"metadata": {**ORIGINAL["metadata"], "mediatype":"movies"},
+                         "files":[{"name":"clip.mp4","size":"200000"}]}
+        self.assertEqual(dispatch(self.source, path)[0], 404)
+        status, playback = dispatch(self.source, path + "?kind=video")
+        self.assertEqual(status, 200)
+        self.assertEqual(playback["mode"], "publisher_video")
+        self.assertEqual(playback["publisherVideo"]["mimeType"], "video/mp4")
+        self.assertTrue(playback["publisherVideo"]["url"].endswith("/clip.mp4"))
+        self.assertNotIn("publisherAudio", playback)
+        self.metadata["files"][0]["private"] = True
+        self.assertEqual(dispatch(self.source, path + "?kind=video")[0], 404)
+        self.metadata["files"][0]["private"] = False
+        self.metadata["metadata"]["licenseurl"] = "https://example.com/rights-reserved"
+        self.assertEqual(dispatch(self.source, path + "?kind=video")[0], 404)
 
     def test_deny_unlicensed_private_and_invalid_paths(self):
         self.metadata = {**ORIGINAL, "metadata": {**ORIGINAL["metadata"],

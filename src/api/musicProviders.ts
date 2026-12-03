@@ -2,7 +2,7 @@ import { resolveCommonsTrack,searchCommonsTracks } from "./commons";
 import { createMusicProviderRouter } from "../domain/musicProviderRouter";
 import { isOfflineMediaId, openLocalMedia } from "../offline/offlineMedia";
 import {
-  getOpenAudioPlayback, getOpenTrackPlayback, getPlayback,
+  getOpenAudioPlayback, getOpenTrackPlayback, getOpenVideoPlayback, getPlayback,
   getPlaybackOrGuest, searchOpenTracks, searchSongs,
 } from "./ytmusic";
 
@@ -11,5 +11,5 @@ export const musicProviders = createMusicProviderRouter({
   openLocal:openLocalMedia,
   youtube:{search:searchSongs, playback:getPlayback, video:getPlaybackOrGuest, openAudio:getOpenAudioPlayback},
   commons:{search:searchCommonsTracks,playback:resolveCommonsTrack},
-  archive:{search:searchOpenTracks, playback:getOpenTrackPlayback},
+  archive:{search:searchOpenTracks, playback:getOpenTrackPlayback,video:getOpenVideoPlayback},
 });
