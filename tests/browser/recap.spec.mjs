@@ -97,12 +97,30 @@ async function setup(page, populated = true) {
   ).toBeVisible();
 }
 async function noOverflow(page) {
+  const overflowing = await page.evaluate(() =>
+    [...document.querySelectorAll(".bz-recap *")].flatMap((el) => {
+      const box = el.getBoundingClientRect();
+      return box.right > document.documentElement.clientWidth + 2 &&
+        box.width > 0
+        ? [
+            {
+              tag: el.tagName,
+              class: el.className,
+              text: el.textContent?.slice(0, 60),
+              right: box.right,
+              width: box.width,
+            },
+          ]
+        : [];
+    }),
+  );
   expect(
     await page.evaluate(
       () =>
         document.documentElement.scrollWidth -
         document.documentElement.clientWidth,
     ),
+    JSON.stringify(overflowing),
   ).toBeLessThanOrEqual(2);
 }
 for (const width of [320, 390, 768, 1440]) {
@@ -115,6 +133,12 @@ for (const width of [320, 390, 768, 1440]) {
       page.getByRole("heading", { name: "Your year. On repeat." }),
     ).toBeVisible();
     await noOverflow(page);
+    expect(
+      await page
+        .locator(".bz-recap-head")
+        .evaluate((header) => header.scrollWidth - header.clientWidth),
+      "Recap header controls must fit inside the content area",
+    ).toBeLessThanOrEqual(2);
     await page.screenshot({
       path: info.outputPath(`recap-hub-${width}.png`),
       fullPage: false,
@@ -218,13 +242,11 @@ test("party cards are explicit, validate imports and compare only shared lists",
   expect(card.songs).toHaveLength(4);
   expect(card.recap).toBeUndefined();
   card.name = "Friend";
-  await page
-    .locator('.bz-recap-party input[type="file"]')
-    .setInputFiles({
-      name: "friend.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(card)),
-    });
+  await page.locator('.bz-recap-party input[type="file"]').setInputFiles({
+    name: "friend.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(card)),
+  });
   await expect(page.locator(".bz-recap-party-results")).toContainText(
     "Friend · 100% overlap",
   );

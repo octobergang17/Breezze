@@ -62,14 +62,14 @@ test("open licensed catalog uses native Archive ID, direct audio and Next",async
   const audio=page.locator(".breezze-native-surface audio");
   await expect(audio).toHaveAttribute("src",urls[0]);
   await expect(page.locator(".media-mode-toolbar")).toContainText("Internet Archive");
-  const toggle=page.locator(".play-toggle");
-  if(await toggle.getAttribute("aria-label")!=="Pause") await toggle.click();
   await expect(page.locator(".player-status")).toContainText("Playback: playing");
   await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeGreaterThan(0.15);
   await expect(page.getByRole("group",{name:"Recording format"})).toHaveCount(0);
   await page.getByRole("button",{name:"Next track"}).click();
   await expect(audio).toHaveAttribute("src",urls[1]);
-  if(await toggle.getAttribute("aria-label")!=="Pause") await toggle.click();
+  // Next starts playback asynchronously. Toggling a transient Play label can
+  // race the provider's playing event and pause the track we intend to verify.
+  await expect(page.locator(".player-status")).toContainText("Playback: playing");
   await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeGreaterThan(0.15);
   expect(youtubeMediaRequests).toBe(0);
 });

@@ -64,6 +64,10 @@
 .bz-recap-head {
   padding-bottom: 24px;
   border-bottom: 1px solid var(--recap-line);
+  flex-wrap: wrap;
+}
+.bz-recap-head > div {
+  margin-left: auto;
 }
 .bz-recap .bz-recap-brand {
   border: 0;
@@ -975,17 +979,23 @@
   color: var(--recap-dim);
 }
 @media (max-width: 760px) {
-  .bz-recap[data-view="story"], .bz-recap[data-view="receipts"] {
+  .bz-recap[data-view="story"],
+  .bz-recap[data-view="receipts"] {
     position: fixed;
     inset: 0;
     z-index: 2500;
     overflow-y: auto;
     overscroll-behavior: contain;
     max-width: none;
-    padding: max(12px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom));
+    padding: max(12px, env(safe-area-inset-top)) 14px
+      max(16px, env(safe-area-inset-bottom));
   }
-  .bz-recap[data-view="story"] .bz-recap-head { padding-bottom: 12px; }
-  .bz-recap[data-view="story"] .bz-recap-story { min-height: calc(100svh - 250px); }
+  .bz-recap[data-view="story"] .bz-recap-head {
+    padding-bottom: 12px;
+  }
+  .bz-recap[data-view="story"] .bz-recap-story {
+    min-height: calc(100svh - 250px);
+  }
   .bz-recap[data-view="story"] .bz-recap-actions {
     position: sticky;
     bottom: 0;
@@ -996,9 +1006,13 @@
 }
 @media (max-width: 760px) {
   .breezze-experience .main:has(.bz-recap[data-view="story"]),
-  .breezze-experience .main:has(.bz-recap[data-view="receipts"]) { z-index: 100; }
+  .breezze-experience .main:has(.bz-recap[data-view="receipts"]) {
+    z-index: 100;
+  }
   .breezze-experience:has(.bz-recap[data-view="story"]) .bottom-nav,
   .breezze-experience:has(.bz-recap[data-view="receipts"]) .bottom-nav,
   .breezze-experience .main:has(.bz-recap[data-view="story"]) > .top-bar,
-  .breezze-experience .main:has(.bz-recap[data-view="receipts"]) > .top-bar { visibility: hidden; }
+  .breezze-experience .main:has(.bz-recap[data-view="receipts"]) > .top-bar {
+    visibility: hidden;
+  }
 }
