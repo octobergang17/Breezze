@@ -79,6 +79,15 @@ test("own audio file persists offline and plays only inside Breezze",async({page
   const held=await audio.evaluate(element=>element.currentTime);
   await page.waitForTimeout(300);
   expect(await audio.evaluate(element=>element.currentTime)).toBeLessThan(held+0.08);
+  const rewind=page.getByRole("button",{name:"Rewind 10 seconds"});
+  await rewind.click();
+  await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeLessThan(0.1);
+  const lyricsButton=page.getByRole("button",{name:"Show lyrics"});
+  await lyricsButton.click();
+  await expect(page.getByRole("button",{name:"Close lyrics"})).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(lyricsButton).toBeFocused();
+  await expect(page.getByRole("button",{name:"Minimize Now Playing",exact:true})).toBeVisible();
   await transport.click();
   await expect(page.locator(".player-status")).toContainText("Playback: playing");
   const repeat=page.getByRole("button",{name:"Repeat this track"});

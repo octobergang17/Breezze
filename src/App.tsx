@@ -1,3 +1,4 @@
+import { PlayerPanel } from "./ui/PlayerPanel";
 import { AvailabilityBadge, AvailabilityContext, confirmsFullRecording, type Availability } from "./ui/PlaybackAvailability";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
@@ -480,7 +481,7 @@ export function App() {
         focus.isContentEditable);
       const action=desktopWorkspaceShortcut(event,editing,
         !!document.querySelector('dialog[open],[aria-modal="true"]'));
-      if(!action) return;
+      if(!action || (action==="playpause" && focus?.closest('button,a[href],[role="button"]'))) return;
       event.preventDefault();
       if(action==="search"){
         switchPage("search");
@@ -502,15 +503,6 @@ export function App() {
     window.addEventListener("keydown",onEscape);
     return ()=>window.removeEventListener("keydown",onEscape);
   },[expandedPlayer]);
-  useEffect(() => {
-    if (!showQueue) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setShowQueue(false);
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [showQueue]);
-
   // Browse alternate recordings in the selected mode after a playback
   // failure. Search stays inside Breezze and never declares a result playable.
   useEffect(()=>{
@@ -1418,12 +1410,18 @@ export function App() {
         onClose={()=>switchPage("home")} onSettings={()=>switchPage("profile")} onPlay={track=>void play(track,0,false,undefined,false)}
         onSave={(year,tracks)=>{if(profile.playlists.length>=150&&!profile.playlists.some(list=>list.name==="Breezze Recap "+year))return false;apply(l=>saveRecapPlaylist(l,year,tracks));return true;}}/>}
       {page==="home" && <>
-        <button type="button" className="bz-recap-entry" onClick={()=>switchPage("recap")}><span><strong>Breezze Recap {new Date().getFullYear()}</strong><small>Your year. Your music. Your story.</small></span><span aria-hidden="true">→</span></button>
+        <div className="home-spotlight">
         {loading&&!heroTrack ? <div className="hero premium-featured-hero hero-skeleton" role="status" aria-label="Loading featured music">
           <span className="skeleton skeleton-line"/><span className="skeleton skeleton-title"/>
         </div> : <FeaturedHero track={heroTrack} recent={profile.history.some(t=>t.id===heroTrack?.id)}
           liked={Boolean(heroTrack&&likedIds.has(heroTrack.id))} onLike={track=>apply(l=>toggleFavorite(l,track))}
           onPlay={track=>void play(track)} onDiscover={()=>switchPage("search")}/>}
+          <button type="button" className="home-recap-tile" onClick={()=>switchPage("recap")}>
+            <span className="home-recap-disc" aria-hidden="true"/>
+            <span className="home-recap-caption"><strong>Breezze Recap</strong>
+              <span>{new Date().getFullYear()}</span></span><Glyph name="arrow-right"/>
+          </button>
+        </div>
         <div className="home-browse-controls">
           <div className="mood-scroll" role="group" aria-label="Listening moods">
             {MOODS.map(mood => <button key={mood} type="button"
@@ -2092,6 +2090,9 @@ export function App() {
           <button type="button" aria-label="Previous track" disabled={working||(!previous&&!session.positionSeconds)}
             onClick={()=>mediaControlsRef.current?.previous()}><img className="transport-glyph previous-glyph"
               src="/icons/skip-previous.svg" alt=""/></button>
+          {expandedPlayer && <button type="button" className="rewind-ten" aria-label="Rewind 10 seconds"
+            title="Rewind 10 seconds" disabled={!session.durationSeconds || !session.positionSeconds}
+            onClick={()=>mediaControlsRef.current?.seekBackward(10)}>↶<small>10</small></button>}
           <button type="button" className="play-toggle"
             aria-label={["error","blocked"].includes(session.phase)?"Retry playback":
               session.phase==="playing"?"Pause":"Play"}
@@ -2210,10 +2211,7 @@ export function App() {
       </div>
     </section>}
 
-    {showQueue&&<div className="queue-drawer-shade" role="presentation"
-      onClick={()=>setShowQueue(false)}>
-      <section className="queue-drawer" role="dialog" aria-modal="true" aria-label="Now Playing queue"
-        onClick={event=>event.stopPropagation()}>
+    {showQueue&&<PlayerPanel label="Now Playing queue" className="queue-drawer" drawer onDismiss={()=>setShowQueue(false)}>
         <div className="section-toolbar">
           <div><h2>Up Next</h2><p>{queue.length} tracks</p></div>
           <button type="button" className="icon-plain" aria-label="Close queue"
@@ -2241,13 +2239,9 @@ export function App() {
             </button>
           </div>
         </li>)}</ol> : <p className="empty">Your queue is empty. Play any discovered song.</p>}
-      </section>
-    </div>}
+    </PlayerPanel>}
 
-    {showLyrics&&active&&<div className="modal-shade" role="presentation"
-      onClick={()=>setShowLyrics(false)}>
-      <section role="dialog" aria-modal="true" aria-label={"Lyrics for "+active.title}
-        className="modal-card lyrics-modal" onClick={event=>event.stopPropagation()}>
+    {showLyrics&&active&&<PlayerPanel label={"Lyrics for "+active.title} className="modal-card lyrics-modal" onDismiss={()=>setShowLyrics(false)}>
         <div className="section-toolbar"><h2>Lyrics · {active.title}</h2>
           <button type="button" className="icon-plain" aria-label="Close lyrics"
             onClick={()=>setShowLyrics(false)}><Glyph name="close"/></button></div>
@@ -2259,13 +2253,9 @@ export function App() {
               ? "current-line" : ""}>{line.text || " "}</p>)}
         </div>:<p className="empty">Lyrics aren’t available for this song yet.</p>}
         {lyrics?.source&&<p className="lyrics-source">{lyrics.source}</p>}
-      </section>
-    </div>}
+    </PlayerPanel>}
 
-    {playlistPicker&&active&&<div className="modal-shade" role="presentation"
-      onClick={()=>setPlaylistPicker(false)}>
-      <section role="dialog" aria-modal="true" aria-label="Add song to playlist" className="modal-card"
-        onClick={e=>e.stopPropagation()}>
+    {playlistPicker&&active&&<PlayerPanel label="Add song to playlist" className="modal-card" onDismiss={()=>setPlaylistPicker(false)}>
         <div className="section-toolbar"><h2>Add to playlist</h2>
           <button type="button" className="icon-plain" aria-label="Close"
             onClick={()=>setPlaylistPicker(false)}><Glyph name="close"/></button></div>
@@ -2278,8 +2268,7 @@ export function App() {
             const id=currentProfile(created).playlists.at(-1)?.id;
             return id?addPlaylistTrack(created,id,active):created;});
           setPlaylistPicker(false);}}><Glyph name="plus"/> Create and add</button>
-      </section>
-    </div>}
+    </PlayerPanel>}
 
     {showOnboarding&&<dialog ref={onboarding} className="onboarding-dialog" aria-labelledby="onboard-title"
       onCancel={event=>{event.preventDefault();finishOnboarding("All");}}>
