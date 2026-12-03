@@ -60,6 +60,7 @@ See `docs/quality/PLAYBACK_QOS.md`.
 ## Gate 5 — Security & supply chain
 
 - [ ] Trivy scan clean of CRITICAL/HIGH on the release commit (`.github/workflows/security-scan.yml`)
+- [ ] Web, browser-test, protected image and native jobs install from the committed npm lockfile
 - [ ] Dependabot PRs reviewed
 - [ ] Secrets only in cloud secret stores (never in repo or CI logs)
 - [ ] SBOM generated for the release artifact
