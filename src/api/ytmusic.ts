@@ -1,6 +1,7 @@
 /** Runtime-checked models for the single-source Breezze discovery API. */
 import { Capacitor } from "@capacitor/core";
 import { resolveGatewayBase } from "../domain/backendEndpoint.ts";
+import { createRequestCoalescer } from "../domain/requestCoalescer.ts";
 import { gatewayErrorMessage } from "../domain/gatewayErrors.ts";
 import { archiveIdentifier, isArchiveTrackId } from "../domain/providerTrackId.ts";
 import { recapMetadata, type RecapMetadata } from "../domain/recapMetadata.ts";
@@ -100,10 +101,40 @@ function tracksFrom(data: unknown, limit = 120): Track[] {
   visit(data, 0);
   return results;
 }
+const pendingMetadata = createRequestCoalescer<unknown>();
+// Only public metadata is eligible. Never share expiring media, quota health
+// or account data. Include session identity and exact URL in the in-flight key.
+const publicDiscoveryPath = /^\/v1\/(home|explore|search|suggestions|charts|moods|artist|artist-releases|album|playlist|queue|related|lyrics|radio)(?:[/?]|$)/;
+
 async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   let apiBase: string;
   try { apiBase = gatewayBase(); }
   catch { throw new Error("Online music is unavailable in this build. Your offline library is available."); }
+  signal?.throwIfAborted();
+  const headers: Record<string,string> = { Accept: "application/json" };
+  // Never send a session token to an arbitrary configured remote provider.
+  if (apiBase === "/api" && import.meta.env?.PROD) {
+    try {
+      const {getCloudClient} = await import("../cloud/cloudLibrary.ts");
+      const cloud = getCloudClient();
+      if (cloud) {
+        const {data} = await cloud.auth.getSession();
+        if (data.session?.access_token) headers["X-Breezze-Session"] = data.session.access_token;
+      }
+    } catch {
+      signal?.throwIfAborted();
+      throw new Error("Couldn’t connect to music. Check your connection and try again.");
+    }
+  }
+  signal?.throwIfAborted();
+  const run = (upstream?: AbortSignal) => fetchGatewayJson(apiBase, path, headers, upstream);
+  if (publicDiscoveryPath.test(path) || /^\/v1\/open-tracks\/search(?:[?]|$)/.test(path)) {
+    return pendingMetadata(JSON.stringify([apiBase,path,headers["X-Breezze-Session"] ?? ""]),run,signal);
+  }
+  return run(signal);
+}
+async function fetchGatewayJson(apiBase:string,path:string,headers:Record<string,string>,
+                                signal?:AbortSignal):Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   const stop = () => controller.abort();
@@ -112,16 +143,6 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   try {
     let res: Response;
     try {
-      const headers: Record<string,string> = { Accept: "application/json" };
-      // Never send a session token to an arbitrary configured remote provider.
-      if (apiBase === "/api" && import.meta.env?.PROD) {
-        const { getCloudClient } = await import("../cloud/cloudLibrary.ts");
-        const cloud = getCloudClient();
-        if (cloud) {
-          const { data } = await cloud.auth.getSession();
-          if (data.session?.access_token) headers["X-Breezze-Session"] = data.session.access_token;
-        }
-      }
       res = await fetch(apiBase + path, {
         signal: controller.signal, credentials: apiBase === "/api" ? "same-origin" : "omit",
         headers,
@@ -147,7 +168,12 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
     const contentType = res.headers.get("content-type") || "";
     if (!/\b(?:application\/json|[a-z-]+\/[^;]+\+json)\b/i.test(contentType))
       throw new Error("Music couldn’t load. Please try again.");
-    return await res.json();
+    try { return await res.json(); }
+    catch (error) {
+      if (signal?.aborted) throw error;
+      if (controller.signal.aborted) throw new Error("The music request timed out. Try again.");
+      throw new Error("Music couldn’t load. Please try again.");
+    }
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
@@ -264,6 +290,34 @@ export async function getExplore(signal?: AbortSignal): Promise<Track[]> {
   const raw = await getJson("/v1/explore", signal);
   return extractExploreTracks(raw);
 }
+const SEARCH_PAGE_SIZE = 12;
+export interface SearchPage<T> { items: T[]; nextPage: number | null }
+function readSearchPage(raw:unknown,page:number):SearchPage<unknown> {
+  // Keep web clients compatible with an older gateway/fixtures during rollout.
+  if (Array.isArray(raw)) return {items:page===1 ? raw : [],nextPage:null};
+  const envelope=object(raw);
+  if (envelope?.page!==page || !Array.isArray(envelope.results))
+    return {items:[],nextPage:null};
+  return {items:envelope.results.slice(0,SEARCH_PAGE_SIZE),
+    nextPage:envelope.nextPage===page+1 ? page+1 : null};
+}
+function searchPath(query:string,page:number,filter?:CatalogCategory) {
+  return "/v1/search?" + (filter ? "filter="+filter+"&" : "") +
+    "q="+encodeURIComponent(query.trim())+"&page="+page+"&pageSize="+SEARCH_PAGE_SIZE;
+}
+export async function getSearchSuggestions(query:string,signal?:AbortSignal):Promise<string[]> {
+  const text=query.trim();
+  if (text.length<2 || text.length>120) return [];
+  const raw=await getJson("/v1/suggestions?q="+encodeURIComponent(text),signal);
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((x):x is string=>typeof x==="string"&&x.length<=120)
+    .map(x=>x.trim()).filter(Boolean))].slice(0,8);
+}
+export async function searchSongsPage(query:string,page:number,signal?:AbortSignal):Promise<SearchPage<Track>> {
+  if (!query.trim()) return {items:[],nextPage:null};
+  const result=readSearchPage(await getJson(searchPath(query,page,"songs"),signal),page);
+  return {...result,items:tracksFrom(result.items)};
+}
 export async function searchSongs(query: string, signal?: AbortSignal): Promise<Track[]> {
   if (!query.trim()) return [];
   return tracksFrom(await getJson("/v1/search?filter=songs&q=" + encodeURIComponent(query.trim()), signal));
@@ -341,6 +395,18 @@ export async function searchOpenTracks(query: string, signal?: AbortSignal, publ
   const text = query.trim();
   if (!text || text.length > 120) return [];
   const raw = await getJson("/v1/open-tracks/search?q=" + encodeURIComponent(text) + (publicDomainOnly ? "&rights=public-domain" : ""), signal);
+  return parseOpenSearchTracks(raw);
+}
+export async function searchOpenTracksPage(query:string,page:number,signal?:AbortSignal,
+                                           publicDomainOnly=false):Promise<SearchPage<Track>> {
+  const text=query.trim();
+  if (!text || text.length>120) return {items:[],nextPage:null};
+  const path="/v1/open-tracks/search?q="+encodeURIComponent(text) +
+    (publicDomainOnly ? "&rights=public-domain" : "")+"&page="+page+"&pageSize="+SEARCH_PAGE_SIZE;
+  const result=readSearchPage(await getJson(path,signal),page);
+  return {...result,items:parseOpenSearchTracks(result.items)};
+}
+function parseOpenSearchTracks(raw:unknown):Track[] {
   if (!Array.isArray(raw)) throw new Error("Invalid open music search response");
   const seen = new Set<string>();
   return raw.slice(0, 30).flatMap(value => {
@@ -432,6 +498,28 @@ export async function searchCatalog(
   if (!query.trim()) return [];
   const data = await getJson("/v1/search?filter=" + category + "&q=" +
     encodeURIComponent(query.trim()), signal);
+  return catalogSearchCards(data,category);
+}
+export async function searchCatalogPage(query:string,category:CatalogCategory,page:number,
+                                         signal?:AbortSignal):Promise<SearchPage<CatalogCard>> {
+  if (!query.trim()) return {items:[],nextPage:null};
+  const result=readSearchPage(await getJson(searchPath(query,page,category),signal),page);
+  return {...result,items:catalogSearchCards(result.items,category)};
+}
+/** An unfiltered lookup supplies tracks and artist cards in one upstream call. */
+export async function searchTasteSeed(query:string,signal?:AbortSignal):Promise<{tracks:Track[];artists:CatalogCard[]}> {
+  if (!query.trim()) return {tracks:[],artists:[]};
+  const raw=await getJson("/v1/search?q="+encodeURIComponent(query.trim()),signal);
+  const records=Array.isArray(raw) ? raw : [];
+  return {
+    tracks:tracksFrom(records).filter(isSong),
+    artists:catalogSearchCards(records.filter(value=>{
+      const row=object(value);
+      return row?.resultType==="artist" || (!row?.videoId&&typeof row?.browseId==="string"&&row.browseId.startsWith("UC"));
+    }),"artists"),
+  };
+}
+function catalogSearchCards(data:unknown,category:CatalogCategory):CatalogCard[] {
   if (!Array.isArray(data)) return [];
   return data.slice(0, 60).flatMap(raw => {
     const item = object(raw);

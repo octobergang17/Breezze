@@ -1,4 +1,5 @@
 import { CommonsImport } from "./CommonsImport";
+import { LoadingRows } from "../ui/LoadingSkeleton";
 import type { OfflineMediaEntry } from "./offlineMedia";
 import { iconUrl } from "../ui/icons";
 export function OfflineLibraryPanel({entries,loading,busy,error,onImport,onPlay,onExport,onRemove}:{
@@ -32,7 +33,7 @@ export function OfflineLibraryPanel({entries,loading,busy,error,onImport,onPlay,
       Import availability depends on your device storage.</p>
     <CommonsImport onImport={onImport} disabled={busy}/>
     {error&&<p className="offline-library-error" role="alert">{error}</p>}
-    {loading&&<p role="status" className="loading">Reading this device's offline files…</p>}
+    {loading&&<LoadingRows count={3} label="Reading this device's offline files"/>}
     {!loading&&entries.length===0&&<p className="empty">
       No local audio or video files imported for this profile yet.
     </p>}

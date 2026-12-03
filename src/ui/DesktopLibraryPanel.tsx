@@ -1,3 +1,4 @@
+import { ArtworkImage } from "./ArtworkImage";
 import { useState } from "react";
 import type { LibraryPlaylist, LibraryTrack } from "../domain/localLibrary";
 import type { LibraryView } from "../domain/adaptiveNavigation";
@@ -118,8 +119,7 @@ export function DesktopLibraryPanel({
           onClick={() => item.type === "playlist" ? onOpenPlaylist(item.id)
             : item.type === "artist" ? onArtist(item.title) : onPlay(item.track)}>
           <span className={"desktop-library-thumb" + (item.type === "artist" ? " artist-thumb" : "")}>
-            {item.type === "playlist" ? <PlaylistArtwork playlist={item.playlist} tracks={tracks}/> : item.cover ? <img src={item.cover} alt="" loading="lazy"
-              referrerPolicy="no-referrer"/> :
+            {item.type === "playlist" ? <PlaylistArtwork playlist={item.playlist} tracks={tracks}/> : item.cover ? <ArtworkImage src={item.cover} sizes="48px"/> :
               <img className="desktop-library-empty-symbol"
                 src={iconUrl(item.type === "artist" ? "artists" : "songs")}
                 alt="" />}

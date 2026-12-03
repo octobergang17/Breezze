@@ -7,6 +7,7 @@ commercially reusable Creative Commons or public-domain license. It never
 downloads, proxies, caches, or transforms the audio.
 """
 from __future__ import annotations
+from .catalog_pages import page_envelope
 
 import json
 import re
@@ -206,6 +207,16 @@ class InternetArchiveAudioSource:
         Search metadata is not proof that any item has a compatible file:
         playback_public validates the complete item again at play time.
         """
+        tracks, _total, _raw_count = self._public_search(query, public_domain_only=public_domain_only, page=1, rows=50)
+        return tracks[:15]
+
+    def search_public_page(self, query: str, *, page: int, size: int, public_domain_only: bool = False) -> dict:
+        tracks, total, count = self._public_search(query, public_domain_only=public_domain_only, page=page, rows=size)
+        # Rights validation can remove results; advance over provider rows, not
+        # displayed entries. Archive's total is only used to decide continuation.
+        return page_envelope(tracks, page, size, count > 0 and page * size < total)
+
+    def _public_search(self, query: str, *, public_domain_only: bool, page: int, rows: int):
         phrase = self._public_phrase(query)
         search = "mediatype:audio AND (title:" + phrase + " OR creator:" + phrase + ")"
         rights = sorted(value for value in _ALLOWED_LICENSES
@@ -217,7 +228,7 @@ class InternetArchiveAudioSource:
         params = urlencode([
             ("q", search), ("fl[]", "identifier"), ("fl[]", "title"),
             ("fl[]", "creator"), ("fl[]", "licenseurl"),
-            ("rows", "50"), ("page", "1"), ("output", "json"),
+            ("rows", str(rows)), ("page", str(page)), ("output", "json"),
         ])
         data = self._json(SEARCH_URL + "?" + params)
         result = data.get("response") if isinstance(data, Mapping) else None
@@ -226,7 +237,7 @@ class InternetArchiveAudioSource:
             raise RuntimeError("Archive search is temporarily unavailable")
         tracks: list[dict[str, str | None]] = []
         seen: set[str] = set()
-        for item in docs[:50]:
+        for item in docs[:rows]:
             if not isinstance(item, Mapping) or (_license_url(item.get("licenseurl")) or "").removeprefix("https://") not in rights:
                 continue
             identifier = _safe_identifier(item.get("identifier"))
@@ -243,9 +254,8 @@ class InternetArchiveAudioSource:
                 "recordingKind": "song",
                 "artwork": "https://archive.org/services/img/" + quote(identifier, safe=""),
             })
-            if len(tracks) >= 15:
-                break
-        return tracks
+        total = result.get("numFound")
+        return tracks, total if type(total) is int and total >= 0 else 0, min(len(docs), rows)
 
     def playback_public(self, identifier: str) -> dict[str, object] | None:
         """Resolve by Archive's *own* ID; never require a YouTube match/login."""

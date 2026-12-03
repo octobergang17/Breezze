@@ -11,6 +11,7 @@ from time import monotonic
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
+from .catalog_pages import PublicCatalogSnapshot, YT_WINDOW, page_envelope
 
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 BROWSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,160}$")
@@ -174,12 +175,30 @@ class YTMusicSource:
         self.audio_fallback = audio_fallback
         self._signature_timestamp: int | None = None
         self._timestamp_fetched_at: float = 0.0
+        self._public_catalog = PublicCatalogSnapshot()
 
     def search(self, q: str, kind: str | None = None):
         q = search_text(q)
         if kind not in (None, "", *FILTERS):
             raise ProviderInputError("Unsupported search category")
         return self.client.search(q, **({"filter": kind} if kind else {}))
+
+    def search_page(self, q: str, kind: str | None, page: int, size: int):
+        q = search_text(q)
+        if kind not in (None, "", *FILTERS):
+            raise ProviderInputError("Unsupported search category")
+        start = (page - 1) * size
+        if start >= YT_WINDOW:
+            return page_envelope([], page, size, False)
+
+        def provider_window():
+            data = self.search(q, kind)
+            if not isinstance(data, list):
+                raise RuntimeError("Invalid public catalog search response")
+            return data[:YT_WINDOW]
+
+        window = self._public_catalog.read(("search", kind or "", q), provider_window)
+        return page_envelope(window[start:start + size], page, size, start + size < len(window))
 
     def suggestions(self, q: str):
         return self.client.get_search_suggestions(search_text(q))
@@ -219,7 +238,8 @@ class YTMusicSource:
         return self.client.get_song_credits(browse_id(browse))
 
     def artist(self, artist: str):
-        return self.client.get_artist(browse_id(artist))
+        artist = browse_id(artist)
+        return self._public_catalog.read(("artist", artist), lambda: self.client.get_artist(artist))
 
     def artist_releases(self, artist: str, kind: str):
         """Get real, provider-linked expanded artist discography.
@@ -230,7 +250,7 @@ class YTMusicSource:
         artist = browse_id(artist)
         if kind not in ("songs", "videos", "albums", "singles"):
             raise ProviderInputError("Unsupported artist release category")
-        data = self.client.get_artist(artist)
+        data = self.artist(artist)
         section = data.get(kind) if isinstance(data, Mapping) else None
         if not isinstance(section, Mapping):
             return {"kind": kind, "results": []}
@@ -246,7 +266,10 @@ class YTMusicSource:
         params = section.get("params")
         if not isinstance(params, str) or not re.fullmatch(r"[A-Za-z0-9_=-]{4,512}", params):
             return {"kind": kind, "results": []}
-        releases = self.client.get_artist_albums(section_id, params, limit=100)
+        releases = self._public_catalog.read(
+            ("artist-releases", section_id, params),
+            lambda: self.client.get_artist_albums(section_id, params, limit=100),
+        )
         return {"kind": kind, "results": releases if isinstance(releases, list) else []}
 
     def album(self, album: str):
