@@ -36,10 +36,10 @@ def init_sentry() -> bool:
         _sentry = None
         return False
 
-def capture_gateway_error(error: BaseException, *, route_category: str = "other") -> None:
+def capture_gateway_error(error: BaseException, *, route_category: str = "other") -> str | None:
     if _sentry is None:
-        return
+        return None
     try:
-        _sentry.capture_exception(error)
+        return _sentry.capture_exception(error)
     except Exception:
-        pass
+        return None
