@@ -1583,3 +1583,46 @@
 @media(prefers-reduced-motion:reduce) {
   .breezze-experience .player.expanded .audio-visualization {transition:none}
 }
+
+
+/* Final Now Playing refinements: balanced transport, adaptive short screens. */
+.breezze-experience .player.expanded .now-playing-preparing {
+  min-height:0;background:transparent;border:0;padding:0;gap:8px;
+}
+.breezze-experience .player.expanded .now-playing-preparing p {
+  font-size:12px;color:#e0e0e0;margin:0;text-align:center;
+}
+.breezze-experience .player.expanded .player-volume-control input[type=range] {
+  width:auto;min-width:0;flex:1;height:24px;margin:0;
+}
+.breezze-experience .player.expanded .transport {
+  display:grid;grid-template-columns:1fr 1fr auto 1fr 1fr;
+  align-items:center;justify-items:center;
+}
+.breezze-experience .player.expanded .transport :is(.rewind-ten,.loop-button) {
+  opacity:.86;
+}
+.breezze-experience .player.expanded .transport button:disabled {opacity:.35}
+.breezze-experience .player.expanded .transport button[aria-pressed="true"] {opacity:1}
+.breezze-experience .player.expanded .player-title strong {
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+@media(max-width:849px) {
+  .breezze-experience[data-shell] .player.expanded {
+    --np-cover:min(100%,clamp(180px,calc(100dvh - 365px),440px));
+    gap:clamp(8px,1.5dvh,16px);
+  }
+}
+@media(max-width:849px) and (max-height:740px) {
+  .breezze-experience[data-shell] .player.expanded {
+    padding-top:calc(env(safe-area-inset-top) + 10px);
+    padding-bottom:calc(env(safe-area-inset-bottom) + 14px);
+  }
+  .breezze-experience .player.expanded .now-playing-heading {gap:6px;min-height:26px}
+  .breezze-experience .player.expanded .player-center {gap:8px}
+  .breezze-experience .player.expanded .player-actions {gap:6px}
+  .breezze-experience .player.expanded .transport .play-toggle {width:58px;height:58px;min-width:58px}
+}
+@media(max-width:360px) {
+  .breezze-experience .player.expanded .transport {gap:0}
+}
