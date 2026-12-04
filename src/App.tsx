@@ -58,7 +58,7 @@ import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueC
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, recordRecap, saveHomeMix, saveRecapPlaylist, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
-  restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, switchLocalProfile, toggleFavorite,
+  restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, setPlaybackVolume, setPlaybackRepeat, switchLocalProfile, toggleFavorite,
   toggleSpeedDialPin, toggleSavedAlbum,
   toggleInterest, GENRES, MOODS, type LocalLibrary, type Mood } from "./domain/localLibrary";
 
@@ -370,6 +370,7 @@ export function App() {
   const [relatedShelves, setRelatedShelves] = useState<Shelf[]>([]);
   const [lyrics, setLyrics] = useState<LyricSheet | null>(null);
   const [showLyrics, setShowLyrics] = useState(false);
+  const [lyricsFullscreen,setLyricsFullscreen]=useState(false);
   const [spotlight, setSpotlight] = useState<CatalogCard[]>([]);
   const [personalArtistsState,setPersonalArtistsState] = useState<{
     profileId:string; cards:CatalogCard[];
@@ -514,9 +515,9 @@ export function App() {
   const [working, setWorking] = useState(false);
   const [expandedPlayer, setExpandedPlayer] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
-  const [repeatMode,setRepeatMode] = useState<RepeatMode>("off");
+  const repeatMode:RepeatMode=profile.preferences.repeatMode??"off";
   const repeatOne=repeatMode==="one";
-  const [volume,setVolume] = useState(100);
+  const volume=profile.preferences.volume??100;
   const [sleepOpen,setSleepOpen]=useState(false);
   const [sleepDeadline,setSleepDeadline]=useState<number|null>(null);
   const [sleepRemaining,setSleepRemaining]=useState(0);
@@ -1485,7 +1486,7 @@ export function App() {
     setPlayerId(null);setCandidates([]);
     setActive(null);setQueue([]);setQueueCursorId(null);
     setAlternate(null);setLyrics(null);setRelatedShelves([]);
-    setShowQueue(false);setExpandedPlayer(false);setShowLyrics(false);
+    setShowQueue(false);setExpandedPlayer(false);setShowLyrics(false);setLyricsFullscreen(false);
     setSearchText("");setSearchResults([]);setArtistResults([]);
     setCatalogResults([]);setArtistDetail(null);setAlbumDetail(null);
     setSampleCards([]);setTasteState({profileId:"",tracks:[]});
@@ -1495,7 +1496,7 @@ export function App() {
     setWorking(false);setRadioError(null);setSoundCloudTrack("");setMoodTracks([]);
     setSampleError(null);setSampleLoading(false);setCategory("songs");setSearchProvider("all");setPublicDomainOnly(false);setPlaylistPicker(null);
     setSelectedPlaylist(null);setRenameValue("");setNewPlaylistName("");setOnboardName("");
-    setNewProfileName("");setLibraryFilter("");setLibrarySort("default");setEditProfileName("");setRepeatMode("off");setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
+    setNewProfileName("");setLibraryFilter("");setLibrarySort("default");setEditProfileName("");setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
     setOfflineEntries([]);setOfflineError(null);setArtistMoreLoading(null);
     pairedModes.current=null;radioQueueOverrideRef.current=false;
     recapMeter.current=new RecapMeter();recapTrack.current=null;recapContext.current=undefined;
@@ -2404,6 +2405,8 @@ export function App() {
           }}><Glyph name="sliders"/> Choose my music preferences again</button>
         </section>
         <section id="profile-playback" className="setting-group"><h3>Playback & appearance</h3>
+          <label className="setting-row"><span><strong>Repeat mode</strong><small>Remember your repeat preference for this profile.</small></span><select value={repeatMode} onChange={e=>{const mode=e.target.value;if(mode==="off"||mode==="all"||mode==="one")apply(l=>setPlaybackRepeat(l,mode));}}><option value="off">Off</option><option value="all">Repeat all</option><option value="one">Repeat one</option></select></label>
+          <label className="setting-row"><span><strong>Saved playback volume</strong><small>{volume}% · applies to Breezze playback, not device volume.</small></span><input type="range" min={0} max={100} value={volume} aria-label="Saved playback volume" onChange={e=>apply(l=>setPlaybackVolume(l,Number(e.target.value)))}/></label>
           {([
             ["crossfade","Crossfade AutoMix songs","Overlap the last three seconds when both recordings support direct audio"],
             ["ambientEffects","Ambient artwork effects","Adapt the page and Now Playing colors to the current artwork"],
@@ -2491,7 +2494,7 @@ export function App() {
             onClick={()=>mediaControlsRef.current?.next()}><img className="transport-glyph next-glyph"
               src="/icons/skip-next.svg" alt=""/></button>
           <button type="button" className="icon-plain loop-button" aria-label={"Repeat: "+repeatMode} title={"Repeat: "+repeatMode}
-            aria-pressed={repeatMode!=="off"} onClick={()=>setRepeatMode(cycleRepeat)}><Glyph name={repeatOne?"repeat-one":"repeat"}/></button>
+            aria-pressed={repeatMode!=="off"} onClick={()=>apply(l=>setPlaybackRepeat(l,cycleRepeat(currentProfile(l).preferences.repeatMode??"off")))}><Glyph name={repeatOne?"repeat-one":"repeat"}/></button>
         </div>
         <div className="timebar">
           <span>{formatClock(session.positionSeconds)}</span>
@@ -2511,11 +2514,11 @@ export function App() {
           <Glyph name={volume===0?"volume-off":"volume"}/>
           <input id="breezze-volume" type="range" min={0} max={100} step={1}
             value={volume} aria-label="Playback volume"
-            onChange={event=>setVolume(clampPlayerVolume(Number(event.target.value)))}/>
+            onChange={event=>apply(l=>setPlaybackVolume(l,clampPlayerVolume(Number(event.target.value))))}/>
           <span>{volume}%</span>
         </label>
         <button type="button" className="icon-plain" aria-label={showLyrics?"Hide lyrics":"Show lyrics"}
-          aria-pressed={showLyrics} onClick={()=>{setShowQueue(false);setShowLyrics(v=>!v);}}><Glyph name="lyrics"/></button>
+          aria-pressed={showLyrics} onClick={()=>{setShowQueue(false);setLyricsFullscreen(expandedPlayer);setShowLyrics(v=>!v);}}><Glyph name="lyrics"/></button>
         <button type="button" className="icon-plain" aria-label="Add to playlist"
           disabled={isOfflineMediaId(active.id)}
           title={isOfflineMediaId(active.id)?"Local media stays on this device":"Add to playlist"}
@@ -2631,13 +2634,22 @@ export function App() {
         </li>)}</ol> : <p className="empty">Your queue is empty. Play any discovered song.</p>}
     </PlayerPanel>}
 
-    {showLyrics&&active&&<PlayerPanel label={"Lyrics for "+active.title} className="modal-card lyrics-modal" onDismiss={()=>setShowLyrics(false)}>
-        <div className="section-toolbar"><h2>Lyrics · {active.title}</h2>
-          <button type="button" className="icon-plain" aria-label="Close lyrics"
-            onClick={()=>setShowLyrics(false)}><Glyph name="close"/></button></div>
-        {lyrics?.lines.length ? <SyncedLyrics key={active.id} sheet={lyrics} position={session.positionSeconds}
-          canSeek={Boolean(session.durationSeconds)} onSeek={seconds=>mediaControlsRef.current?.seekTo(seconds)} reduceMotion={motionReduced}/>:<p className="empty">Lyrics aren’t available for this song yet.</p>}
-        {lyrics?.source&&<p className="lyrics-source">{lyrics.source}</p>}
+    {showLyrics&&active&&<PlayerPanel label={"Lyrics for "+active.title} className={"modal-card lyrics-modal"+(lyricsFullscreen?" lyrics-fullscreen":"")} onDismiss={()=>setShowLyrics(false)}>
+        {lyricsFullscreen&&ambientEnabled&&active.artwork&&<AmbientArtwork src={active.artwork} full/>}
+        <div className="lyrics-layout">
+          <div className="section-toolbar lyrics-header"><button type="button" className="icon-plain" aria-label="Close lyrics" onClick={()=>setShowLyrics(false)}><Glyph name="close"/></button>
+            <h2>Lyrics</h2><button type="button" className="icon-plain" aria-label={lyricsFullscreen?"Minimize lyrics":"Expand lyrics"} aria-pressed={lyricsFullscreen} onClick={()=>setLyricsFullscreen(v=>!v)}><Glyph name={lyricsFullscreen?"minimize":"fullscreen"}/></button></div>
+          <div className="lyrics-track-heading"><span className="track-thumb"><Cover track={active}/></span><span><strong>{active.title}</strong><small>{active.artist}</small></span></div>
+          {lyrics?.lines.length ? <SyncedLyrics key={active.id} sheet={lyrics} position={session.positionSeconds}
+            canSeek={Boolean(session.durationSeconds)} onSeek={seconds=>mediaControlsRef.current?.seekTo(seconds)} reduceMotion={motionReduced}/>:<p className="empty lyrics-empty">Lyrics aren’t available for this song yet.</p>}
+          {lyrics?.source&&<p className="lyrics-source">{lyrics.source}</p>}
+          <div className="lyrics-transport"><div className="timebar"><span>{formatClock(session.positionSeconds)}</span><input type="range" min={0} max={Math.max(1,session.durationSeconds||1)} value={Math.min(session.positionSeconds,session.durationSeconds||1)} disabled={!session.durationSeconds} aria-label="Lyrics playback position" onChange={e=>mediaControlsRef.current?.seekTo(Number(e.target.value))}/><span>{formatClock(session.durationSeconds||0)}</span></div>
+            <div className="transport" role="group" aria-label="Lyrics playback controls">
+              <button type="button" aria-label="Previous song in lyrics" disabled={working||previousIntent==="none"} onClick={()=>mediaControlsRef.current?.previous()}><Glyph name="skip-previous"/></button>
+              <button type="button" className="lyrics-play-toggle" aria-label={["playing","buffering"].includes(session.phase)?"Pause in lyrics":"Play in lyrics"} disabled={working} onClick={()=>["playing","buffering"].includes(session.phase)?mediaControlsRef.current?.pause():mediaControlsRef.current?.play()}><Glyph name={["playing","buffering"].includes(session.phase)?"pause":"play"}/></button>
+              <button type="button" aria-label="Next song in lyrics" disabled={working||!next} onClick={()=>mediaControlsRef.current?.next()}><Glyph name="skip-next"/></button>
+            </div></div>
+        </div>
     </PlayerPanel>}
 
     {menuTrack&&<PlayerPanel label={"Options for "+menuTrack.title} className="modal-card song-options" onDismiss={()=>setMenuTrack(null)}>

@@ -39,6 +39,8 @@ export const GENRES = ["Afrobeats","Bongo Flava","Amapiano","Hip-Hop","Pop",
   "R&B","Gospel","Jazz","Dancehall","Electronic","Classical","Rock"] as const;
 export type Genre = typeof GENRES[number];
 export interface UserPreferences {
+  volume?: number;
+  repeatMode?: "off"|"all"|"one";
   crossfade?: boolean;
   historyEnabled: boolean;
   ambientEffects: boolean;
@@ -144,11 +146,21 @@ export function toggleInterest(library: LocalLibrary, genre: Genre): LocalLibrar
       : p.interests.length >= 4 ? p.interests : [...p.interests, genre],
   }));
 }
-export function setPreference(library: LocalLibrary, key: keyof UserPreferences, enabled: boolean): LocalLibrary {
+export function setPreference(library: LocalLibrary, key: Exclude<keyof UserPreferences,"volume"|"repeatMode">, enabled: boolean): LocalLibrary {
   return updateActive(library, p => ({ ...p,
     preferences: { ...p.preferences, [key]: Boolean(enabled) },
     ...(key === "historyEnabled" && !enabled ? { history: [], signals: [], recap: [] } : {}),
   }));
+}
+export function setPlaybackVolume(library:LocalLibrary,value:number):LocalLibrary {
+  if(!Number.isFinite(value))return library;
+  const volume=Math.round(Math.max(0,Math.min(100,value)));
+  if((currentProfile(library).preferences.volume??100)===volume)return library;
+  return updateActive(library,p=>({...p,preferences:{...p.preferences,volume}}));
+}
+export function setPlaybackRepeat(library:LocalLibrary,mode:"off"|"all"|"one"):LocalLibrary {
+  if(!["off","all","one"].includes(mode)||(currentProfile(library).preferences.repeatMode??"off")===mode)return library;
+  return updateActive(library,p=>({...p,preferences:{...p.preferences,repeatMode:mode}}));
 }
 const allowedTrack = (track: LibraryTrack): boolean =>
   !!track && validVideoId(track.id) && typeof track.title === "string" &&
@@ -428,6 +440,8 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
       at: Number.isFinite(x.at) ? x.at : Date.now(),
     })) : [],
     preferences: {
+      ...(typeof p.preferences?.volume==="number"&&Number.isFinite(p.preferences.volume)?{volume:Math.round(Math.max(0,Math.min(100,p.preferences.volume)))}:{}),
+      ...(["off","all","one"].includes(p.preferences?.repeatMode??"")?{repeatMode:p.preferences.repeatMode}:{}),
       crossfade: p.preferences?.crossfade !== false,
       historyEnabled: p.preferences?.historyEnabled !== false,
       ambientEffects: p.preferences?.ambientEffects !== false,

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { addLocalProfile, addPlaylistTrack, clearHistory, completeOnboarding,
   createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, emptyLibrary, followArtist, markActivityRead,
   recordPlay, recordListeningSignal, removePlaylistTrack, sanitizeLibrary, setPlaylistCover,
-  setPreference, setProfileName, setProfileAvatar, switchLocalProfile, toggleFavorite, toggleInterest,
+  setPreference, setPlaybackVolume, setPlaybackRepeat, setProfileName, setProfileAvatar, switchLocalProfile, toggleFavorite, toggleInterest,
   toggleSpeedDialPin } from "./localLibrary.ts";
 const song = { id: "dQw4w9WgXcQ", title: "From provider", artist: "Real artist", artwork: null };
 test("profile account switching isolates history, favorites and playlists", () => {
@@ -220,4 +220,26 @@ test("sanitize removes orphaned folder links and duplicate folder names",()=>{
   const restored=sanitizeLibrary({...state,profiles:[{...p,folders:[{id:"a",name:"A"},{id:"b",name:"a"}],playlists:[{...p.playlists[0],folderId:"missing"}]}]});
   assert.equal(currentProfile(restored).folders!.length,1);
   assert.equal(currentProfile(restored).playlists[0].folderId,undefined);
+});
+
+test("volume and repeat preferences survive restore and stay per profile",()=>{
+  let state=emptyLibrary(),id=state.activeId;
+  assert.equal(setPlaybackVolume(state,NaN),state);
+  state=setPlaybackVolume(state,42.4);
+  state=setPlaybackRepeat(state,"all");
+  assert.deepEqual(sanitizeLibrary(state),state);
+  assert.equal(currentProfile(state).preferences.volume,42);
+  assert.equal(currentProfile(state).preferences.repeatMode,"all");
+  state=addLocalProfile(state,"Other");
+  assert.equal(currentProfile(state).preferences.volume,undefined);
+  assert.equal(currentProfile(state).preferences.repeatMode,undefined);
+  state=switchLocalProfile(state,id);
+  assert.equal(currentProfile(state).preferences.volume,42);
+  assert.equal(currentProfile(state).preferences.repeatMode,"all");
+});
+test("invalid persisted playback values are ignored or bounded",()=>{
+  const state=emptyLibrary(),profile=currentProfile(state);
+  const restored=sanitizeLibrary({...state,profiles:[{...profile,preferences:{...profile.preferences,volume:1000,repeatMode:"invalid"}}]});
+  assert.equal(currentProfile(restored).preferences.volume,100);
+  assert.equal(currentProfile(restored).preferences.repeatMode,undefined);
 });

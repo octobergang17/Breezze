@@ -1692,3 +1692,29 @@
 .breezze-experience .folder-edit {padding-top:12px;border-top:1px solid #ffffff18}
 .breezze-experience .playlist-folder-select {min-height:44px;max-width:100%;width:min(100%,320px);padding:8px 12px;border:1px solid #ffffff30;border-radius:10px;background:#161616;color:#fff;margin-bottom:12px}
 @media(max-width:480px){.breezze-experience .playlist-folder-panel {padding:12px}.breezze-experience .folder-tabs button {min-height:40px}}
+
+/* Full-screen lyrics reuse the current cover and its existing bounded decoder. */
+.breezze-experience .lyrics-modal {position:relative;isolation:isolate}
+.breezze-experience .lyrics-layout {position:relative;z-index:1;display:flex;flex-direction:column;min-height:0;gap:12px}
+.breezze-experience .lyrics-header {display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center;gap:10px}
+.breezze-experience .lyrics-header h2 {margin:0;font-size:20px}
+.breezze-experience .lyrics-track-heading {display:flex;align-items:center;gap:12px}
+.breezze-experience .lyrics-track-heading>span:last-child {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.breezze-experience .lyrics-track-heading small {color:#d0d0d0}
+.breezze-experience .lyrics-transport .transport {justify-content:center;gap:20px}
+.breezze-experience .lyrics-play-toggle {background:#fff!important;color:#111;border-radius:50%;width:48px;height:48px}
+.breezze-experience .lyrics-play-toggle .nav-symbol {filter:invert(1)}
+.breezze-experience .lyrics-fullscreen {width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;border:0;border-radius:0;padding:calc(16px + env(safe-area-inset-top)) clamp(16px,7vw,100px) calc(14px + env(safe-area-inset-bottom));background:#101010}
+.breezze-experience .lyrics-fullscreen .art-ambient {position:absolute;inset:0;z-index:0;pointer-events:none}
+.breezze-experience .lyrics-fullscreen .lyrics-layout {height:100%;max-width:1000px;margin:auto}
+.breezze-experience .lyrics-fullscreen .lyrics-header {position:relative;background:transparent}
+.breezze-experience .lyrics-fullscreen .lyric-lines {flex:1;min-height:0;max-height:none;overflow-y:auto;padding-block:clamp(12px,6vh,64px)}
+.breezze-experience .lyrics-fullscreen .lyric-line {font-size:clamp(24px,4.4vw,52px);line-height:1.28;padding:16px 8px;color:#c3c3c3}
+.breezze-experience .lyrics-fullscreen .lyric-line.current-line {color:#fff}
+.breezze-experience .lyrics-fullscreen .lyrics-empty {flex:1;display:grid;place-items:center;text-align:center}
+.breezze-experience .lyrics-fullscreen .lyrics-transport {width:min(100%,540px);align-self:center}
+.breezze-experience .lyrics-fullscreen .lyrics-source {margin:0;font-size:12px;color:#ddd}
+.breezze-experience .lyrics-fullscreen .lyrics-follow-controls {margin:0}
+.breezze-experience #profile-playback .setting-row select {background:#171717;color:white;border:1px solid #555;border-radius:9px;min-height:40px;padding:6px}
+.breezze-experience #profile-playback .setting-row input[type="range"] {width:min(35vw,180px);accent-color:white}
+@media(max-height:520px){.breezze-experience .lyrics-fullscreen .lyrics-layout{gap:4px}.breezze-experience .lyrics-fullscreen .lyrics-track-heading .track-thumb{width:36px;height:36px}.breezze-experience .lyrics-fullscreen .lyric-lines{padding-block:4px}}
