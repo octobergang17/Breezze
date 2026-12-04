@@ -308,6 +308,7 @@ export function App() {
         else node.setAttribute("aria-hidden",previousHidden[i]!);});};
   },[profile.id,showOnboarding]);
   const [detailOrigin,setDetailOrigin] = useState<Page>("home");
+  const detailLibraryOrigin = useRef<{view:LibraryView;playlist:string|null}>({view:"all",playlist:null});
   const onDetailPage = page==="artist" || page==="album" || page==="providerPlaylist";
   const navigationPage = onDetailPage ? detailOrigin : page;
   const [mobileShell,setMobileShell] = useState(initialMobileShell);
@@ -413,6 +414,7 @@ export function App() {
   },[page,libraryView,selectedPlaylist,detailTarget?.id]);
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [newProfileName, setNewProfileName] = useState("");
+  const [editProfileName,setEditProfileName] = useState("");
   const [renameValue, setRenameValue] = useState("");
   const [playlistPicker, setPlaylistPicker] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -955,7 +957,7 @@ export function App() {
     if(destination!=="new"){
       setSelectedProviderMood(null);setProviderMoodShelves([]);
     }
-    setPage(destination);setSelectedPlaylist(null);setError("");
+    setPage(destination);setSelectedPlaylist(null);setRenameValue("");setEditProfileName("");setError("");
     setFailedPlaybackVideoId(null);setExpandedPlayer(false);
     if(destination!=="library") setLibraryView("all");
   }
@@ -1430,7 +1432,7 @@ export function App() {
     setWorking(false);setRadioError(null);setSoundCloudTrack("");setMoodTracks([]);
     setSampleError(null);setSampleLoading(false);setCategory("songs");setSearchProvider("all");setPublicDomainOnly(false);setPlaylistPicker(false);
     setSelectedPlaylist(null);setRenameValue("");setNewPlaylistName("");setOnboardName("");
-    setNewProfileName("");setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
+    setNewProfileName("");setEditProfileName("");setRepeatOne(false);setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
     setOfflineEntries([]);setOfflineError(null);setArtistMoreLoading(null);
     pairedModes.current=null;radioQueueOverrideRef.current=false;
     recapMeter.current=new RecapMeter();recapTrack.current=null;recapContext.current=undefined;
@@ -1440,13 +1442,13 @@ export function App() {
     if(id!==library.activeId) activateLibrary(switchLocalProfile(library,id));
   }
   function beginDetail(card:CatalogCard,remember:boolean) {
-    if(!onDetailPage){setDetailOrigin(page);detailTrail.current=[];}
+    if(!onDetailPage){setDetailOrigin(page);detailTrail.current=[];detailLibraryOrigin.current={view:libraryView,playlist:selectedPlaylist};}
     else if(remember && detailTarget && detailTarget.id!==card.id) detailTrail.current.push(detailTarget);
     setError("");setDetailError(null);setDetailTarget(card);
   }
   function leaveDetail() {
     const parent=detailTrail.current.pop();
-    if(!parent) return switchPage(detailOrigin);
+    if(!parent) {switchPage(detailOrigin);if(detailOrigin==="library"){setLibraryView(detailLibraryOrigin.current.view);setSelectedPlaylist(detailLibraryOrigin.current.playlist);}return;}
     if(parent.category==="artists")openArtist(parent,false);
     else if(parent.category==="albums")openAlbum(parent,false);
     else openProviderPlaylist(parent,false);
@@ -1498,7 +1500,7 @@ export function App() {
     },0,false,undefined,true,card.category==="videos"?"video":"audio");
   }
   function createList() {
-    if (!newPlaylistName.trim()) return;
+    if (!newPlaylistName.trim() || profile.playlists.length>=150) return;
     apply(l => createPlaylist(l,newPlaylistName)); setNewPlaylistName("");
   }
   function addActiveToPlaylist(id: string) {
@@ -1639,7 +1641,7 @@ export function App() {
           onPlay={play} onPin={togglePin}
           onDiscover={()=>switchPage("search")}/>}
         <HomeQuickPicks tracks={homeQuickPicks} pinned={pinnedIds}
-          onPlay={play} onPin={togglePin} onPlayAll={playCollection}/>
+          onPlay={song=>void play(song,0,false,homeQuickPicks)} onPin={togglePin} onPlayAll={playCollection}/>
         <HomeMixRail mixes={homeMixes} savedIds={profile.playlists.map(list=>list.id)}
           libraryFull={profile.playlists.length>=150}
           onPlayMix={mix=>playAutoMix(mix.tracks,{id:"breezze-mix-"+mix.id,name:mix.title})}
@@ -1648,10 +1650,10 @@ export function App() {
             openSavedPlaylist("breezze-mix-"+mix.id);
           }}/>
         <Shelf title="Listen again" subtitle="Your last plays, ready to revisit"
-          tracks={profile.history} onPlay={play} activeId={active?.id}
+          tracks={profile.history} onPlay={song=>void play(song,0,false,profile.history)} activeId={active?.id}
           onPin={togglePin} pinned={pinnedIds}/>
         <Shelf title="Liked songs" subtitle="Songs you saved to your library"
-          tracks={profile.favorites} onPlay={play} activeId={active?.id}
+          tracks={profile.favorites} onPlay={song=>void play(song,0,false,profile.favorites)} activeId={active?.id}
           onPin={togglePin} pinned={pinnedIds}/>
         {!!profile.playlists.length && <section className="shelf home-playlists"
           aria-labelledby="home-playlists-heading">
@@ -1664,7 +1666,7 @@ export function App() {
           <div className="home-playlist-scroll">
             {profile.playlists.slice(0,12).map(list=><button
               className="home-playlist-card" type="button" key={list.id}
-              onClick={()=>{switchPage("library");setSelectedPlaylist(list.id);}}
+              onClick={()=>openSavedPlaylist(list.id)}
               ><span className="visually-hidden">Open playlist </span>
               <span className="home-playlist-art"><PlaylistArtwork playlist={list} tracks={trackIndex}/></span>
               <strong>{list.name}</strong>
@@ -1931,7 +1933,7 @@ export function App() {
           : <LoadingCards label="Searching live music results" circular={category==="artists"}/>):<>
           {category==="songs"?<div className="vertical-results">
             <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"YouTube Music songs":"Songs"}</h2>{searchResults.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
-              onPlay={play} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
+              onPlay={song=>void play(song,0,false,searchResults)} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
               onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}
             <p className="audio-check-message" role="status">{checkMessage}</p>
             {!searching&&!searchError&&!searchResults.length&&<p className="empty">No songs found for this search.</p>}
@@ -1967,20 +1969,21 @@ export function App() {
         <div className="platform-library-tabs" role="group" aria-label="Library subsections">
           {(["all","playlists","songs","albums","artists","liked","history","downloads"] as LibraryView[]).map(view=>
             <button type="button" key={view} aria-pressed={libraryView===view}
-              onClick={()=>{setLibraryView(view);setSelectedPlaylist(null);}}>
+              onClick={()=>{setLibraryView(view);setSelectedPlaylist(null);setRenameValue("");}}>
               {libraryViewLabel(view)}
             </button>)}
         </div>
-        {(libraryView==="all"||libraryView==="playlists")&&
+        {(libraryView==="all"||libraryView==="playlists")&&!selected&&
         <form className="create-inline" onSubmit={event=>{event.preventDefault();createList();}}>
           <label htmlFor="playlist-name">Create a playlist</label>
           <div><input id="playlist-name" value={newPlaylistName} maxLength={80}
             placeholder="Playlist name" onChange={e=>setNewPlaylistName(e.target.value)}/>
-            <button type="submit" className="primary-action" disabled={!newPlaylistName.trim()}>
+            <button type="submit" className="primary-action" disabled={!newPlaylistName.trim()||profile.playlists.length>=150}>
               <Glyph name="plus"/> Create</button></div>
+          {profile.playlists.length>=150&&<p className="empty" role="status">Playlist limit reached (150). Delete a playlist to create another.</p>}
         </form>}
         {(libraryView==="all"||libraryView==="playlists")&&(selected ? <section className="playlist-detail">
-          <button className="text-back" type="button" onClick={()=>setSelectedPlaylist(null)}>
+          <button className="text-back" type="button" onClick={()=>{setSelectedPlaylist(null);setRenameValue("");}}>
             <Glyph name="chevron-left"/> All playlists</button>
           <div className="playlist-head">
             <div className="playlist-large-cover"><PlaylistArtwork playlist={selected} tracks={trackIndex}/></div>
@@ -2000,7 +2003,7 @@ export function App() {
                   <Glyph name="camera"/> Upload cover</button>
                 {selected.customCover&&<button type="button" className="action"
                   onClick={()=>apply(l=>setPlaylistCover(l,selected.id,null))}>Reset cover</button>}
-                <button type="button" className="danger-action" onClick={()=>{apply(l=>deletePlaylist(l,selected.id));setSelectedPlaylist(null);}}>
+                <button type="button" className="danger-action" onClick={()=>{if(window.confirm("Delete playlist "+selected.name+"? This removes the playlist, not your liked songs.")){apply(l=>deletePlaylist(l,selected.id));setSelectedPlaylist(null);}}}>
                   <Glyph name="trash"/> Delete</button>
               </div>
               <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp"
@@ -2047,7 +2050,7 @@ export function App() {
             onRemove={entry=>void deleteOfflineFile(entry)}/>}
         {(libraryView==="all"||libraryView==="liked")&&
           <section className="platform-library-subsection">
-            <Shelf title="Liked Songs" tracks={profile.favorites} onPlay={play} activeId={active?.id}/>
+            <Shelf title="Liked Songs" tracks={profile.favorites} onPlay={song=>void play(song,0,false,profile.favorites)} activeId={active?.id}/>
             {!profile.favorites.length&&<p className="empty">
               Save your favorite songs here.
               <button type="button" className="action" onClick={()=>switchPage("search")}>Find music</button>
@@ -2056,7 +2059,7 @@ export function App() {
         {(libraryView==="all"||libraryView==="history")&&
         <section className="vertical-results"><h2>Recently played</h2>
           {profile.history.map(t=><TrackRow key={t.id} track={t} active={active?.id===t.id}
-            liked={likedIds.has(t.id)} onPlay={play} onLike={song=>apply(l=>toggleFavorite(l,song))}/>)}
+            liked={likedIds.has(t.id)} onPlay={song=>void play(song,0,false,profile.history)} onLike={song=>apply(l=>toggleFavorite(l,song))}/>)}
           {!profile.history.length&&<p className="empty">Listening history is empty.</p>}
         </section>}
         {(libraryView==="all"||libraryView==="artists")&&
@@ -2094,7 +2097,7 @@ export function App() {
             </button>
           </div>
           <Shelf title="Popular songs" tracks={artistDetail.tracks}
-            onPlay={play} activeId={active?.id}/>
+            onPlay={song=>void play(song,0,false,artistDetail.tracks)} activeId={active?.id}/>
           {!!artistDetail.videos.length&&<Shelf title="Music videos"
             subtitle="Open video playback inside Breezze" tracks={artistDetail.videos}
             onPlay={playVideo} activeId={active?.id}/>}
@@ -2191,7 +2194,10 @@ export function App() {
               {profile.albums.some(a=>a.id===detailTarget.id)?"Saved album":"Save album"}
             </button>}
           </div>
-          <Shelf title="Tracklist" tracks={albumDetail.tracks} onPlay={song=>void play(song,0,false,albumDetail.tracks)} activeId={active?.id}/>
+          <section className="vertical-results collection-tracklist" aria-label="Album tracklist"><h2>Tracklist</h2>
+            {albumDetail.tracks.map((song,index)=><div className="collection-track" key={song.id+"-"+index}><span className="collection-track-number" aria-hidden="true">{index+1}</span><TrackRow track={song} active={active?.id===song.id} liked={likedIds.has(song.id)} onLike={t=>apply(l=>toggleFavorite(l,t))} onPlay={t=>void play(t,0,false,albumDetail.tracks)}/></div>)}
+            {!albumDetail.tracks.length&&<p className="empty">No tracks available for this album.</p>}
+          </section>
         </>:detailError?<div className="platform-detail-failure" role="alert">
           <h2>Album unavailable</h2><p>{detailError}</p>
           <button type="button" className="primary-action" onClick={retryDetail}>
@@ -2219,8 +2225,10 @@ export function App() {
           </div></div>
           {providerPlaylistDetail.tracks.length>1&&<button type="button" className="action"
             onClick={()=>playAutoMix(providerPlaylistDetail.tracks,{id:detailTarget!.id,name:providerPlaylistDetail.title})}>Play AutoMix</button>}
-          <Shelf title="Tracklist" tracks={providerPlaylistDetail.tracks}
-            onPlay={song=>void play(song,0,false,providerPlaylistDetail.tracks,true,"audio","primary",{id:detailTarget!.id,name:providerPlaylistDetail.title})} activeId={active?.id} onPin={togglePin} pinned={pinnedIds}/>
+          <section className="vertical-results collection-tracklist" aria-label="Playlist tracklist"><h2>Tracklist</h2>
+            {providerPlaylistDetail.tracks.map((song,index)=><div className="collection-track" key={song.id+"-"+index}><span className="collection-track-number" aria-hidden="true">{index+1}</span><TrackRow track={song} active={active?.id===song.id} liked={likedIds.has(song.id)} onLike={t=>apply(l=>toggleFavorite(l,t))} onPlay={t=>void play(t,0,false,providerPlaylistDetail.tracks,true,"audio","primary",{id:detailTarget!.id,name:providerPlaylistDetail.title})}/></div>)}
+            {!providerPlaylistDetail.tracks.length&&<p className="empty">No tracks available for this playlist.</p>}
+          </section>
         </>:detailError?<div className="platform-detail-failure" role="alert">
           <h2>Playlist unavailable</h2><p>{detailError}</p>
           <button type="button" className="primary-action" onClick={retryDetail}>
@@ -2258,12 +2266,17 @@ export function App() {
         <div className="profile-hero"><img src="/brand/breezze-symbol-white.svg" alt=""/>
           <div><span className="eyebrow">BREEZZE PROFILE</span><h2>{profile.name}</h2>
             <p>{profile.playlists.length} playlists · {profile.favorites.length} liked songs · {profile.following.length} artists followed</p></div></div>
+        <section className="setting-group"><h3>Edit profile</h3>
+          <form className="create-inline" onSubmit={event=>{event.preventDefault();if(editProfileName.trim()){apply(l=>setProfileName(l,editProfileName));setEditProfileName("");}}}>
+            <label htmlFor="edit-profile-name">Display name</label><div><input id="edit-profile-name" maxLength={40} value={editProfileName} placeholder={profile.name} onChange={event=>setEditProfileName(event.target.value)}/><button type="submit" className="action" disabled={!editProfileName.trim()||editProfileName.trim()===profile.name}>Save name</button></div>
+          </form>
+        </section>
         <section className="setting-group"><h3>Switch profile</h3>
           <p>Choose who’s listening on this device.</p>
           <div className="profile-list">{library.profiles.map(p=><button type="button" key={p.id}
-            className={p.id===profile.id?"active-profile":""} onClick={()=>changeProfile(p.id)}>
+            className={p.id===profile.id?"active-profile":""} aria-pressed={p.id===profile.id} onClick={()=>changeProfile(p.id)}>
             <Glyph name="account-switch"/>{p.name}{p.id===profile.id?" · Current":""}</button>)}</div>
-          <form onSubmit={event=>{event.preventDefault();if(newProfileName.trim()) {
+          <form onSubmit={event=>{event.preventDefault();if(newProfileName.trim()&&library.profiles.length<5) {
             activateLibrary(addLocalProfile(library,newProfileName));
           }}} className="create-inline">
             <label htmlFor="profile-create">New local profile (up to 5)</label>
@@ -2300,7 +2313,7 @@ export function App() {
           {([
             ["historyEnabled","Save listening history","Keep local listening history and a resume point after playback starts"],
             ["crossfade","Crossfade AutoMix songs","Overlap the last three seconds when both recordings support direct audio"],
-            ["ambientEffects","Ambient artwork effects","Use subtle blur/tint on the OLED-black background"],
+            ["ambientEffects","Ambient artwork effects","Adapt the page and Now Playing colors to the current artwork"],
             ["notificationsEnabled","Local activity notifications","Show playlist and follow events inside Breezze"],
             ["reduceMotion","Reduce animations","Minimize transitions and effects"],
           ] as const).map(([key,title,help])=><label key={key} className="setting-row">
@@ -2309,7 +2322,7 @@ export function App() {
               onChange={e=>{if(key==="historyEnabled"){recapMeter.current=new RecapMeter();if(!e.target.checked)clearSavedPlayback();}apply(l=>setPreference(l,key,e.target.checked));}}/>
           </label>)}
           <div className="inline-actions"><button type="button" className="action"
-            onClick={()=>{recapMeter.current=new RecapMeter();clearSavedPlayback();apply(l=>clearHistory(l));}}><Glyph name="trash"/> Clear history</button>
+            onClick={()=>{if(window.confirm("Clear listening history and the saved resume point for this profile?")){recapMeter.current=new RecapMeter();clearSavedPlayback();apply(l=>clearHistory(l));}}}><Glyph name="trash"/> Clear history</button>
             <button type="button" className="action"
               onClick={()=>apply(l=>clearActivity(l))}><Glyph name="notifications"/> Clear activity</button></div>
         </section>
@@ -2325,7 +2338,7 @@ export function App() {
     <aside className="right-pane" aria-label="Now Playing and queue">
       <div className="right-pane-header"><h2>Now Playing</h2>
         <button type="button" className="icon-plain" aria-label="Open queue"
-          onClick={()=>setShowQueue(x=>!x)}><Glyph name={showQueue?"albums":"queue"}/></button></div>
+          aria-expanded={showQueue} onClick={()=>{setShowLyrics(false);setShowQueue(x=>!x);}}><Glyph name={showQueue?"albums":"queue"}/></button></div>
       {active?<><div className="right-pane-art"><Cover track={active}/></div>
         <h3>{active.title}</h3><p className="right-pane-artist">{active.artist}</p>
 
@@ -2380,7 +2393,7 @@ export function App() {
             <img className="transport-glyph"
               src={iconUrl(["playing","buffering"].includes(session.phase)?"pause":"play")} alt=""/></button>
           <button type="button" aria-label="Next track" disabled={!next||working}
-            onClick={()=>{if(next)void play(next,0,true,undefined,false);}}><img className="transport-glyph next-glyph"
+            onClick={()=>mediaControlsRef.current?.next()}><img className="transport-glyph next-glyph"
               src="/icons/skip-next.svg" alt=""/></button>
           <button type="button" className="icon-plain loop-button" aria-label="Repeat this track"
             aria-pressed={repeatOne} onClick={()=>setRepeatOne(v=>!v)}><Glyph name="repeat-one"/></button>
@@ -2405,13 +2418,13 @@ export function App() {
           <span>{volume}%</span>
         </label>
         <button type="button" className="icon-plain" aria-label={showLyrics?"Hide lyrics":"Show lyrics"}
-          aria-pressed={showLyrics} onClick={()=>setShowLyrics(v=>!v)}><Glyph name="lyrics"/></button>
+          aria-pressed={showLyrics} onClick={()=>{setShowQueue(false);setShowLyrics(v=>!v);}}><Glyph name="lyrics"/></button>
         <button type="button" className="icon-plain" aria-label="Add to playlist"
           disabled={isOfflineMediaId(active.id)}
           title={isOfflineMediaId(active.id)?"Local media stays on this device":"Add to playlist"}
-          onClick={()=>setPlaylistPicker(true)}><Glyph name="add-to-playlist"/></button>
+          onClick={()=>{setShowQueue(false);setShowLyrics(false);setPlaylistPicker(true);}}><Glyph name="add-to-playlist"/></button>
         <button type="button" className="icon-plain" aria-label={showQueue?"Hide queue":"Show queue"}
-          onClick={()=>setShowQueue(v=>!v)}><Glyph name="queue"/></button>
+          aria-expanded={showQueue} onClick={()=>{setShowLyrics(false);setShowQueue(v=>!v);}}><Glyph name="queue"/></button>
         <button type="button" className="icon-plain" aria-label={expandedPlayer?"Minimize player":"Expand Now Playing"}
           onClick={()=>setExpandedPlayer(v=>!v)}><Glyph name={expandedPlayer?"minimize":"fullscreen"}/></button>
       </div>
@@ -2505,14 +2518,14 @@ export function App() {
           <div className="queue-item-actions" role="group" aria-label={"Reorder "+track.title}>
             <button type="button" aria-label={"Move "+track.title+" earlier"}
               title="Move earlier" disabled={index===0}
-              onClick={()=>setQueue(current=>moveInQueue(current,index,index-1))}>↑</button>
+              onClick={()=>{radioQueueOverrideRef.current=true;setQueue(current=>moveInQueue(current,index,index-1));}}>↑</button>
             <button type="button" aria-label={"Move "+track.title+" later"}
               title="Move later" disabled={index===queue.length-1}
-              onClick={()=>setQueue(current=>moveInQueue(current,index,index+1))}>↓</button>
+              onClick={()=>{radioQueueOverrideRef.current=true;setQueue(current=>moveInQueue(current,index,index+1));}}>↓</button>
             <button type="button" aria-label={"Remove "+track.title+" from Up Next"}
               title={queueCursorId===track.id?"Playing now":"Remove from queue"}
               disabled={queueCursorId===track.id}
-              onClick={()=>setQueue(current=>removeFromUpNext(current,index,queueCursorId))}>
+              onClick={()=>{radioQueueOverrideRef.current=true;setQueue(current=>removeFromUpNext(current,index,queueCursorId));}}>
               <Glyph name="close"/>
             </button>
           </div>
@@ -2539,10 +2552,11 @@ export function App() {
             onClick={()=>setPlaylistPicker(false)}><Glyph name="close"/></button></div>
         <p>{active.title} · {active.artist}</p>
         {profile.playlists.map(list=><button type="button" className="playlist-option" key={list.id}
-          onClick={()=>addActiveToPlaylist(list.id)}><Glyph name="playlists"/>{list.name}</button>)}
+          disabled={list.trackIds.includes(active.id)||list.trackIds.length>=1000} onClick={()=>addActiveToPlaylist(list.id)}><Glyph name="playlists"/>{list.name}{list.trackIds.includes(active.id)?" · Added":list.trackIds.length>=1000?" · Full":""}</button>)}
         {!profile.playlists.length&&<p className="empty">You have no playlists yet.</p>}
-        <button type="button" className="primary-action" onClick={()=>{
+        <button type="button" className="primary-action" disabled={profile.playlists.length>=150} onClick={()=>{
           apply(l=>{let created=createPlaylist(l,"My playlist");
+            if(created===l)return l;
             const id=currentProfile(created).playlists.at(-1)?.id;
             return id?addPlaylistTrack(created,id,active):created;});
           setPlaylistPicker(false);}}><Glyph name="plus"/> Create and add</button>
