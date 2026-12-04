@@ -2393,11 +2393,11 @@ export function App() {
       </section>}
 
       {page==="profile"&&<section className="profile-view settings-workspace" id="settings-top" data-settings-view={settingsView}>
-        <div hidden={settingsView!=="overview"} className="settings-overview">
-        <button type="button" className="bz-recap-entry" onClick={()=>switchPage("recap")}><span><strong>Breezze Recap</strong><small>Explore your listening year</small></span><span aria-hidden="true">→</span></button>
-        <div className="profile-hero"><img className={profile.avatar?"profile-custom-avatar":""} src={profile.avatar||"/brand/breezze-symbol-white.svg"} alt=""/>
+        <div hidden={settingsView!=="overview"}><button type="button" className="bz-recap-entry" onClick={()=>switchPage("recap")}><span><strong>Breezze Recap</strong><small>Explore your listening year</small></span><span aria-hidden="true">→</span></button></div>
+        <div className="profile-hero" hidden={settingsView!=="overview"&&settingsView!=="profile-edit"}><img className={profile.avatar?"profile-custom-avatar":""} src={profile.avatar||"/brand/breezze-symbol-white.svg"} alt=""/>
           <div><span className="eyebrow">BREEZZE PROFILE</span><h2>{profile.name}</h2>
             <p>{profile.playlists.length} playlists · {profile.favorites.length} liked songs · {profile.following.length} artists followed</p></div></div>
+        <div hidden={settingsView!=="overview"} className="settings-overview">
         <h2 id="settings-heading" tabIndex={-1}>Settings</h2>
         <nav className="settings-index" aria-label="Settings sections">{SETTINGS_SECTIONS.map(([id,icon,label,description])=><button type="button" key={id} data-settings-target={id} aria-label={label} onClick={()=>openSettingsView(id)}><span className="settings-icon"><Glyph name={icon}/></span><span className="settings-label"><strong>{label}</strong><small>{description}</small></span><Glyph name="chevron-right"/></button>)}</nav>
         </div>
