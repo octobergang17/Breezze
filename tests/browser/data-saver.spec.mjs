@@ -35,6 +35,7 @@ test("automatic Data Saver prioritizes Home, downsizes artwork, and still opens 
 
   const profile=page.getByRole("button",{name:"Open profile and settings"});
   await profile.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Network",exact:true}).click();
   const picker=page.getByRole("combobox",{name:"Data Saver",exact:true});
   await expect(picker).toHaveValue("auto");
   await picker.selectOption("on");
@@ -44,6 +45,7 @@ test("automatic Data Saver prioritizes Home, downsizes artwork, and still opens 
     ?.profiles.some(profile=>profile.onboarded))).toBe(true);
   await page.reload();
   await profile.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Network",exact:true}).click();
   await expect(picker).toHaveValue("on");
 });
 
