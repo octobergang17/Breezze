@@ -2340,8 +2340,11 @@ export function App() {
       </>:<p className="right-pane-empty">Choose a song to start your queue.</p>}
     </aside>
 
-    {active&&<section data-mode={session.mode} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
+    {active&&<section data-mode={session.mode} data-playback-phase={session.phase} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
       {expandedPlayer && ambientEnabled && active.artwork && <AmbientArtwork src={active.artwork} full/>}
+      {expandedPlayer && <div className="now-playing-heading" aria-hidden="true">
+        <span className="now-playing-grabber"/><span>NOW PLAYING</span>
+      </div>}
       <button type="button" className="player-view-toggle"
         aria-label={expandedPlayer?"Minimize Now Playing":"Open full Now Playing"}
         aria-expanded={expandedPlayer} onClick={()=>setExpandedPlayer(value=>!value)}>
@@ -2389,7 +2392,7 @@ export function App() {
             value={Math.min(session.positionSeconds,session.durationSeconds||1)}
             disabled={!session.durationSeconds}
             onChange={e=>player.current?.seek(Number(e.target.value))}/>
-          <span>{formatClock(session.durationSeconds||0)}</span>
+          <span>{expandedPlayer && session.durationSeconds ? "−"+formatClock(Math.max(0,session.durationSeconds-session.positionSeconds)) : formatClock(session.durationSeconds||0)}</span>
         </div>
       </div>
       <div className="player-actions">
