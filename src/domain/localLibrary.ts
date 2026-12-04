@@ -126,7 +126,7 @@ function validAvatar(value:unknown):value is string {
 }
 export function setProfileAvatar(library:LocalLibrary,avatar:string|null):LocalLibrary {
   if(avatar!==null&&!validAvatar(avatar))return library;
-  return updateActive(library,p=>({...p,avatar:avatar??undefined}));
+  return updateActive(library,p=>{const {avatar:oldAvatar,...rest}=p;return avatar===null?rest:{...rest,avatar};});
 }
 export function setMood(library: LocalLibrary, mood: Mood): LocalLibrary {
   if (!MOODS.includes(mood)) return library;
@@ -344,7 +344,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
   const profiles: LocalProfile[] = obj.profiles.slice(0, 5).filter((p): p is LocalProfile =>
     !!p && typeof p.id === "string" && typeof p.name === "string").map(p => ({
     ...createProfile(p.name, p.id),
-    avatar: validAvatar(p.avatar)?p.avatar:undefined,
+    ...(validAvatar(p.avatar)?{avatar:p.avatar}:{}),
     mood: MOODS.includes(p.mood) ? p.mood : "All",
     interests: Array.isArray(p.interests)
       ? [...new Set(p.interests.filter((genre): genre is Genre => GENRES.includes(genre as Genre)))].slice(0,4)
