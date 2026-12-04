@@ -4,6 +4,7 @@ import { App } from "./App";
 import "./styles.css";
 import "./premium-v8.css";
 import "./platform-shells.css";
+import "./premium-controls.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing app root");
