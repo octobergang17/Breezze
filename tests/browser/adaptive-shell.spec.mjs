@@ -399,3 +399,43 @@ test("a Home AutoMix opens as an editable Library playlist and plays its own que
   await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem("breezze.v8.local-accounts"))
     .profiles[0].playlists.filter(p=>p.id==="breezze-mix-discover").length)).toBe(1);
 });
+
+test("song options add the selected song without playing it and named playlists persist",async({page})=>{
+  await page.setViewportSize({width:1024,height:850});
+  await installMockCatalog(page);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Open album Discovery Sessions"}).click();
+  const row=page.getByRole("region",{name:"Album tracklist"}).locator(".track-row").first();
+  await row.getByRole("button",{name:/More options for/}).click();
+  const options=page.getByRole("dialog",{name:"Options for Rivers of Sound"});
+  await expect(options.getByRole("button",{name:"Play next",exact:true})).toBeDisabled();
+  await options.getByRole("button",{name:"Add to playlist",exact:true}).click();
+  const picker=page.getByRole("dialog",{name:"Add song to playlist"});
+  await expect(picker).toContainText("Rivers of Sound");
+  await picker.getByLabel("New playlist name").fill("QA song selection");
+  await picker.getByRole("button",{name:"Create and add"}).click();
+  await expect(page.locator(".player")).toHaveCount(0);
+  await page.getByRole("navigation",{name:"Primary"}).getByRole("button",{name:"Your Library"}).click();
+  await page.locator(".playlist-grid").getByRole("button",{name:/QA song selection/}).click();
+  await expect(page.locator(".playlist-detail .track-row")).toContainText("Rivers of Sound");
+  await page.getByRole("button",{name:"Open profile and settings"}).click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Privacy & activity"}).click();
+  await expect(page.getByLabel("Save listening history",{exact:false})).toBeVisible();
+});
+
+test("profile photo upload, persistence and removal",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Open profile and settings"}).click();
+  const data=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=c.height=32;const ctx=c.getContext("2d");ctx.fillStyle="#317bcb";ctx.fillRect(0,0,32,32);return c.toDataURL("image/png").split(",")[1];});
+  await page.getByLabel("Upload profile photo").setInputFiles({name:"avatar.png",mimeType:"image/png",buffer:Buffer.from(data,"base64")});
+  await expect(page.locator(".profile-custom-avatar")).toHaveAttribute("src",/^data:image\//);
+  await page.reload();
+  await page.getByRole("button",{name:"Open profile and settings"}).click();
+  await expect(page.locator(".profile-custom-avatar")).toBeVisible();
+  await page.getByRole("button",{name:"Remove photo"}).click();
+  await expect(page.locator(".profile-custom-avatar")).toHaveCount(0);
+});

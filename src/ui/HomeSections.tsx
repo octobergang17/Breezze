@@ -1,4 +1,5 @@
 import { ArtworkImage } from "./ArtworkImage";
+import { TrackActionsButton } from "./TrackActions";
 import { AvailabilityBadge } from "./PlaybackAvailability";
 import { useState } from "react";
 import type { Track } from "../api/ytmusic";
@@ -43,6 +44,7 @@ export function HomeSpeedDial({tracks,pinned,onPlay,onPin,onDiscover}:{
           <span className="speed-meta"><strong>{track.title}</strong><small>by {track.artist}</small><AvailabilityBadge id={track.id}/></span>
           <img className="speed-play-indicator" src={iconUrl("play")} alt=""/>
         </button>
+        <TrackActionsButton track={track} className="home-track-more"/>
         <button type="button" className={"speed-pin"+(pinned.has(track.id)?" is-pinned":"")}
           aria-pressed={pinned.has(track.id)}
           onClick={()=>onPin(track)}
@@ -82,6 +84,7 @@ export function HomeQuickPicks({tracks,pinned,onPlay,onPin,onPlayAll}:{
           <span className="quick-pick-info"><strong>{track.title}</strong><small>by {track.artist}</small><AvailabilityBadge id={track.id}/></span>
           <img className="quick-pick-play" src={iconUrl("play")} alt=""/>
         </button>
+        <TrackActionsButton track={track} className="home-track-more"/>
         <button className="quick-pick-pin" type="button"
           aria-pressed={pinned.has(track.id)}
           onClick={()=>onPin(track)}

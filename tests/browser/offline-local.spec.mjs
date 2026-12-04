@@ -211,3 +211,35 @@ test("Commons Search rechecks CC0 and streams the selected page inside Breezze",
   expect(resolutions).toBe(1);
   await expect(page.getByRole("link",{name:"Recording license"})).toHaveAttribute("href","https://creativecommons.org/publicdomain/zero/1.0/");
 });
+
+test("sleep timer pauses a real local recording on deadline and permits manual resume",async({page})=>{
+  await page.setViewportSize({width:375,height:812});
+  await page.route("**/api/v1/**",route=>route.fulfill({status:200,contentType:"application/json",body:"[]"}));
+  await page.goto("/");
+  await openOfflineLibrary(page);
+  await page.getByLabel("Choose your own audio or video file").setInputFiles({name:"Timer tone.wav",mimeType:"audio/wav",buffer:ownToneWav()});
+  await page.locator(".offline-library-row").getByRole("button",{name:"Play in Breezze"}).click();
+  const audio=page.locator(".breezze-native-surface audio");
+  const transport=page.locator(".play-toggle");
+  await expect(audio).toBeAttached();
+  if(await transport.getAttribute("aria-label")!=="Pause")await transport.click();
+  await expect(page.locator(".player-status")).toContainText("Playback: playing");
+  const now=new Date();
+  await page.clock.setFixedTime(now);
+  const timer=page.getByRole("button",{name:/^Sleep timer/});
+  await timer.click();
+  await page.getByRole("button",{name:"5 minutes",exact:true}).click();
+  await expect(timer).toHaveAttribute("aria-pressed","true");
+  await page.clock.setFixedTime(new Date(now.getTime()+301000));
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(()=>audio.evaluate(el=>el.paused)).toBe(true);
+  await expect(timer).toHaveAttribute("aria-pressed","false");
+  await expect(page.locator(".player-status")).toContainText("Playback: paused");
+  await transport.click();
+  await expect(page.locator(".player-status")).toContainText("Playback: playing");
+  await timer.click();
+  await page.getByRole("button",{name:"10 minutes",exact:true}).click();
+  await timer.click();
+  await page.getByRole("button",{name:"Cancel timer",exact:true}).click();
+  await expect(timer).toHaveAttribute("aria-pressed","false");
+});

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { moveInQueue,removeFromUpNext,cycleRepeat,nextQueueTrack,shuffleUpcoming } from "./upNextQueue.ts";
+import { moveInQueue,removeFromUpNext,cycleRepeat,nextQueueTrack,shuffleUpcoming,previousQueueTrack,previousAction } from "./upNextQueue.ts";
 const original=[{id:"a"},{id:"b"},{id:"c"},{id:"d"}];
 test("reorder Up Next without mutating original data or losing song identity",()=>{
   const moved=moveInQueue(original,3,1);
@@ -39,4 +39,20 @@ test("shuffle preserves the selected song and previous tracks",()=>{
   assert.deepEqual(shuffled.map(t=>t.id),["a","b","d","e","f","c"]);
   assert.deepEqual(items.map(t=>t.id),["a","b","c","d","e","f"]);
   assert.deepEqual(shuffleUpcoming(items,-1),items);
+});
+
+test("previous respects queue boundaries and repeat-all",()=>{
+  assert.equal(previousQueueTrack(original,2,"off"),original[1]);
+  assert.equal(previousQueueTrack(original,0,"off"),null);
+  assert.equal(previousQueueTrack(original,0,"one"),null);
+  assert.equal(previousQueueTrack(original,0,"all"),original[3]);
+  assert.equal(previousQueueTrack([original[0]],0,"all"),null);
+  assert.equal(previousQueueTrack(original,-1,"all"),null);
+});
+test("previous restarts after three seconds, otherwise navigates to prior song",()=>{
+  assert.equal(previousAction(3,true),"restart");
+  assert.equal(previousAction(2.99,true),"previous");
+  assert.equal(previousAction(1,false),"restart");
+  assert.equal(previousAction(0,false),"none");
+  assert.equal(previousAction(NaN,true),"previous");
 });
