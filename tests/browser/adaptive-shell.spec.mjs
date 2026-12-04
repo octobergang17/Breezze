@@ -491,3 +491,48 @@ test("playback preferences persist after reload and remain isolated per listener
   await expect(repeat).toHaveValue("off");
   await expect(volume).toHaveValue("100");
 });
+
+test("playlist editing persists descriptions, reordering, filtering and independent duplication",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  await page.addInitScript(()=>{
+    if(localStorage.getItem("breezze.v8.local-accounts"))return;
+    const tracks=[{id:"dQw4w9WgXcQ",title:"Rivers of Sound",artist:"QA",artwork:null},{id:"RgKAFK5djSk",title:"Night Signals",artist:"QA",artwork:null}];
+    localStorage.setItem("breezze.v8.local-accounts",JSON.stringify({version:2,activeId:"fixture",profiles:[{id:"fixture",name:"Guest",onboarded:true,savedTracks:tracks,playlists:[{id:"edit-fixture",name:"Editable mix",trackIds:tracks.map(t=>t.id),createdAt:123}]}]}));
+  });
+  await page.goto("/");
+  const library=page.getByRole("navigation",{name:"Mobile navigation"}).getByRole("button",{name:"Library",exact:true});
+  await library.click();
+  await page.locator(".playlist-grid").getByRole("button",{name:/Editable mix/}).click();
+  const detail=page.locator(".playlist-detail");
+  await detail.getByLabel("Description",{exact:true}).fill("A focused collection");
+  await detail.getByRole("button",{name:"Save description"}).click();
+  await expect(detail.locator(".playlist-description")).toHaveText("A focused collection");
+  await detail.getByRole("button",{name:"More playlist options"}).click();
+  await page.getByRole("dialog",{name:"Options for Editable mix"}).getByRole("button",{name:"Edit playlist tracks"}).click();
+  await detail.getByRole("button",{name:"Move Night Signals earlier"}).click();
+  await expect(detail.locator(".playlist-track").first()).toContainText("Night Signals");
+  await detail.getByRole("button",{name:"Done editing"}).click();
+  await detail.getByLabel("Find in this playlist").fill("Rivers");
+  await expect(detail.locator(".playlist-track")).toHaveCount(1);
+  await detail.getByRole("button",{name:"Duplicate playlist",exact:true}).click();
+  await detail.getByRole("button",{name:"All playlists",exact:true}).click();
+  await page.reload();
+  await library.click();
+  await page.locator(".playlist-grid").getByRole("button",{name:/Editable mix \(copy\)/}).click();
+  await expect(detail.locator(".playlist-track").first()).toContainText("Night Signals");
+  await expect(detail.locator(".playlist-description")).toHaveText("A focused collection");
+});
+test("album options expose real collection controls and persist a saved album",async({page})=>{
+  await page.setViewportSize({width:1024,height:850});
+  await installMockCatalog(page);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Open album Discovery Sessions"}).click();
+  await page.getByRole("button",{name:"More album options"}).click();
+  const menu=page.getByRole("dialog",{name:"Options for Discovery Sessions"});
+  await expect(menu.getByRole("button",{name:"Play collection"})).toBeEnabled();
+  await expect(menu.getByRole("button",{name:"Add collection to queue"})).toBeDisabled();
+  await menu.getByRole("button",{name:"Save album",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Saved album",exact:true})).toHaveAttribute("aria-pressed","true");
+});
