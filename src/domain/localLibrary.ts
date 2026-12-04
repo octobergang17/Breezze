@@ -14,7 +14,9 @@ export interface LibraryTrack extends RecapMetadata {
 export interface SavedAlbum {
   id: string; title: string; artist: string; artwork: string | null;
 }
+export interface PlaylistFolder { id:string; name:string; }
 export interface LibraryPlaylist {
+  folderId?: string;
   id: string;
   name: string;
   trackIds: string[];
@@ -61,6 +63,7 @@ export interface LocalProfile {
   pinnedTrackIds: string[];
   albums: SavedAlbum[];
   playlists: LibraryPlaylist[];
+  folders?: PlaylistFolder[];
   following: string[];
   notices: ActivityNotice[];
   preferences: UserPreferences;
@@ -286,6 +289,37 @@ export function createPlaylist(library: LocalLibrary, name: string): LocalLibrar
     notices: p.preferences.notificationsEnabled ? [notice("Created playlist " + trimmed), ...p.notices].slice(0, 100) : p.notices,
   }));
 }
+export function createPlaylistFolder(library:LocalLibrary,name:string):LocalLibrary {
+  const trimmed=max(name,80),folders=currentProfile(library).folders??[];
+  if(!trimmed||folders.length>=50||folders.some(f=>f.name.toLocaleLowerCase()===trimmed.toLocaleLowerCase()))return library;
+  return updateActive(library,p=>({...p,folders:[...folders,{id:generateId(),name:trimmed}]}));
+}
+export function renamePlaylistFolder(library:LocalLibrary,id:string,name:string):LocalLibrary {
+  const trimmed=max(name,80),folders=currentProfile(library).folders??[];
+  if(!trimmed||!folders.some(f=>f.id===id)||folders.some(f=>f.id!==id&&f.name.toLocaleLowerCase()===trimmed.toLocaleLowerCase()))return library;
+  return updateActive(library,p=>({...p,folders:folders.map(f=>f.id===id?{...f,name:trimmed}:f)}));
+}
+export function movePlaylistToFolder(library:LocalLibrary,playlistId:string,folderId:string|null):LocalLibrary {
+  const profile=currentProfile(library);
+  if(!profile.playlists.some(p=>p.id===playlistId)||(folderId!==null&&!profile.folders?.some(f=>f.id===folderId)))return library;
+  return updateActive(library,p=>({...p,playlists:p.playlists.map(list=>{
+    if(list.id!==playlistId)return list;
+    const {folderId:old,...rest}=list;
+    return folderId===null?rest:{...rest,folderId};
+  })}));
+}
+export function deletePlaylistFolder(library:LocalLibrary,id:string):LocalLibrary {
+  const folders=currentProfile(library).folders??[];
+  if(!folders.some(f=>f.id===id))return library;
+  return updateActive(library,p=>{
+    const remaining=folders.filter(f=>f.id!==id);
+    const {folders:old,...rest}=p;
+    return {...rest,...(remaining.length?{folders:remaining}:{}),playlists:p.playlists.map(list=>{
+      if(list.folderId!==id)return list;
+      const {folderId,...unfiled}=list;return unfiled;
+    })};
+  });
+}
 export function renamePlaylist(library: LocalLibrary, id: string, name: string): LocalLibrary {
   const trimmed = max(name, 80);
   if (!trimmed) return library;
@@ -337,13 +371,28 @@ export function markActivityRead(library: LocalLibrary, id?: string): LocalLibra
 export function clearActivity(library: LocalLibrary): LocalLibrary {
   return updateActive(library, p => ({ ...p, notices: [] }));
 }
+function sanitizeFolders(value:unknown):PlaylistFolder[]{
+  if(!Array.isArray(value))return [];
+  const result:PlaylistFolder[]=[],ids=new Set<string>(),names=new Set<string>();
+  for(const item of value){
+    if(!item||typeof item.id!=="string"||!item.id.trim()||item.id.length>160||typeof item.name!=="string")continue;
+    const name=max(item.name,80),key=name.toLocaleLowerCase();
+    if(!name||ids.has(item.id)||names.has(key))continue;
+    result.push({id:item.id,name});ids.add(item.id);names.add(key);
+    if(result.length>=50)break;
+  }
+  return result;
+}
 export function sanitizeLibrary(value: unknown): LocalLibrary {
   if (!value || typeof value !== "object") return emptyLibrary();
   const obj = value as Partial<LocalLibrary>;
   if (obj.version !== 2 || !Array.isArray(obj.profiles) || !obj.profiles.length) return emptyLibrary();
   const profiles: LocalProfile[] = obj.profiles.slice(0, 5).filter((p): p is LocalProfile =>
-    !!p && typeof p.id === "string" && typeof p.name === "string").map(p => ({
+    !!p && typeof p.id === "string" && typeof p.name === "string").map(p => {
+    const folders=sanitizeFolders(p.folders);
+    return ({
     ...createProfile(p.name, p.id),
+    ...(folders.length?{folders}:{}),
     ...(validAvatar(p.avatar)?{avatar:p.avatar}:{}),
     mood: MOODS.includes(p.mood) ? p.mood : "All",
     interests: Array.isArray(p.interests)
@@ -366,6 +415,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
     playlists: Array.isArray(p.playlists) ? p.playlists.filter(x => x && typeof x.id === "string" &&
       typeof x.name === "string" && Array.isArray(x.trackIds)).slice(0, 150).map(x => ({
       id: x.id, name: max(x.name, 80),
+      ...(folders.some(f=>f.id===x.folderId)?{folderId:x.folderId}:{}),
       trackIds: x.trackIds.filter((id: string) => typeof id === "string" && validVideoId(id)).slice(0, 1000),
       customCover: typeof x.customCover === "string" && x.customCover.length < 360000 &&
         /^data:image\/(?:jpeg|png|webp);base64,/.test(x.customCover) ? x.customCover : undefined,
@@ -384,7 +434,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
       notificationsEnabled: p.preferences?.notificationsEnabled !== false,
       reduceMotion: p.preferences?.reduceMotion === true,
     },
-  }));
+  });});
   if (!profiles.length) return emptyLibrary();
   return { version: 2, activeId: profiles.some(p => p.id === obj.activeId) ? obj.activeId! : profiles[0].id,
     profiles };

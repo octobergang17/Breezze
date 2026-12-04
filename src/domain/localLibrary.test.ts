@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addLocalProfile, addPlaylistTrack, clearHistory, completeOnboarding,
-  createPlaylist, currentProfile, emptyLibrary, followArtist, markActivityRead,
+  createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, emptyLibrary, followArtist, markActivityRead,
   recordPlay, recordListeningSignal, removePlaylistTrack, sanitizeLibrary, setPlaylistCover,
   setPreference, setProfileName, setProfileAvatar, switchLocalProfile, toggleFavorite, toggleInterest,
   toggleSpeedDialPin } from "./localLibrary.ts";
@@ -190,4 +190,34 @@ test("profile avatars are bounded, sanitized, resettable and isolated",()=>{
   assert.equal(currentProfile(state).avatar,image);
   assert.equal(currentProfile(setProfileAvatar(state,null)).avatar,undefined);
   assert.equal(currentProfile(sanitizeLibrary({...state,profiles:[{...currentProfile(state),avatar:"javascript:alert(1)"}]})).avatar,undefined);
+});
+
+test("playlist folders are private, movable, persisted and safely deleted",()=>{
+  let state=createPlaylist(emptyLibrary(),"Favorite mix");
+  const playlist=currentProfile(state).playlists[0].id;
+  state=addPlaylistTrack(state,playlist,song);
+  state=createPlaylistFolder(state,"Focus");
+  const folder=currentProfile(state).folders![0].id;
+  assert.equal(createPlaylistFolder(state," focus "),state);
+  assert.equal(movePlaylistToFolder(state,playlist,"missing"),state);
+  state=movePlaylistToFolder(state,playlist,folder);
+  state=renamePlaylistFolder(state,folder,"Work");
+  state=sanitizeLibrary(state);
+  assert.equal(currentProfile(state).folders![0].name,"Work");
+  assert.equal(currentProfile(state).playlists[0].folderId,folder);
+  const first=state.activeId;
+  state=addLocalProfile(state,"Other");
+  assert.equal(currentProfile(state).folders,undefined);
+  state=switchLocalProfile(state,first);
+  state=deletePlaylistFolder(state,folder);
+  assert.equal(currentProfile(state).folders,undefined);
+  assert.equal(currentProfile(state).playlists[0].folderId,undefined);
+  assert.deepEqual(currentProfile(state).playlists[0].trackIds,[song.id]);
+});
+test("sanitize removes orphaned folder links and duplicate folder names",()=>{
+  const state=createPlaylist(emptyLibrary(),"Songs");
+  const p=currentProfile(state);
+  const restored=sanitizeLibrary({...state,profiles:[{...p,folders:[{id:"a",name:"A"},{id:"b",name:"a"}],playlists:[{...p.playlists[0],folderId:"missing"}]}]});
+  assert.equal(currentProfile(restored).folders!.length,1);
+  assert.equal(currentProfile(restored).playlists[0].folderId,undefined);
 });

@@ -12,3 +12,15 @@ export function insertTrack<T extends Item>(queue:readonly T[],cursorId:string|n
   items.splice(next?cursor+1:items.length,0,track);
   return items;
 }
+
+/** Append unique collection tracks, preserving the current queue and its cursor. */
+export function appendCollection<T extends Item>(queue:readonly T[],cursorId:string|null,tracks:readonly T[],max=100):T[]{
+  if(!queue.some(t=>t.id===cursorId))return [...queue];
+  const result=[...queue],seen=new Set(result.map(t=>t.id));
+  for(const track of tracks){
+    if(result.length>=max)break;
+    if(!track.id||seen.has(track.id))continue;
+    seen.add(track.id);result.push(track);
+  }
+  return result;
+}
