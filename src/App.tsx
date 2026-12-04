@@ -24,7 +24,7 @@ import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
   type AppPage, type LibraryView } from "./domain/adaptiveNavigation";
 import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
 import { LatestRequest } from "./domain/latestRequest";
-import { moveInQueue, removeFromUpNext, cycleRepeat, nextQueueTrack, shuffleUpcoming, type RepeatMode } from "./domain/upNextQueue";
+import { moveInQueue, removeFromUpNext, cycleRepeat, nextQueueTrack, previousQueueTrack, previousAction, shuffleUpcoming, type RepeatMode } from "./domain/upNextQueue";
 
 import { PlaybackDiagnostics } from "./domain/playbackDiagnostics";
 import { PlaybackDiagnosticsPanel } from "./ui/PlaybackDiagnosticsPanel";
@@ -717,7 +717,8 @@ export function App() {
   }, [personalArtistsState, spotlight,shelves,profile.id]);
   const artistImages = useMemo(() => new Map(featuredArtists.map(a => [a.title.toLowerCase(), a.artwork])), [featuredArtists]);
   const activeIndex = resolveQueueCursor(queue,active?.id??null,queueCursorId);
-  const previous = activeIndex > 0 ? queue[activeIndex - 1] : null;
+  const previous = previousQueueTrack(queue,activeIndex,repeatMode);
+  const previousIntent=previousAction(session.positionSeconds,Boolean(previous));
   const next = nextQueueTrack(queue,activeIndex,repeatMode);
   const canShuffle=activeIndex>=0&&queue.length-activeIndex>2;
   function shuffleQueue(){if(!canShuffle)return;radioQueueOverrideRef.current=true;setQueue(shuffleUpcoming(queue,activeIndex));}
@@ -1412,8 +1413,8 @@ export function App() {
     pause: () => {startIntent.current=false;player.current?.pause();},
     previous: () => {
       if(working)return;
-      if(session.positionSeconds>=3 || !previous) player.current?.seek(0);
-      else void play(previous,0,true,undefined,false);
+      if(previousIntent==="restart") player.current?.seek(0);
+      else if(previousIntent==="previous"&&previous) void play(previous,0,true,undefined,false,session.mode);
     },
     next: () => {
       if(next && !working)
@@ -2442,7 +2443,7 @@ export function App() {
           {expandedPlayer && <button type="button" className="rewind-ten" aria-label="Rewind 10 seconds"
             title="Rewind 10 seconds" disabled={!session.durationSeconds || !session.positionSeconds}
             onClick={()=>mediaControlsRef.current?.seekBackward(10)}>↶<small>10</small></button>}
-          <button type="button" aria-label="Previous track" disabled={working||(!previous&&!session.positionSeconds)}
+          <button type="button" aria-label="Previous track" title={previousIntent==="restart"?"Restart current song":"Previous song"} disabled={working||previousIntent==="none"}
             onClick={()=>mediaControlsRef.current?.previous()}><img className="transport-glyph previous-glyph"
               src="/icons/skip-previous.svg" alt=""/></button>
           <button type="button" className="play-toggle"
