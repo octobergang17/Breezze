@@ -270,7 +270,7 @@ export function clearHistory(library: LocalLibrary): LocalLibrary {
 }
 export function createPlaylist(library: LocalLibrary, name: string): LocalLibrary {
   const trimmed = max(name, 80);
-  if (!trimmed) return library;
+  if (!trimmed || currentProfile(library).playlists.length >= 150) return library;
   return updateActive(library, p => ({
     ...p, playlists: [...p.playlists, {
       id: generateId(), name: trimmed, trackIds: [], createdAt: Date.now(),
@@ -290,6 +290,8 @@ export function deletePlaylist(library: LocalLibrary, id: string): LocalLibrary 
 }
 export function addPlaylistTrack(library: LocalLibrary, playlistId: string, track: LibraryTrack): LocalLibrary {
   if (!allowedTrack(track)) return library;
+  const target=currentProfile(library).playlists.find(list=>list.id===playlistId);
+  if(!target || target.trackIds.includes(track.id) || target.trackIds.length>=1000) return library;
   return updateActive(library, p => ({ ...p,
     playlists: p.playlists.map(list => list.id === playlistId &&
       !list.trackIds.includes(track.id) ? { ...list, trackIds: [...list.trackIds, track.id].slice(0, 1000) } : list),

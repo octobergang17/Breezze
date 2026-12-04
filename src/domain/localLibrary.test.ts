@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { addLocalProfile, addPlaylistTrack, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, emptyLibrary, followArtist, markActivityRead,
   recordPlay, recordListeningSignal, removePlaylistTrack, sanitizeLibrary, setPlaylistCover,
-  setPreference, switchLocalProfile, toggleFavorite, toggleInterest,
+  setPreference, setProfileName, switchLocalProfile, toggleFavorite, toggleInterest,
   toggleSpeedDialPin } from "./localLibrary.ts";
 const song = { id: "dQw4w9WgXcQ", title: "From provider", artist: "Real artist", artwork: null };
 test("profile account switching isolates history, favorites and playlists", () => {
@@ -148,4 +148,31 @@ test("Speed Dial pins reject malformed media IDs and stay below 27",()=>{
   }]});
   assert.equal(currentProfile(restored).pinnedTrackIds.length,27);
   assert.equal(currentProfile(restored).pinnedTrackIds[0],song.id);
+});
+
+test("playlist creation at capacity is a true no-op, without false activity",()=>{
+  let state=emptyLibrary();
+  for(let i=0;i<150;i++)state=createPlaylist(state,"Playlist "+i);
+  assert.equal(currentProfile(state).playlists.length,150);
+  assert.equal(createPlaylist(state,"Overflow"),state);
+});
+test("adding to absent, full or already-containing playlists does not mutate saved tracks",()=>{
+  let state=createPlaylist(emptyLibrary(),"My playlist");
+  const id=currentProfile(state).playlists[0].id;
+  assert.equal(addPlaylistTrack(state,"missing",song),state);
+  state=addPlaylistTrack(state,id,song);
+  assert.equal(addPlaylistTrack(state,id,song),state);
+  const p=currentProfile(state);
+  const full={...state,profiles:[{...p,playlists:[{...p.playlists[0],trackIds:Array.from({length:1000},(_,i)=>String(i).padStart(11,"0"))}]}]};
+  assert.equal(addPlaylistTrack(full,id,song),full);
+});
+test("editing a profile name leaves other profiles and libraries unchanged",()=>{
+  let state=toggleFavorite(emptyLibrary(),song);
+  const original=state.activeId;
+  state=addLocalProfile(state,"Second");
+  state=setProfileName(state,"Updated");
+  assert.equal(currentProfile(state).name,"Updated");
+  assert.equal(currentProfile(state).favorites.length,0);
+  assert.equal(currentProfile(switchLocalProfile(state,original)).favorites.length,1);
+  assert.notEqual(currentProfile(switchLocalProfile(state,original)).name,"Updated");
 });
