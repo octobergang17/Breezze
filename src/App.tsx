@@ -2,7 +2,7 @@ import { LoadingCards, LoadingDetail, LoadingRows, LoadingShelves } from "./ui/L
 import { PlayerPanel } from "./ui/PlayerPanel";
 import { SyncedLyrics } from "./ui/SyncedLyrics";
 import { TrackActionsContext, TrackActionsButton } from "./ui/TrackActions";
-import { canInsert, insertTrack } from "./domain/queueInsertion";
+import { canInsert, insertTrack, appendCollection } from "./domain/queueInsertion";
 import { AvailabilityBadge, AvailabilityContext, confirmsFullRecording, type Availability } from "./ui/PlaybackAvailability";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
@@ -1007,7 +1007,7 @@ export function App() {
     switchPage("library");setLibraryView(view);
   }
   function openSavedPlaylist(id: string) {
-    switchPage("library");setLibraryView("playlists");setSelectedPlaylist(id);
+    switchPage("library");setLibraryView("playlists");setFolderView(profile.playlists.find(list=>list.id===id)?.folderId??"");setSelectedPlaylist(id);
   }
   function openArtistSearch(artist: string) {
     switchPage("search");setSearchText(artist);setSearchProvider("ytmusic");setCategory("artists");
@@ -1123,6 +1123,17 @@ export function App() {
     }
   }
   function playVideo(track:Track) { return play(track,0,false,undefined,true,"video"); }
+  function canQueueCollection(tracks:readonly Track[]){return queue.length<100&&queue.some(t=>t.id===queueCursorId)&&tracks.some(t=>!queue.some(item=>item.id===t.id));}
+  function queueCollection(tracks:Track[]){
+    if(!canQueueCollection(tracks))return;
+    const updated=appendCollection(queue,queueCursorId,tracks);
+    radioQueueOverrideRef.current=true;setQueue(updated);setActionNotice("Added "+(updated.length-queue.length)+" tracks to queue.");
+  }
+  function shuffleCollection(tracks:Track[],playlist?:RecapPlaylist){
+    if(!tracks.length)return;
+    const shuffled=[...tracks];for(let i=shuffled.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}
+    playCollection(shuffled,playlist);
+  }
   function playCollection(tracks: Track[], playlist?: RecapPlaylist) {
     if (!tracks.length) return;
     void play(tracks[0],0,false,tracks,true,"audio","primary",playlist);
@@ -2061,6 +2072,7 @@ export function App() {
               <h2>{selected.name}</h2><p>{selected.trackIds.length} tracks · {profile.name}</p>
               {selectedTracks.length>0&&<button type="button" className="primary-action"
                 onClick={()=>playCollection(selectedTracks,{id:selected.id,name:selected.name})}><Glyph name="play"/> Play playlist</button>}
+              <div className="collection-extra-actions"><button type="button" className="action" disabled={selectedTracks.length<2} onClick={()=>shuffleCollection(selectedTracks,{id:selected.id,name:selected.name})}><Glyph name="shuffle"/> Shuffle playlist</button><button type="button" className="action" disabled={!canQueueCollection(selectedTracks)} onClick={()=>queueCollection(selectedTracks)}><Glyph name="queue"/> Add playlist to queue</button></div>
               {selectedTracks.length>1&&<button type="button" className="action"
                 onClick={()=>playAutoMix(selectedTracks,{id:selected.id,name:selected.name})}>Play AutoMix</button>}
               <label htmlFor="playlist-folder-select">Folder</label><select id="playlist-folder-select" className="playlist-folder-select" value={selected.folderId??""} onChange={e=>{const id=e.target.value;apply(l=>movePlaylistToFolder(l,selected.id,id||null));}}><option value="">Unfiled</option>{folders.map(folder=><option value={folder.id} key={folder.id}>{folder.name}</option>)}</select>
@@ -2261,6 +2273,8 @@ export function App() {
               onClick={()=>playCollection(albumDetail.tracks)}>
               <Glyph name="play"/> Play album
             </button>
+            <button type="button" className="action" disabled={albumDetail.tracks.length<2} onClick={()=>shuffleCollection(albumDetail.tracks)}><Glyph name="shuffle"/> Shuffle album</button>
+            <button type="button" className="action" disabled={!canQueueCollection(albumDetail.tracks)} onClick={()=>queueCollection(albumDetail.tracks)}><Glyph name="queue"/> Add album to queue</button>
             {detailTarget&&<button type="button" className="action" aria-pressed={profile.albums.some(a=>a.id===detailTarget.id)}
               onClick={()=>apply(l=>toggleSavedAlbum(l,{id:detailTarget.id,title:albumDetail.title,
                 artwork:albumDetail.artwork||detailTarget.artwork,artist:detailTarget.subtitle}))}>
@@ -2297,6 +2311,7 @@ export function App() {
               <Glyph name="play"/> Play playlist
             </button>
           </div></div>
+          <div className="platform-artist-actions"><button type="button" className="action" disabled={providerPlaylistDetail.tracks.length<2} onClick={()=>shuffleCollection(providerPlaylistDetail.tracks,{id:detailTarget!.id,name:providerPlaylistDetail.title})}><Glyph name="shuffle"/> Shuffle playlist</button><button type="button" className="action" disabled={!canQueueCollection(providerPlaylistDetail.tracks)} onClick={()=>queueCollection(providerPlaylistDetail.tracks)}><Glyph name="queue"/> Add playlist to queue</button></div>
           {providerPlaylistDetail.tracks.length>1&&<button type="button" className="action"
             onClick={()=>playAutoMix(providerPlaylistDetail.tracks,{id:detailTarget!.id,name:providerPlaylistDetail.title})}>Play AutoMix</button>}
           <section className="vertical-results collection-tracklist" aria-label="Playlist tracklist"><h2>Tracklist</h2>
