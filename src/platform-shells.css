@@ -1730,3 +1730,22 @@
 .breezze-experience .playlist-reorder button {min-width:36px;height:44px;font-size:18px}
 .breezze-experience .collection-more {display:inline-flex;align-items:center;gap:8px;margin-block:6px;min-height:40px}
 @media(max-width:480px){.breezze-experience .playlist-track:has(.playlist-reorder) {flex-wrap:wrap;gap:0 4px}.breezze-experience .playlist-track:has(.playlist-reorder) .track-row{flex:1 1 100%}.breezze-experience .playlist-reorder {margin-left:auto}}
+
+/* Dedicated settings views: one destination at a time, no hidden controls
+ * exposed to keyboard navigation. Keep the settings index easy to scan. */
+.breezze-experience .settings-workspace [hidden] {display:none!important}
+.breezze-experience .settings-workspace {max-width:1000px;margin-inline:auto;padding-bottom:24px}
+.breezze-experience .settings-overview h2#settings-heading {font-size:clamp(22px,3vw,32px);margin:24px 0 12px}
+.breezze-experience .settings-workspace .settings-index {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.breezze-experience .settings-workspace .settings-index button {display:flex;align-items:center;gap:12px;text-align:left;min-height:80px;padding:14px;border:1px solid #ffffff18;background:#ffffff08;border-radius:14px;color:inherit}
+.breezze-experience .settings-workspace .settings-index button:hover {background:#ffffff12}
+.breezze-experience .settings-index .settings-icon {display:grid;place-items:center;width:42px;height:42px;flex:0 0 42px;border-radius:12px;background:#ffffff12}
+.breezze-experience .settings-index .settings-label {display:grid;gap:5px;flex:1;min-width:0;overflow-wrap:anywhere}
+.breezze-experience .settings-label strong {font-size:15px;line-height:1.25}
+.breezze-experience .settings-label small {font-size:12px;color:#b7b7b7;line-height:1.35}
+.breezze-experience .settings-detail-heading {padding-block:8px 20px}
+.breezze-experience .settings-detail-heading h2 {margin:12px 0 6px;font-size:clamp(24px,4vw,36px)}
+.breezze-experience .settings-detail-heading p {color:#bbb;margin:0;line-height:1.5}
+.breezze-experience .settings-workspace :focus-visible {outline:2px solid white;outline-offset:4px}
+.breezze-experience .settings-detail-heading h2:focus,.breezze-experience #settings-heading:focus {outline:none}
+@media(max-width:660px){.breezze-experience .settings-workspace .settings-index {grid-template-columns:minmax(0,1fr);gap:6px}.breezze-experience .settings-workspace .settings-index button {min-height:72px;padding:12px}.breezze-experience .settings-workspace .setting-group {min-width:0}}

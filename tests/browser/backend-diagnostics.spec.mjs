@@ -24,6 +24,7 @@ test("backend status differentiates saturated gateway from ready gateway without
   const onboarding=page.getByRole("button",{name:"Explore everything"});
   await onboarding.click();
   await page.getByRole("button",{name:"Open profile and settings"}).click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Diagnostics",exact:true}).click();
   const section=page.getByRole("region",{name:"Music connection"});
   // The backend's 503 must never masquerade as an empty music catalog.
   await expect(section.getByText("Couldn’t connect")).toBeVisible();

@@ -68,6 +68,17 @@ type Page = AppPage;
 const DESKTOP_NAV = DESKTOP_PAGES;
 const MOBILE_NAV = MOBILE_PAGES;
 const MOBILE_BREAKPOINT = 920;
+const SETTINGS_SECTIONS = [
+  ["profile-edit","profile","Profile","Display name and profile photo"],
+  ["profile-switch","account-switch","Local profiles","Create, switch or remove device profiles"],
+  ["profile-preferences","sliders","Music preferences","Favorite genres and recommendations"],
+  ["profile-playback","audio","Playback & appearance","Volume, repeat, AutoMix and artwork effects"],
+  ["profile-privacy","lock","Privacy & activity","Listening history and notifications"],
+  ["profile-cloud","globe","Cloud account","Sign in and manage library backups"],
+  ["profile-network","wifi","Network","Data usage and connection preferences"],
+  ["profile-diagnostics","info","Diagnostics","Gateway and playback health"],
+] as const;
+type SettingsView = "overview"|typeof SETTINGS_SECTIONS[number][0];
 function tauriDesktop(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -289,6 +300,16 @@ export function App() {
     return null;
   });
   const [page, setPage] = useState<Page>(emailReturn ? "profile" : "home");
+  const [settingsView,setSettingsView]=useState<SettingsView>(emailReturn?"profile-cloud":"overview");
+  const settingsFocus=useRef(false);
+  const settingsTrigger=useRef<SettingsView>("overview");
+  const [cloudSettingsVisited,setCloudSettingsVisited]=useState(Boolean(emailReturn));
+  const settingsTitle=SETTINGS_SECTIONS.find(([id])=>id===settingsView)?.[2];
+  useLayoutEffect(()=>{if(page!=="profile"||!settingsFocus.current)return;settingsFocus.current=false;
+    const target=settingsView==="overview"?document.querySelector<HTMLElement>(`[data-settings-target="${settingsTrigger.current}"]`)??document.getElementById("settings-heading"):document.getElementById("settings-section-heading");
+    target?.focus({preventScroll:true});document.getElementById("settings-top")?.scrollIntoView({block:"start",behavior:"auto"});
+  },[page,settingsView]);
+  function openSettingsView(view:SettingsView){if(view===settingsView)return;if(view!=="overview")settingsTrigger.current=view;settingsFocus.current=true;if(view==="profile-cloud")setCloudSettingsVisited(true);setSettingsView(view);}
   const showOnboarding = !profile.onboarded && !(emailReturn && page === "profile");
   const onboarding = useRef<HTMLDialogElement>(null);
   useLayoutEffect(()=>{
@@ -997,6 +1018,7 @@ export function App() {
   }
 
   function switchPage(destination: Page) {
+    if(destination==="profile"){setSettingsView("overview");settingsFocus.current=false;setCloudSettingsVisited(false);}else{settingsFocus.current=false;setSettingsView("overview");setCloudSettingsVisited(false);}
     setCollectionMenu(false);
     setSleepOpen(false);    setMenuTrack(null);setPlaylistPicker(null);setActionNotice("");
     // Any previous artist/album/playlist query is no longer relevant.
@@ -1651,7 +1673,7 @@ export function App() {
         <div className="header-title">
           <div className="mobile-brand"><img src="/brand/breezze-logo-white.svg" alt="Breezze"/></div>
           <h1>{page==="home"?"Listen now":page==="new"?"Explore":page==="library"?"Your Library":
-            page==="search"?"Search":page==="samples"?"Samples":page==="activity"?"Activity":page==="profile"?"Your profile":page==="recap"?"Breezze Recap":
+            page==="search"?"Search":page==="samples"?"Samples":page==="activity"?"Activity":page==="profile"?(settingsTitle||"Your profile"):page==="recap"?"Breezze Recap":
             page==="artist"?(artistDetail?.title||"Artist"):page==="providerPlaylist"?(providerPlaylistDetail?.title||"Playlist"):albumDetail?.title||"Album"}</h1>
         </div>
         <div className="top-actions">
@@ -2370,20 +2392,24 @@ export function App() {
         </div>
       </section>}
 
-      {page==="profile"&&<section className="profile-view">
-        <button type="button" className="bz-recap-entry" onClick={()=>switchPage("recap")}><span><strong>Breezze Recap</strong><small>Explore your listening year</small></span><span aria-hidden="true">→</span></button>
-        <div className="profile-hero"><img className={profile.avatar?"profile-custom-avatar":""} src={profile.avatar||"/brand/breezze-symbol-white.svg"} alt=""/>
+      {page==="profile"&&<section className="profile-view settings-workspace" id="settings-top" data-settings-view={settingsView}>
+        <div hidden={settingsView!=="overview"}><button type="button" className="bz-recap-entry" onClick={()=>switchPage("recap")}><span><strong>Breezze Recap</strong><small>Explore your listening year</small></span><span aria-hidden="true">→</span></button></div>
+        <div className="profile-hero" hidden={settingsView!=="overview"&&settingsView!=="profile-edit"}><img className={profile.avatar?"profile-custom-avatar":""} src={profile.avatar||"/brand/breezze-symbol-white.svg"} alt=""/>
           <div><span className="eyebrow">BREEZZE PROFILE</span><h2>{profile.name}</h2>
             <p>{profile.playlists.length} playlists · {profile.favorites.length} liked songs · {profile.following.length} artists followed</p></div></div>
-        <nav className="settings-index" aria-label="Settings sections">{([["profile-edit","profile","Profile"],["profile-switch","account-switch","Local profiles"],["profile-preferences","sliders","Music preferences"],["profile-playback","audio","Playback & appearance"],["profile-privacy","lock","Privacy & activity"],["profile-cloud","globe","Cloud account"],["profile-network","wifi","Network"],["profile-diagnostics","info","Diagnostics"]] as const).map(([id,icon,label])=><button type="button" key={id} onClick={()=>document.getElementById(id)?.scrollIntoView({block:"start",behavior:"auto"})}><Glyph name={icon}/><span>{label}</span><Glyph name="chevron-right"/></button>)}</nav>
-        <section id="profile-edit" className="setting-group"><h3>Edit profile</h3>
+        <div hidden={settingsView!=="overview"} className="settings-overview">
+        <h2 id="settings-heading" tabIndex={-1}>Settings</h2>
+        <nav className="settings-index" aria-label="Settings sections">{SETTINGS_SECTIONS.map(([id,icon,label,description])=><button type="button" key={id} data-settings-target={id} aria-label={label} onClick={()=>openSettingsView(id)}><span className="settings-icon"><Glyph name={icon}/></span><span className="settings-label"><strong>{label}</strong><small>{description}</small></span><Glyph name="chevron-right"/></button>)}</nav>
+        </div>
+        {settingsView!=="overview"&&<div className="settings-detail-heading"><button type="button" className="text-back" onClick={()=>openSettingsView("overview")}><Glyph name="chevron-left"/> All settings</button><h2 id="settings-section-heading" tabIndex={-1}>{settingsTitle}</h2><p>{SETTINGS_SECTIONS.find(([id])=>id===settingsView)?.[3]}</p></div>}
+        <section id="profile-edit" className="setting-group" hidden={settingsView!=="profile-edit"}><h3>Edit profile</h3>
           <div className="inline-actions"><button type="button" className="action" onClick={()=>avatarInput.current?.click()}><Glyph name="camera"/> Change photo</button>{profile.avatar&&<button type="button" className="action" onClick={()=>{avatarRequest.current++;apply(l=>setProfileAvatar(l,null));}}>Remove photo</button>}</div>
           <input ref={avatarInput} type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload profile photo" className="visually-hidden" onChange={e=>void uploadAvatar(e.target.files?.[0])}/>
           <form className="create-inline" onSubmit={event=>{event.preventDefault();if(editProfileName.trim()){apply(l=>setProfileName(l,editProfileName));setEditProfileName("");}}}>
             <label htmlFor="edit-profile-name">Display name</label><div><input id="edit-profile-name" maxLength={40} value={editProfileName} placeholder={profile.name} onChange={event=>setEditProfileName(event.target.value)}/><button type="submit" className="action" disabled={!editProfileName.trim()||editProfileName.trim()===profile.name}>Save name</button></div>
           </form>
         </section>
-        <section id="profile-switch" className="setting-group"><h3>Switch profile</h3>
+        <section id="profile-switch" className="setting-group" hidden={settingsView!=="profile-switch"}><h3>Switch profile</h3>
           <p>Choose who’s listening on this device.</p>
           <div className="profile-list">{library.profiles.map(p=><button type="button" key={p.id}
             className={p.id===profile.id?"active-profile":""} aria-pressed={p.id===profile.id} onClick={()=>changeProfile(p.id)}>
@@ -2402,7 +2428,7 @@ export function App() {
               activateLibrary(removeLocalProfile(library,profile.id));}}>
             Remove current local profile</button>}
         </section>
-        <section id="profile-preferences" className="setting-group"><h3>Music preferences</h3>
+        <section id="profile-preferences" className="setting-group" hidden={settingsView!=="profile-preferences"}><h3>Music preferences</h3>
           {spatialAudioSupported()&&<label>Spatial audio for the next local recording
             <select value={spatialMode} onChange={event=>{
               const mode=event.target.value;
@@ -2423,7 +2449,7 @@ export function App() {
             setOnboardName("");switchPage("home");apply(restartOnboarding);
           }}><Glyph name="sliders"/> Choose my music preferences again</button>
         </section>
-        <section id="profile-playback" className="setting-group"><h3>Playback & appearance</h3>
+        <section id="profile-playback" className="setting-group" hidden={settingsView!=="profile-playback"}><h3>Playback & appearance</h3>
           <label className="setting-row"><span><strong>Repeat mode</strong><small>Remember your repeat preference for this profile.</small></span><select value={repeatMode} onChange={e=>{const mode=e.target.value;if(mode==="off"||mode==="all"||mode==="one")apply(l=>setPlaybackRepeat(l,mode));}}><option value="off">Off</option><option value="all">Repeat all</option><option value="one">Repeat one</option></select></label>
           <label className="setting-row"><span><strong>Saved playback volume</strong><small>{volume}% · applies to Breezze playback, not device volume.</small></span><input type="range" min={0} max={100} value={volume} aria-label="Saved playback volume" onChange={e=>apply(l=>setPlaybackVolume(l,Number(e.target.value)))}/></label>
           {([
@@ -2436,19 +2462,19 @@ export function App() {
               onChange={e=>apply(l=>setPreference(l,key,e.target.checked))}/>
           </label>)}
         </section>
-        <section id="profile-privacy" className="setting-group"><h3>Privacy & activity</h3>
+        <section id="profile-privacy" className="setting-group" hidden={settingsView!=="profile-privacy"}><h3>Privacy & activity</h3>
           {([["historyEnabled","Save listening history","Keep local listening history and a resume point after playback starts"],["notificationsEnabled","Local activity notifications","Show playlist and follow events inside Breezze"]] as const).map(([key,title,help])=><label key={key} className="setting-row"><span><strong>{title}</strong><small>{help}</small></span><input type="checkbox" checked={profile.preferences[key]} onChange={e=>{if(key==="historyEnabled"){recapMeter.current=new RecapMeter();if(!e.target.checked)clearSavedPlayback();}apply(l=>setPreference(l,key,e.target.checked));}}/></label>)}
           <div className="inline-actions"><button type="button" className="action"
             onClick={()=>{if(window.confirm("Clear listening history and the saved resume point for this profile?")){recapMeter.current=new RecapMeter();clearSavedPlayback();apply(l=>clearHistory(l));}}}><Glyph name="trash"/> Clear history</button>
             <button type="button" className="action"
               onClick={()=>apply(l=>clearActivity(l))}><Glyph name="notifications"/> Clear activity</button></div>
         </section>
-        <div id="profile-cloud"><Suspense fallback={<LoadingRows label="Loading cloud account settings" count={2}/>}>
+        <div id="profile-cloud" hidden={settingsView!=="profile-cloud"}>{cloudSettingsVisited&&<Suspense fallback={<LoadingRows label="Loading cloud account settings" count={2}/>}>
           <CloudAccountPanel library={library} onRestore={activateLibrary} emailReturnError={emailReturn==="error"}/>
-        </Suspense></div>
-        <div id="profile-network"><NetworkPreferences value={network}/></div>
-        <div id="profile-diagnostics"><GatewayDiagnostics/>
-        <PlaybackDiagnosticsPanel diagnostics={diagnostics}/></div>
+        </Suspense>}</div>
+        <div id="profile-network" hidden={settingsView!=="profile-network"}>{settingsView==="profile-network"&&<NetworkPreferences value={network}/>}</div>
+        <div id="profile-diagnostics" hidden={settingsView!=="profile-diagnostics"}>{settingsView==="profile-diagnostics"&&<><GatewayDiagnostics/>
+        <PlaybackDiagnosticsPanel diagnostics={diagnostics}/></>}</div>
       </section>}
     </main>
 

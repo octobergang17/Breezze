@@ -282,6 +282,7 @@ test("onboarding, saved albums, activity and account switching follow the active
 
   const profile=page.getByRole("button",{name:"Open profile and settings"});
   await profile.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Local profiles",exact:true}).click();
   await page.getByLabel("New local profile (up to 5)").fill("Nia");
   await page.getByRole("button",{name:"Add",exact:true}).click();
   await onboarding.getByRole("button",{name:"Explore everything"}).click();
@@ -289,9 +290,11 @@ test("onboarding, saved albums, activity and account switching follow the active
   await tabs.getByRole("button",{name:"Albums",exact:true}).click();
   await expect(page.getByRole("button",{name:"Find albums"})).toBeVisible();
   await profile.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Local profiles",exact:true}).click();
   await page.getByRole("button",{name:"Mika",exact:true}).click();
   await expect(onboarding).toHaveCount(0);
   await profile.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Music preferences",exact:true}).click();
   await page.getByRole("button",{name:"Choose my music preferences again"}).click();
   await expect(onboarding.getByRole("button",{name:"Jazz",exact:true})).toHaveAttribute("aria-pressed","false");
   await onboarding.getByRole("button",{name:"Explore everything"}).click();
@@ -430,12 +433,14 @@ test("profile photo upload, persistence and removal",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Explore everything"}).click();
   await page.getByRole("button",{name:"Open profile and settings"}).click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Profile",exact:true}).click();
   const data=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=c.height=32;const ctx=c.getContext("2d");ctx.fillStyle="#317bcb";ctx.fillRect(0,0,32,32);return c.toDataURL("image/png").split(",")[1];});
   await page.getByLabel("Upload profile photo").setInputFiles({name:"avatar.png",mimeType:"image/png",buffer:Buffer.from(data,"base64")});
   await expect(page.locator(".profile-custom-avatar")).toHaveAttribute("src",/^data:image\//);
   await page.reload();
   await page.getByRole("button",{name:"Open profile and settings"}).click();
   await expect(page.locator(".profile-custom-avatar")).toBeVisible();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Profile",exact:true}).click();
   await page.getByRole("button",{name:"Remove photo"}).click();
   await expect(page.locator(".profile-custom-avatar")).toHaveCount(0);
 });
@@ -475,6 +480,7 @@ test("playback preferences persist after reload and remain isolated per listener
   await page.getByRole("button",{name:"Explore everything"}).click();
   const profile=page.getByRole("button",{name:"Open profile and settings"});
   await profile.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Playback & appearance",exact:true}).click();
   const repeat=page.locator("#profile-playback select");
   await repeat.selectOption("all");
   const volume=page.getByRole("slider",{name:"Saved playback volume"});
@@ -482,12 +488,16 @@ test("playback preferences persist after reload and remain isolated per listener
   await expect(volume).toHaveValue("42");
   await page.reload();
   await profile.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Playback & appearance",exact:true}).click();
   await expect(repeat).toHaveValue("all");
   await expect(volume).toHaveValue("42");
+  await page.getByRole("button",{name:"All settings",exact:true}).click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Local profiles",exact:true}).click();
   await page.getByLabel("New local profile (up to 5)").fill("Second listener");
   await page.getByRole("button",{name:"Add",exact:true}).click();
   await page.getByRole("button",{name:"Explore everything"}).click();
   await profile.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Playback & appearance",exact:true}).click();
   await expect(repeat).toHaveValue("off");
   await expect(volume).toHaveValue("100");
 });
@@ -535,4 +545,28 @@ test("album options expose real collection controls and persist a saved album",a
   await expect(menu.getByRole("button",{name:"Add collection to queue"})).toBeDisabled();
   await menu.getByRole("button",{name:"Save album",exact:true}).click();
   await expect(page.getByRole("button",{name:"Saved album",exact:true})).toHaveAttribute("aria-pressed","true");
+});
+
+test("dedicated settings show only the selected section and restore keyboard focus",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Open profile and settings"}).click();
+  const nav=page.getByRole("navigation",{name:"Settings sections"});
+  const category=nav.getByRole("button",{name:"Playback & appearance",exact:true});
+  await category.click();
+  await expect(page.locator("#settings-section-heading")).toBeFocused();
+  await expect(page.getByRole("slider",{name:"Saved playback volume"})).toBeVisible();
+  await expect(page.getByLabel("Save listening history",{exact:false})).toBeHidden();
+  await expect(nav).toBeHidden();
+  await page.getByRole("button",{name:"All settings",exact:true}).click();
+  await expect(category).toBeFocused();
+  await nav.getByRole("button",{name:"Privacy & activity",exact:true}).click();
+  await expect(page.getByLabel("Save listening history",{exact:false})).toBeVisible();
+  await expect(page.getByRole("slider",{name:"Saved playback volume"})).toBeHidden();
+  await page.getByRole("button",{name:"All settings",exact:true}).click();
+  await nav.getByRole("button",{name:"Cloud account",exact:true}).click();
+  await expect(page.locator("#profile-cloud")).toBeVisible();
+  await expect(page.locator("#profile-network")).toBeHidden();
 });
