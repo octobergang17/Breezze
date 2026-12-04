@@ -2113,7 +2113,7 @@ export function App() {
             {!playlistEditMode&&<label className="playlist-track-search">Find in this playlist<input type="search" value={playlistFilter} onChange={e=>setPlaylistFilter(e.target.value)} placeholder="Search title or artist"/></label>}
             {selectedTracks.filter(t=>playlistEditMode||`${t.title} ${t.artist}`.toLocaleLowerCase().includes(playlistFilter.trim().toLocaleLowerCase())).map(t=><div key={t.id} className="playlist-track">
               <TrackRow track={t} active={active?.id===t.id} onPlay={song=>void play(song,0,false,selectedTracks,true,"audio","primary",{id:selected.id,name:selected.name})}/>
-              {playlistEditMode&&<div className="playlist-reorder" role="group" aria-label={"Reorder "+t.title}><button type="button" className="icon-plain" aria-label={"Move "+t.title+" earlier"} disabled={selected.trackIds.indexOf(t.id)<=0} onClick={()=>apply(l=>reorderPlaylistTrack(l,selected.id,t.id,-1))}>↑</button><button type="button" className="icon-plain" aria-label={"Move "+t.title+" later"} disabled={selected.trackIds.indexOf(t.id)>=selected.trackIds.length-1} onClick={()=>apply(l=>reorderPlaylistTrack(l,selected.id,t.id,1))}>↓</button></div>}
+              {playlistEditMode&&<div className="playlist-reorder" role="group" aria-label={"Reorder "+t.title}><button type="button" className="icon-plain" aria-label={"Move "+t.title+" earlier"} disabled={selected.trackIds.indexOf(t.id)<=0} onClick={()=>apply(l=>reorderPlaylistTrack(l,selected.id,t.id,-1))}><Glyph name="chevron-up"/></button><button type="button" className="icon-plain" aria-label={"Move "+t.title+" later"} disabled={selected.trackIds.indexOf(t.id)>=selected.trackIds.length-1} onClick={()=>apply(l=>reorderPlaylistTrack(l,selected.id,t.id,1))}><Glyph name="chevron-down"/></button></div>}
               <button type="button" className="icon-plain" aria-label={"Remove "+t.title+" from playlist"}
                 onClick={()=>apply(l=>removePlaylistTrack(l,selected.id,t.id))}><Glyph name="close"/></button>
             </div>)}
@@ -2495,7 +2495,7 @@ export function App() {
         <div className="transport">
           {expandedPlayer && <button type="button" className="rewind-ten" aria-label="Rewind 10 seconds"
             title="Rewind 10 seconds" disabled={!session.durationSeconds || !session.positionSeconds}
-            onClick={()=>mediaControlsRef.current?.seekBackward(10)}>↶<small>10</small></button>}
+            onClick={()=>mediaControlsRef.current?.seekBackward(10)}><Glyph name="rewind-ten"/></button>}
           <button type="button" aria-label="Previous track" title={previousIntent==="restart"?"Restart current song":"Previous song"} disabled={working||previousIntent==="none"}
             onClick={()=>mediaControlsRef.current?.previous()}><img className="transport-glyph previous-glyph"
               src="/icons/skip-previous.svg" alt=""/></button>
@@ -2639,10 +2639,10 @@ export function App() {
           <div className="queue-item-actions" role="group" aria-label={"Reorder "+track.title}>
             <button type="button" aria-label={"Move "+track.title+" earlier"}
               title="Move earlier" disabled={index===0}
-              onClick={()=>{radioQueueOverrideRef.current=true;setQueue(current=>moveInQueue(current,index,index-1));}}>↑</button>
+              onClick={()=>{radioQueueOverrideRef.current=true;setQueue(current=>moveInQueue(current,index,index-1));}}><Glyph name="chevron-up"/></button>
             <button type="button" aria-label={"Move "+track.title+" later"}
               title="Move later" disabled={index===queue.length-1}
-              onClick={()=>{radioQueueOverrideRef.current=true;setQueue(current=>moveInQueue(current,index,index+1));}}>↓</button>
+              onClick={()=>{radioQueueOverrideRef.current=true;setQueue(current=>moveInQueue(current,index,index+1));}}><Glyph name="chevron-down"/></button>
             <button type="button" aria-label={"Remove "+track.title+" from Up Next"}
               title={queueCursorId===track.id?"Playing now":"Remove from queue"}
               disabled={queueCursorId===track.id}
