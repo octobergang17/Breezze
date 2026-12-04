@@ -46,6 +46,7 @@ export interface UserPreferences {
 export interface LocalProfile {
   id: string;
   name: string;
+  avatar?: string;
   mood: Mood;
   interests: Genre[];
   onboarded: boolean;
@@ -119,6 +120,13 @@ export function restartOnboarding(library: LocalLibrary): LocalLibrary {
 export function setProfileName(library: LocalLibrary, name: string): LocalLibrary {
   const trimmed = max(name,40);
   return trimmed ? updateActive(library, profile => ({...profile, name:trimmed})) : library;
+}
+function validAvatar(value:unknown):value is string {
+  return typeof value==="string"&&value.length<=120_000&&/^data:image\/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(value);
+}
+export function setProfileAvatar(library:LocalLibrary,avatar:string|null):LocalLibrary {
+  if(avatar!==null&&!validAvatar(avatar))return library;
+  return updateActive(library,p=>({...p,avatar:avatar??undefined}));
 }
 export function setMood(library: LocalLibrary, mood: Mood): LocalLibrary {
   if (!MOODS.includes(mood)) return library;
@@ -336,6 +344,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
   const profiles: LocalProfile[] = obj.profiles.slice(0, 5).filter((p): p is LocalProfile =>
     !!p && typeof p.id === "string" && typeof p.name === "string").map(p => ({
     ...createProfile(p.name, p.id),
+    avatar: validAvatar(p.avatar)?p.avatar:undefined,
     mood: MOODS.includes(p.mood) ? p.mood : "All",
     interests: Array.isArray(p.interests)
       ? [...new Set(p.interests.filter((genre): genre is Genre => GENRES.includes(genre as Genre)))].slice(0,4)
