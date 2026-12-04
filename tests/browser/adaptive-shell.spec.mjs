@@ -570,3 +570,105 @@ test("dedicated settings show only the selected section and restore keyboard foc
   await expect(page.locator("#profile-cloud")).toBeVisible();
   await expect(page.locator("#profile-network")).toBeHidden();
 });
+
+
+test("album and public playlist use the selected cover when detail artwork is missing", async ({page},info)=>{
+  await page.setViewportSize({width:1440,height:900});
+  await installMockCatalog(page);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Open album Discovery Sessions"}).click();
+  await expect(page.getByRole("button",{name:"Play album"})).toBeVisible();
+  await expect(page.locator(".detail-art img")).toHaveAttribute("src",art);
+  await expect(page.locator("main .art-ambient-full img.visible")).toHaveAttribute("src",art);
+  await capture(page,info,"album-artwork-accent-desktop");
+  await page.getByRole("navigation",{name:"Primary"}).getByRole("button",{name:"Discover",exact:true}).click();
+  await page.getByRole("button",{name:/Dance & Electronic/}).click();
+  await page.locator(".provider-mood-results").getByRole("button",{name:/Tracks for Today/}).click();
+  await expect(page.getByRole("button",{name:"Play playlist",exact:true})).toBeVisible();
+  await expect(page.locator(".detail-art img")).toHaveAttribute("src",art);
+  await expect(page.locator("main .art-ambient-full img.visible")).toHaveAttribute("src",art);
+  await capture(page,info,"playlist-artwork-accent-desktop");
+});
+
+for (const [width,height] of [[320,640],[1440,900]]) {
+  test(`full Now Playing keeps focus and drops broken cover colors at ${width}px`,async({page},info)=>{
+    await page.setViewportSize({width,height});
+    await installMockCatalog(page);
+    const broken=art+"?v="+tracks[1].videoId;
+    await page.route(broken,route=>route.fulfill({status:404}));
+    await page.goto("/");
+    await page.getByRole("button",{name:"Explore everything"}).click();
+    if(width<850){
+      await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+    }else{
+      await page.getByRole("navigation",{name:"Primary"}).getByRole("button",{name:"Search",exact:true}).click();
+    }
+    await page.locator("#music-search").fill("Rivers");
+    const trigger=page.getByRole("button",{name:"Play Rivers of Sound by Breezze QA Artist"}).first();
+    await trigger.click();
+    const player=page.getByRole("dialog",{name:"Breezze in-app Now Playing"});
+    const close=player.getByRole("button",{name:"Minimize Now Playing"});
+    await expect(close).toBeFocused();
+    await expect(page.locator("main")).toHaveAttribute("inert","");
+    await expect(player.locator(".art-ambient-full img.visible")).toHaveAttribute("src",art+"?v="+tracks[0].videoId);
+    const invalidOverflow=await player.evaluate(el=>el.scrollWidth>el.clientWidth+2);
+    expect(invalidOverflow).toBe(false);
+    const status=await player.locator(".player-status").boundingBox();
+    const title=await player.locator(".player-title").boundingBox();
+    if(width<850) expect(status.y+status.height).toBeLessThanOrEqual(title.y);
+    else expect(status.x+status.width).toBeLessThanOrEqual(title.x);
+    await capture(page,info,`now-playing-unavailable-${width}`);
+    const queueButton=player.getByRole("button",{name:"Show queue"});
+    await queueButton.click();
+    await expect(page.getByRole("dialog",{name:"Now Playing queue"})).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(queueButton).toBeFocused();
+    await player.getByRole("button",{name:"Next track"}).click();
+    await expect(player.locator(".player-title")).toContainText("Night Signals");
+    await expect(player.locator(".art-ambient-full img")).toHaveCount(0);
+    await close.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect.poll(()=>player.evaluate(el=>el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(player).toHaveCount(0);
+    await expect(page.locator("main")).not.toHaveAttribute("inert","");
+    await expect(trigger).toBeFocused();
+  });
+}
+
+test("a playing song has a large square cover and keeps playback when minimized", async ({page},info)=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  const url="https://label.example.org/breezze-qa.wav", rate=16000, count=rate*12;
+  const wav=Buffer.alloc(44+count*2);
+  wav.write("RIFF");wav.writeUInt32LE(wav.length-8,4);wav.write("WAVEfmt ",8);
+  wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
+  wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);
+  wav.writeUInt16LE(16,34);wav.write("data",36);wav.writeUInt32LE(count*2,40);
+  for(let i=0;i<count;i++)wav.writeInt16LE(Math.round(4000*Math.sin(2*Math.PI*440*i/rate)),44+i*2);
+  await page.route(url,route=>route.fulfill({body:wav,contentType:"audio/wav"}));
+  await page.route("**/api/v1/playback/"+tracks[0].videoId,route=>route.fulfill({json:{
+    videoId:tracks[0].videoId,mode:"publisher_audio",status:"PUBLISHER_AUTHORIZED",
+    publisherAudio:{url,mimeType:"audio/wav",credit:"QA Composer",
+      sourceUrl:"https://label.example.org/release",licenseUrl:"https://label.example.org/license"},
+  }}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.locator("#music-search").fill("Rivers");
+  await page.getByRole("button",{name:"Play Rivers of Sound by Breezze QA Artist"}).first().click();
+  const player=page.getByRole("dialog",{name:"Breezze in-app Now Playing"});
+  const media=page.locator(".player audio");
+  await expect.poll(()=>media.evaluate(el=>el.currentTime)).toBeGreaterThan(.1);
+  const cover=player.locator(".audio-visualization img.now-cover");
+  await expect.poll(()=>cover.evaluate(el=>el.naturalWidth)).toBeGreaterThan(0);
+  const box=await cover.boundingBox();
+  expect(box.width).toBeGreaterThan(260);
+  expect(Math.abs(box.width-box.height)).toBeLessThan(3);
+  await capture(page,info,"now-playing-audio-390");
+  const sameElement=await media.elementHandle();
+  await player.getByRole("button",{name:"Minimize Now Playing"}).click();
+  await expect(player).toHaveCount(0);
+  expect(await media.evaluate((element,original)=>element===original&&!element.paused,sameElement)).toBe(true);
+});
