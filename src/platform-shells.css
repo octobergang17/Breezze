@@ -1651,3 +1651,13 @@
 .breezze-experience.reduce-motion .lyric-lines .lyric-line {transition:none}
 @media(max-width:480px){.breezze-experience .library-song-tools label:last-child{flex:1 1 120px}.breezze-experience .lyrics-follow-controls{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.breezze-experience .lyric-lines .lyric-line {transition:none}}
+
+/* Profile photos and expanded-player sleep timer. */
+.breezze-experience .profile-hero img.profile-custom-avatar {border-radius:50%;object-fit:cover;padding:0}
+.breezze-experience .header-profile-avatar {width:28px;height:28px;border-radius:50%;object-fit:cover;flex:none}
+.breezze-experience[data-shell] .player.expanded .player-actions {grid-template-columns:repeat(5,minmax(44px,1fr))}
+.breezze-experience .player.expanded .sleep-timer-button {grid-row:2;grid-column:5;position:relative}
+.breezze-experience .player.expanded .sleep-timer-button[aria-pressed="true"] {background:#ffffff24;border-radius:10px}
+.breezze-experience .sleep-timer-button small {position:absolute;bottom:-9px;font-size:9px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.breezze-experience .sleep-timer-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:18px 0}
+.breezze-experience .sleep-timer-options button {min-height:48px}
