@@ -1,5 +1,6 @@
 import { LoadingCards, LoadingDetail, LoadingRows, LoadingShelves } from "./ui/LoadingSkeleton";
 import { PlayerPanel } from "./ui/PlayerPanel";
+import { SyncedLyrics } from "./ui/SyncedLyrics";
 import { AvailabilityBadge, AvailabilityContext, confirmsFullRecording, type Availability } from "./ui/PlaybackAvailability";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
@@ -21,7 +22,7 @@ import { DESKTOP_PAGES, MOBILE_PAGES, activeMobileNavigation, libraryViewLabel,
   type AppPage, type LibraryView } from "./domain/adaptiveNavigation";
 import { desktopWorkspaceShortcut } from "./domain/desktopShortcuts";
 import { LatestRequest } from "./domain/latestRequest";
-import { moveInQueue, removeFromUpNext } from "./domain/upNextQueue";
+import { moveInQueue, removeFromUpNext, cycleRepeat, nextQueueTrack, shuffleUpcoming, type RepeatMode } from "./domain/upNextQueue";
 
 import { PlaybackDiagnostics } from "./domain/playbackDiagnostics";
 import { PlaybackDiagnosticsPanel } from "./ui/PlaybackDiagnosticsPanel";
@@ -315,6 +316,8 @@ export function App() {
   const navigationPage = onDetailPage ? detailOrigin : page;
   const [mobileShell,setMobileShell] = useState(initialMobileShell);
   const [libraryView,setLibraryView] = useState<LibraryView>("all");
+  const [libraryFilter,setLibraryFilter]=useState("");
+  const [librarySort,setLibrarySort]=useState<"default"|"title"|"artist">("default");
   const [offlineEntries,setOfflineEntries] = useState<OfflineMediaEntry[]>([]);
   const [offlineRevision,setOfflineRevision] = useState(0);
   const [offlineLoading,setOfflineLoading] = useState(false);
@@ -499,7 +502,8 @@ export function App() {
   const [working, setWorking] = useState(false);
   const [expandedPlayer, setExpandedPlayer] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
-  const [repeatOne, setRepeatOne] = useState(false);
+  const [repeatMode,setRepeatMode] = useState<RepeatMode>("off");
+  const repeatOne=repeatMode==="one";
   const [volume,setVolume] = useState(100);
   useEffect(()=>{transition.setVolume(volume);},[transition,volume]);
   const player = useRef<YouTubePlayerHandle | null>(null);
@@ -670,6 +674,12 @@ export function App() {
       ...profile.playlists.flatMap(list=>list.trackIds)]);
     return [...ids].flatMap(id=>trackIndex.get(id) ?? []);
   },[profile.favorites,profile.pinnedTrackIds,profile.playlists,trackIndex]);
+  const visibleSavedSongs=useMemo(()=>{
+    const query=libraryFilter.trim().toLocaleLowerCase();
+    const tracks=savedSongs.filter(t=>!query||[t.title,t.artist].some(value=>value.toLocaleLowerCase().includes(query)));
+    if(librarySort!=="default")tracks.sort((a,b)=>a[librarySort].localeCompare(b[librarySort])||a.title.localeCompare(b.title));
+    return tracks;
+  },[savedSongs,libraryFilter,librarySort]);
   const selected = profile.playlists.find(x => x.id === selectedPlaylist) || null;
   const selectedTracks = selected ? selected.trackIds.flatMap(id =>
     trackIndex.get(id) ?? []) : [];
@@ -689,7 +699,9 @@ export function App() {
   const artistImages = useMemo(() => new Map(featuredArtists.map(a => [a.title.toLowerCase(), a.artwork])), [featuredArtists]);
   const activeIndex = resolveQueueCursor(queue,active?.id??null,queueCursorId);
   const previous = activeIndex > 0 ? queue[activeIndex - 1] : null;
-  const next = activeIndex >= 0 && activeIndex < queue.length - 1 ? queue[activeIndex + 1] : null;
+  const next = nextQueueTrack(queue,activeIndex,repeatMode);
+  const canShuffle=activeIndex>=0&&queue.length-activeIndex>2;
+  function shuffleQueue(){if(!canShuffle)return;radioQueueOverrideRef.current=true;setQueue(shuffleUpcoming(queue,activeIndex));}
   const unread = profile.notices.filter(n => !n.read).length;
   const motionReduced = profile.preferences.reduceMotion;
 
@@ -1289,7 +1301,7 @@ export function App() {
       return;
     }
     if (signal.type==="POSITION" && signal.durationSeconds && signal.durationSeconds >= 8 &&
-        autoMixQueue.current && profile.preferences.crossfade !== false && !network.saveData && network.online && !repeatOne && next &&
+        autoMixQueue.current && profile.preferences.crossfade !== false && !network.saveData && network.online && !repeatOne && next && next.id!==queueCursorId &&
         activeCandidate?.mode==="audio" && session.phase==="playing" && !isOfflineMediaId(next.id)) {
       const remaining = signal.durationSeconds - signal.seconds;
       if (remaining > 0 && remaining <= 12) {
@@ -1352,7 +1364,7 @@ export function App() {
       if (active && signal.completeAudioSeconds && confirmsFullRecording(active, signal.completeAudioSeconds))
         rememberAvailability(active.id, {audio:"full"});
       if (active) apply(l=>recordListeningSignal(l,active.id,"complete"));
-      if(repeatOne){
+      if(repeatOne||(repeatMode==="all"&&queue.length===1&&activeIndex===0)){
         setSession(previous=>advanceSession(previous,{type:"RESTART",requestId}));
         player.current?.seek(0);player.current?.play();
       } else if(next)void play(next,0,true,undefined,false,"audio","primary",undefined,undefined,"automatic");
@@ -1440,7 +1452,7 @@ export function App() {
     setWorking(false);setRadioError(null);setSoundCloudTrack("");setMoodTracks([]);
     setSampleError(null);setSampleLoading(false);setCategory("songs");setSearchProvider("all");setPublicDomainOnly(false);setPlaylistPicker(false);
     setSelectedPlaylist(null);setRenameValue("");setNewPlaylistName("");setOnboardName("");
-    setNewProfileName("");setEditProfileName("");setRepeatOne(false);setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
+    setNewProfileName("");setLibraryFilter("");setLibrarySort("default");setEditProfileName("");setRepeatMode("off");setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
     setOfflineEntries([]);setOfflineError(null);setArtistMoreLoading(null);
     pairedModes.current=null;radioQueueOverrideRef.current=false;
     recapMeter.current=new RecapMeter();recapTrack.current=null;recapContext.current=undefined;
@@ -2044,9 +2056,11 @@ export function App() {
                 onClick={()=>{switchPage("search");setSearchProvider("ytmusic");setCategory("albums");}}>Find albums</button></p>}
           </section>}
         {libraryView==="songs"&&<section className="vertical-results"><h2>Saved songs</h2>
-          {savedSongs.map(track=><TrackRow key={track.id} track={track} active={track.id===active?.id}
-            liked={likedIds.has(track.id)} onPlay={song=>void play(song,0,false,savedSongs)}
+          <div className="library-song-tools"><label>Filter saved songs<input type="search" value={libraryFilter} placeholder="Find title or artist" onChange={e=>setLibraryFilter(e.target.value)}/></label><label>Sort by<select value={librarySort} onChange={e=>{const v=e.target.value;if(v==="default"||v==="title"||v==="artist")setLibrarySort(v);}}><option value="default">Library order</option><option value="title">Title A–Z</option><option value="artist">Artist A–Z</option></select></label></div>
+          {visibleSavedSongs.map(track=><TrackRow key={track.id} track={track} active={track.id===active?.id}
+            liked={likedIds.has(track.id)} onPlay={song=>void play(song,0,false,visibleSavedSongs)}
             onLike={song=>apply(l=>toggleFavorite(l,song))}/>)}
+          {savedSongs.length>0&&!visibleSavedSongs.length&&<p className="empty">No saved songs match this filter. <button type="button" className="action" onClick={()=>setLibraryFilter("")}>Clear filter</button></p>}
           {!savedSongs.length && <p className="empty">Like a song, pin it, or add it to a playlist to find it here.
             <button className="action" type="button" onClick={()=>switchPage("search")}>Find songs</button></p>}
         </section>}
@@ -2403,8 +2417,8 @@ export function App() {
           <button type="button" aria-label="Next track" disabled={!next||working}
             onClick={()=>mediaControlsRef.current?.next()}><img className="transport-glyph next-glyph"
               src="/icons/skip-next.svg" alt=""/></button>
-          <button type="button" className="icon-plain loop-button" aria-label="Repeat this track"
-            aria-pressed={repeatOne} onClick={()=>setRepeatOne(v=>!v)}><Glyph name="repeat-one"/></button>
+          <button type="button" className="icon-plain loop-button" aria-label={"Repeat: "+repeatMode} title={"Repeat: "+repeatMode}
+            aria-pressed={repeatMode!=="off"} onClick={()=>setRepeatMode(cycleRepeat)}><Glyph name={repeatOne?"repeat-one":"repeat"}/></button>
         </div>
         <div className="timebar">
           <span>{formatClock(session.positionSeconds)}</span>
@@ -2417,6 +2431,7 @@ export function App() {
         </div>
       </div>
       <div className="player-actions">
+        {expandedPlayer&&<button type="button" className="icon-plain shuffle-upcoming" aria-label="Shuffle upcoming songs" title="Shuffle upcoming songs" disabled={!canShuffle} onClick={shuffleQueue}><Glyph name="shuffle"/></button>}
         <label className="player-volume-control" htmlFor="breezze-volume"
           aria-label="Breezze playback volume">
           <Glyph name={volume===0?"volume-off":"volume"}/>
@@ -2513,6 +2528,7 @@ export function App() {
     {showQueue&&<PlayerPanel label="Now Playing queue" className="queue-drawer" drawer onDismiss={()=>setShowQueue(false)}>
         <div className="section-toolbar">
           <div><h2>Up Next</h2><p>{queue.length} tracks</p></div>
+          <button type="button" className="action" disabled={!canShuffle} onClick={shuffleQueue}><Glyph name="shuffle"/> Shuffle upcoming</button>
           <button type="button" className="icon-plain" aria-label="Close queue"
             onClick={()=>setShowQueue(false)}><Glyph name="close"/></button>
         </div>
@@ -2544,13 +2560,8 @@ export function App() {
         <div className="section-toolbar"><h2>Lyrics · {active.title}</h2>
           <button type="button" className="icon-plain" aria-label="Close lyrics"
             onClick={()=>setShowLyrics(false)}><Glyph name="close"/></button></div>
-        {lyrics?.lines.length ? <div className="lyric-lines">
-          {lyrics.lines.map((line,index)=><p key={index} className={
-            lyrics.synchronized && line.startMs!==undefined &&
-              session.positionSeconds*1000>=line.startMs &&
-              (line.endMs===undefined||session.positionSeconds*1000<line.endMs)
-              ? "current-line" : ""}>{line.text || " "}</p>)}
-        </div>:<p className="empty">Lyrics aren’t available for this song yet.</p>}
+        {lyrics?.lines.length ? <SyncedLyrics key={active.id} sheet={lyrics} position={session.positionSeconds}
+          canSeek={Boolean(session.durationSeconds)} onSeek={seconds=>mediaControlsRef.current?.seekTo(seconds)} reduceMotion={motionReduced}/>:<p className="empty">Lyrics aren’t available for this song yet.</p>}
         {lyrics?.source&&<p className="lyrics-source">{lyrics.source}</p>}
     </PlayerPanel>}
 
