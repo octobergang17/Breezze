@@ -423,3 +423,19 @@ test("song options add the selected song without playing it and named playlists 
   await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Privacy & activity"}).click();
   await expect(page.getByLabel("Save listening history",{exact:false})).toBeVisible();
 });
+
+test("profile photo upload, persistence and removal",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Open profile and settings"}).click();
+  const data=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=c.height=32;const ctx=c.getContext("2d");ctx.fillStyle="#317bcb";ctx.fillRect(0,0,32,32);return c.toDataURL("image/png").split(",")[1];});
+  await page.getByLabel("Upload profile photo").setInputFiles({name:"avatar.png",mimeType:"image/png",buffer:Buffer.from(data,"base64")});
+  await expect(page.locator(".profile-custom-avatar")).toHaveAttribute("src",/^data:image\//);
+  await page.reload();
+  await page.getByRole("button",{name:"Open profile and settings"}).click();
+  await expect(page.locator(".profile-custom-avatar")).toBeVisible();
+  await page.getByRole("button",{name:"Remove photo"}).click();
+  await expect(page.locator(".profile-custom-avatar")).toHaveCount(0);
+});
