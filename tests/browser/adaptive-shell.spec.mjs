@@ -439,3 +439,31 @@ test("profile photo upload, persistence and removal",async({page})=>{
   await page.getByRole("button",{name:"Remove photo"}).click();
   await expect(page.locator(".profile-custom-avatar")).toHaveCount(0);
 });
+
+test("playlist folders create, move, rename and delete without deleting playlists",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("navigation",{name:"Mobile navigation"}).getByRole("button",{name:"Library",exact:true}).click();
+  await page.getByRole("group",{name:"Library subsections"}).getByRole("button",{name:"Playlists",exact:true}).click();
+  await page.getByLabel("New folder",{exact:true}).fill("Focus sessions");
+  await page.getByRole("button",{name:"Create folder",exact:true}).click();
+  await page.getByRole("group",{name:"Filter playlists by folder"}).getByRole("button",{name:/Focus sessions/}).click();
+  await page.getByLabel("Create a playlist").fill("Deep work");
+  await page.getByRole("button",{name:"Create",exact:true}).click();
+  await page.locator(".playlist-grid").getByRole("button",{name:/Deep work/}).click();
+  await expect(page.getByLabel("Folder",{exact:true}).locator("option:checked")).toHaveText("Focus sessions");
+  await page.locator(".playlist-detail").getByRole("button",{name:"All playlists",exact:true}).click();
+  await page.getByLabel("Rename folder",{exact:true}).fill("Study");
+  await page.getByRole("button",{name:"Save folder name"}).click();
+  await expect(page.getByRole("group",{name:"Filter playlists by folder"}).getByRole("button",{name:/Study/})).toBeVisible();
+  await page.reload();
+  await page.getByRole("navigation",{name:"Mobile navigation"}).getByRole("button",{name:"Library",exact:true}).click();
+  await page.getByRole("group",{name:"Filter playlists by folder"}).getByRole("button",{name:/Study/}).click();
+  await expect(page.locator(".playlist-grid").getByRole("button",{name:/Deep work/})).toBeVisible();
+  page.once("dialog",dialog=>dialog.accept());
+  await page.getByRole("button",{name:"Delete folder",exact:true}).click();
+  await page.getByRole("group",{name:"Filter playlists by folder"}).getByRole("button",{name:"Unfiled",exact:true}).click();
+  await expect(page.locator(".playlist-grid").getByRole("button",{name:/Deep work/})).toBeVisible();
+});
