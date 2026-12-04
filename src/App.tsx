@@ -436,6 +436,7 @@ export function App() {
   const [playlistDescription,setPlaylistDescriptionDraft]=useState("");
   const [playlistPicker, setPlaylistPicker] = useState<Track|null>(null);
   const [menuTrack,setMenuTrack]=useState<Track|null>(null);
+  const [collectionMenu,setCollectionMenu]=useState(false);
   const [pickerName,setPickerName]=useState("");
   const [actionNotice,setActionNotice]=useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -711,7 +712,8 @@ export function App() {
   const visiblePlaylists=profile.playlists.filter(list=>folderView==="unfiled"?!list.folderId:selectedFolder?list.folderId===selectedFolder.id:true);
   const folderNameValid=Boolean(folderName.trim())&&folders.length<50&&!folders.some(f=>f.name.toLocaleLowerCase()===folderName.trim().toLocaleLowerCase());
   const selected = profile.playlists.find(x => x.id === selectedPlaylist) || null;
-  useEffect(()=>{setPlaylistEditMode(false);setPlaylistFilter("");setPlaylistDescriptionDraft(selected?.description??"");},[profile.id,selected?.id,selected?.description]);
+  useEffect(()=>{setPlaylistEditMode(false);setPlaylistFilter("");},[profile.id,selected?.id]);
+  useEffect(()=>{setPlaylistDescriptionDraft(selected?.description??"");},[profile.id,selected?.id,selected?.description]);
   const selectedTracks = selected ? selected.trackIds.flatMap(id =>
     trackIndex.get(id) ?? []) : [];
   // Artist pictures must come from real artist entities, not song thumbnails.
@@ -995,6 +997,7 @@ export function App() {
   }
 
   function switchPage(destination: Page) {
+    setCollectionMenu(false);
     setSleepOpen(false);    setMenuTrack(null);setPlaylistPicker(null);setActionNotice("");
     // Any previous artist/album/playlist query is no longer relevant.
     detailRequests.current.cancel();
@@ -1571,8 +1574,8 @@ export function App() {
     if (!newPlaylistName.trim() || profile.playlists.length>=150) return;
     apply(l=>{const created=createPlaylist(l,newPlaylistName);if(created===l||!selectedFolder)return created;const id=currentProfile(created).playlists.at(-1)?.id;return id?movePlaylistToFolder(created,id,selectedFolder.id):created;}); setNewPlaylistName("");
   }
-  function openTrackActions(track:Track){setSleepOpen(false);setShowQueue(false);setShowLyrics(false);setPlaylistPicker(null);setMenuTrack(track);}
-  function openPlaylistPicker(track:Track){setSleepOpen(false);setMenuTrack(null);setShowQueue(false);setShowLyrics(false);setPickerName("");setPlaylistPicker(track);}
+  function openTrackActions(track:Track){setCollectionMenu(false);setSleepOpen(false);setShowQueue(false);setShowLyrics(false);setPlaylistPicker(null);setMenuTrack(track);}
+  function openPlaylistPicker(track:Track){setCollectionMenu(false);setSleepOpen(false);setMenuTrack(null);setShowQueue(false);setShowLyrics(false);setPickerName("");setPlaylistPicker(track);}
   function addSelectedToPlaylist(id:string){
     if(!playlistPicker)return;
     apply(l=>addPlaylistTrack(l,id,playlistPicker));setPlaylistPicker(null);setActionNotice("Added "+playlistPicker.title+" to playlist.");
@@ -1610,6 +1613,10 @@ export function App() {
     isPersonalPlaylistPage ? selected?.customCover || selectedTracks.find(track=>track.artwork)?.artwork :
     page==="new" ? featuredArtists.find(a=>a.artwork)?.artwork :
     page==="home" ? heroTrack?.artwork : null;
+  const collectionTitle=page==="album"?albumDetail?.title:page==="artist"?artistDetail?.title:page==="providerPlaylist"?providerPlaylistDetail?.title:isPersonalPlaylistPage?selected?.name:undefined;
+  const collectionTracks=page==="album"?albumDetail?.tracks:page==="artist"?artistDetail?.tracks:page==="providerPlaylist"?providerPlaylistDetail?.tracks:isPersonalPlaylistPage?selectedTracks:undefined;
+  const collectionContext=isPersonalPlaylistPage&&selected?{id:selected.id,name:selected.name}:page==="providerPlaylist"&&detailTarget&&providerPlaylistDetail?{id:detailTarget.id,name:providerPlaylistDetail.title}:undefined;
+  function openCollectionMenu(){setMenuTrack(null);setPlaylistPicker(null);setShowQueue(false);setShowLyrics(false);setSleepOpen(false);setCollectionMenu(true);}
   const ambientEnabled = !network.saveData && profile.preferences.ambientEffects;
   const fullPageAccent = ambientEnabled && (page==="album" || page==="providerPlaylist" || isPersonalPlaylistPage);
   function finishOnboarding(mood:Mood) {
@@ -2074,7 +2081,7 @@ export function App() {
           <div className="playlist-head">
             <div className="playlist-large-cover"><PlaylistArtwork playlist={selected} tracks={trackIndex}/></div>
             <div className="playlist-edit"><span className="eyebrow">YOUR PLAYLIST</span>
-              <h2>{selected.name}</h2><p>{selected.trackIds.length} tracks · {profile.name}</p>{selected.description&&<p className="playlist-description">{selected.description}</p>}
+              <h2>{selected.name}</h2><p>{selected.trackIds.length} tracks · {profile.name}</p><button type="button" className="action collection-more" aria-label="More playlist options" onClick={openCollectionMenu}><Glyph name="ellipsis"/> More</button>{selected.description&&<p className="playlist-description">{selected.description}</p>}
               {selectedTracks.length>0&&<button type="button" className="primary-action"
                 onClick={()=>playCollection(selectedTracks,{id:selected.id,name:selected.name})}><Glyph name="play"/> Play playlist</button>}
               <div className="collection-extra-actions"><button type="button" className="action" disabled={selectedTracks.length<2} onClick={()=>shuffleCollection(selectedTracks,{id:selected.id,name:selected.name})}><Glyph name="shuffle"/> Shuffle playlist</button><button type="button" className="action" disabled={!canQueueCollection(selectedTracks)} onClick={()=>queueCollection(selectedTracks)}><Glyph name="queue"/> Add playlist to queue</button></div>
@@ -2181,6 +2188,7 @@ export function App() {
           <div className="detail-art circular">{artistDetail.artwork?<ArtworkImage src={artistDetail.artwork} sizes="(max-width:660px) 120px, 190px" loading="eager"/>:
             <Glyph name="artists"/>}</div><div><span className="eyebrow">ARTIST</span>
               <h2>{artistDetail.title}</h2>
+              <button type="button" className="action collection-more" aria-label="More artist options" onClick={openCollectionMenu}><Glyph name="ellipsis"/> More</button>
               <button type="button" className="primary-action"
                 onClick={()=>apply(l=>followArtist(l,artistDetail.title))}>
                 <Glyph name={profile.following.includes(artistDetail.title)?"check":"plus"}/>
@@ -2277,7 +2285,7 @@ export function App() {
         <button type="button" className="text-back" onClick={leaveDetail}><Glyph name="chevron-left"/> Back</button>
         {albumDetail?<><div className="detail-hero">
           <div className="detail-art">{albumDetail.artwork?<ArtworkImage src={albumDetail.artwork} sizes="(max-width:660px) 120px, 190px" loading="eager"/>:
-            <Glyph name="albums"/>}</div><div><span className="eyebrow">ALBUM</span><h2>{albumDetail.title}</h2></div></div>
+            <Glyph name="albums"/>}</div><div><span className="eyebrow">ALBUM</span><h2>{albumDetail.title}</h2><button type="button" className="action collection-more" aria-label="More album options" onClick={openCollectionMenu}><Glyph name="ellipsis"/> More</button></div></div>
           <div className="platform-artist-actions">
             <button type="button" className="primary-action"
               disabled={!albumDetail.tracks.length}
@@ -2315,6 +2323,7 @@ export function App() {
           </div>
           <div><span className="eyebrow">PLAYLIST</span>
             <h2>{providerPlaylistDetail.title}</h2>
+            <button type="button" className="action collection-more" aria-label="More provider playlist options" onClick={openCollectionMenu}><Glyph name="ellipsis"/> More</button>
             <p>{providerPlaylistDetail.creator&&providerPlaylistDetail.creator+" · "}{providerPlaylistDetail.tracks.length} tracks</p>
             <button type="button" className="primary-action"
               disabled={!providerPlaylistDetail.tracks.length}
@@ -2662,6 +2671,15 @@ export function App() {
         </div>
     </PlayerPanel>}
 
+    {collectionMenu&&collectionTitle&&collectionTracks&&<PlayerPanel label={"Options for "+collectionTitle} className="modal-card song-options" onDismiss={()=>setCollectionMenu(false)}>
+      <div className="section-toolbar"><h2>{collectionTitle}</h2><button type="button" className="icon-plain" aria-label="Close collection options" onClick={()=>setCollectionMenu(false)}><Glyph name="close"/></button></div>
+      <button type="button" className="song-option" disabled={!collectionTracks.length} onClick={()=>{setCollectionMenu(false);playCollection(collectionTracks,collectionContext);}}><Glyph name="play"/> Play collection</button>
+      <button type="button" className="song-option" disabled={collectionTracks.length<2} onClick={()=>{setCollectionMenu(false);shuffleCollection(collectionTracks,collectionContext);}}><Glyph name="shuffle"/> Shuffle collection</button>
+      <button type="button" className="song-option" disabled={!canQueueCollection(collectionTracks)} onClick={()=>{setCollectionMenu(false);queueCollection(collectionTracks);}}><Glyph name="queue"/> Add collection to queue</button>
+      {page==="album"&&albumDetail&&detailTarget&&<button type="button" className="song-option" onClick={()=>{apply(l=>toggleSavedAlbum(l,{id:detailTarget.id,title:albumDetail.title,artwork:albumDetail.artwork||detailTarget.artwork,artist:detailTarget.subtitle}));setCollectionMenu(false);}}><Glyph name="albums"/>{profile.albums.some(a=>a.id===detailTarget.id)?"Remove saved album":"Save album"}</button>}
+      {page==="artist"&&artistDetail&&<button type="button" className="song-option" onClick={()=>{apply(l=>followArtist(l,artistDetail.title));setCollectionMenu(false);}}><Glyph name="artists"/>{profile.following.includes(artistDetail.title)?"Unfollow artist":"Follow artist"}</button>}
+      {isPersonalPlaylistPage&&selected&&<><button type="button" className="song-option" onClick={()=>{setCollectionMenu(false);setPlaylistEditMode(true);setPlaylistFilter("");}}><Glyph name="sliders"/> Edit playlist tracks</button><button type="button" className="song-option" disabled={profile.playlists.length>=150} onClick={()=>{apply(l=>duplicatePlaylist(l,selected.id));setCollectionMenu(false);setActionNotice("Created a copy of "+selected.name+".");}}><Glyph name="plus"/> Duplicate playlist</button></>}
+    </PlayerPanel>}
     {menuTrack&&<PlayerPanel label={"Options for "+menuTrack.title} className="modal-card song-options" onDismiss={()=>setMenuTrack(null)}>
       <div className="section-toolbar"><h2>Song options</h2><button type="button" className="icon-plain" aria-label="Close song options" onClick={()=>setMenuTrack(null)}><Glyph name="close"/></button></div>
       <div className="song-options-heading"><span className="track-thumb"><Cover track={menuTrack}/></span><span><strong>{menuTrack.title}</strong><small>{menuTrack.artist}</small></span></div>
