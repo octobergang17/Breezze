@@ -1521,9 +1521,15 @@ export function App() {
     homeQuickPicks.find(track=>track.recordingKind==="song") || personalizedMix.find(track=>track.recordingKind==="song") ||
     homeQuickPicks[0] || personalizedMix[0] || null;
 
+  const isPersonalPlaylistPage = page==="library" && Boolean(selected) &&
+    (libraryView==="all" || libraryView==="playlists");
   const pageArtwork = page==="artist" ? artistDetail?.artwork : page==="album" ? albumDetail?.artwork :
-    page==="providerPlaylist" ? providerPlaylistDetail?.artwork : page==="new" ? featuredArtists.find(a=>a.artwork)?.artwork :
+    page==="providerPlaylist" ? providerPlaylistDetail?.artwork :
+    isPersonalPlaylistPage ? selected?.customCover || selectedTracks.find(track=>track.artwork)?.artwork :
+    page==="new" ? featuredArtists.find(a=>a.artwork)?.artwork :
     page==="home" ? heroTrack?.artwork : null;
+  const ambientEnabled = !network.saveData && profile.preferences.ambientEffects;
+  const fullPageAccent = ambientEnabled && (page==="album" || page==="providerPlaylist" || isPersonalPlaylistPage);
   function finishOnboarding(mood:Mood) {
     apply(l => completeOnboarding(setProfileName(l,onboardName),mood));
     setOnboardName("");
@@ -1550,8 +1556,8 @@ export function App() {
         onArtist={openArtistSearch}/>
     </aside>
 
-    <main id="main" className="main" tabIndex={-1}>
-      {!network.saveData && profile.preferences.ambientEffects && pageArtwork && <AmbientArtwork src={pageArtwork}/>}
+    <main id="main" className="main" tabIndex={-1} data-artwork-accent={fullPageAccent}>
+      {ambientEnabled && pageArtwork && <AmbientArtwork src={pageArtwork} full={fullPageAccent}/>}
       <header className="top-bar">
         <div className="header-title">
           <div className="mobile-brand"><img src="/brand/breezze-logo-white.svg" alt="Breezze"/></div>
@@ -2335,7 +2341,7 @@ export function App() {
     </aside>
 
     {active&&<section data-mode={session.mode} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
-      {expandedPlayer && !network.saveData && profile.preferences.ambientEffects && active.artwork && <AmbientArtwork src={active.artwork}/>}
+      {expandedPlayer && ambientEnabled && active.artwork && <AmbientArtwork src={active.artwork} full/>}
       <button type="button" className="player-view-toggle"
         aria-label={expandedPlayer?"Minimize Now Playing":"Open full Now Playing"}
         aria-expanded={expandedPlayer} onClick={()=>setExpandedPlayer(value=>!value)}>
