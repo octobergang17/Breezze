@@ -56,7 +56,7 @@ import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueC
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
-  createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
+  createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, recordRecap, saveHomeMix, saveRecapPlaylist, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
   restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, switchLocalProfile, toggleFavorite,
   toggleSpeedDialPin, toggleSavedAlbum,
@@ -418,6 +418,9 @@ export function App() {
   const [providerPlaylistDetail,setProviderPlaylistDetail] =
     useState<ProviderPlaylistDetail | null>(null);
   const [selectedPlaylist, setSelectedPlaylist] = useState<string | null>(null);
+  const [folderView,setFolderView]=useState<string>("");
+  const [folderName,setFolderName]=useState("");
+  const [folderRename,setFolderRename]=useState("");
   useLayoutEffect(()=>{
     window.scrollTo(0,0);
   },[page,libraryView,selectedPlaylist,detailTarget?.id]);
@@ -699,6 +702,10 @@ export function App() {
     if(librarySort!=="default")tracks.sort((a,b)=>a[librarySort].localeCompare(b[librarySort])||a.title.localeCompare(b.title));
     return tracks;
   },[savedSongs,libraryFilter,librarySort]);
+  const folders=profile.folders??[];
+  const selectedFolder=folders.find(folder=>folder.id===folderView);
+  const visiblePlaylists=profile.playlists.filter(list=>folderView==="unfiled"?!list.folderId:selectedFolder?list.folderId===selectedFolder.id:true);
+  const folderNameValid=Boolean(folderName.trim())&&folders.length<50&&!folders.some(f=>f.name.toLocaleLowerCase()===folderName.trim().toLocaleLowerCase());
   const selected = profile.playlists.find(x => x.id === selectedPlaylist) || null;
   const selectedTracks = selected ? selected.trackIds.flatMap(id =>
     trackIndex.get(id) ?? []) : [];
@@ -1443,6 +1450,7 @@ export function App() {
     setQueue(savedPlayback.queue);setQueueCursorId(savedPlayback.cursorId);
   }
   function activateLibrary(snapshot: LocalLibrary) {
+    setFolderView("");setFolderName("");setFolderRename("");
     avatarRequest.current++;setSleepOpen(false);setSleepDeadline(null);sleepExpired.current=false;
     checkpointWriter.flush();
     if(!snapshot.profiles.some(p=>p.id===profile.id))checkpointWriter.clear(profile.id);
@@ -1545,7 +1553,7 @@ export function App() {
   }
   function createList() {
     if (!newPlaylistName.trim() || profile.playlists.length>=150) return;
-    apply(l => createPlaylist(l,newPlaylistName)); setNewPlaylistName("");
+    apply(l=>{const created=createPlaylist(l,newPlaylistName);if(created===l||!selectedFolder)return created;const id=currentProfile(created).playlists.at(-1)?.id;return id?movePlaylistToFolder(created,id,selectedFolder.id):created;}); setNewPlaylistName("");
   }
   function openTrackActions(track:Track){setSleepOpen(false);setShowQueue(false);setShowLyrics(false);setPlaylistPicker(null);setMenuTrack(track);}
   function openPlaylistPicker(track:Track){setSleepOpen(false);setMenuTrack(null);setShowQueue(false);setShowLyrics(false);setPickerName("");setPlaylistPicker(track);}
@@ -2029,6 +2037,12 @@ export function App() {
               {libraryViewLabel(view)}
             </button>)}
         </div>
+        {(libraryView==="all"||libraryView==="playlists")&&!selected&&<section className="playlist-folder-panel" aria-label="Playlist folders">
+          <div className="section-toolbar"><h3>Playlist folders</h3><span>{folders.length} / 50</span></div>
+          <div className="folder-tabs" role="group" aria-label="Filter playlists by folder"><button type="button" className="action" aria-pressed={folderView===""} onClick={()=>{setFolderView("");setFolderRename("");}}>All playlists</button><button type="button" className="action" aria-pressed={folderView==="unfiled"} onClick={()=>{setFolderView("unfiled");setFolderRename("");}}>Unfiled</button>{folders.map(folder=><button type="button" key={folder.id} className="action" aria-pressed={folderView===folder.id} onClick={()=>{setFolderView(folder.id);setFolderRename("");}}><Glyph name="folder"/> {folder.name} <small>{profile.playlists.filter(list=>list.folderId===folder.id).length}</small></button>)}</div>
+          <form className="create-inline" onSubmit={event=>{event.preventDefault();if(!folderNameValid)return;apply(l=>createPlaylistFolder(l,folderName));setFolderName("");}}><label htmlFor="new-folder-name">New folder</label><div><input id="new-folder-name" maxLength={80} value={folderName} placeholder="Folder name" onChange={e=>setFolderName(e.target.value)}/><button type="submit" className="action" disabled={!folderNameValid}><Glyph name="plus"/> Create folder</button></div></form>
+          {selectedFolder&&<div className="folder-edit"><form className="create-inline" onSubmit={e=>{e.preventDefault();if(!folderRename.trim()||folders.some(f=>f.id!==selectedFolder.id&&f.name.toLocaleLowerCase()===folderRename.trim().toLocaleLowerCase()))return;apply(l=>renamePlaylistFolder(l,selectedFolder.id,folderRename));setFolderRename("");}}><label htmlFor="folder-rename">Rename folder</label><div><input id="folder-rename" maxLength={80} value={folderRename} placeholder={selectedFolder.name} onChange={e=>setFolderRename(e.target.value)}/><button type="submit" className="action" disabled={!folderRename.trim()||folders.some(f=>f.id!==selectedFolder.id&&f.name.toLocaleLowerCase()===folderRename.trim().toLocaleLowerCase())}>Save folder name</button></div></form><button type="button" className="danger-action" onClick={()=>{if(window.confirm("Delete folder "+selectedFolder.name+"? Its playlists will move to Unfiled.")){apply(l=>deletePlaylistFolder(l,selectedFolder.id));setFolderView("");setFolderRename("");}}}>Delete folder</button></div>}
+        </section>}
         {(libraryView==="all"||libraryView==="playlists")&&!selected&&
         <form className="create-inline" onSubmit={event=>{event.preventDefault();createList();}}>
           <label htmlFor="playlist-name">Create a playlist</label>
@@ -2049,6 +2063,7 @@ export function App() {
                 onClick={()=>playCollection(selectedTracks,{id:selected.id,name:selected.name})}><Glyph name="play"/> Play playlist</button>}
               {selectedTracks.length>1&&<button type="button" className="action"
                 onClick={()=>playAutoMix(selectedTracks,{id:selected.id,name:selected.name})}>Play AutoMix</button>}
+              <label htmlFor="playlist-folder-select">Folder</label><select id="playlist-folder-select" className="playlist-folder-select" value={selected.folderId??""} onChange={e=>{const id=e.target.value;apply(l=>movePlaylistToFolder(l,selected.id,id||null));}}><option value="">Unfiled</option>{folders.map(folder=><option value={folder.id} key={folder.id}>{folder.name}</option>)}</select>
               <label htmlFor="rename-playlist">Rename</label>
               <div className="inline-actions"><input id="rename-playlist" value={renameValue}
                 placeholder={selected.name} onChange={e=>setRenameValue(e.target.value)}/>
@@ -2073,13 +2088,14 @@ export function App() {
               <button type="button" className="icon-plain" aria-label={"Remove "+t.title+" from playlist"}
                 onClick={()=>apply(l=>removePlaylistTrack(l,selected.id,t.id))}><Glyph name="close"/></button>
             </div>)}
-            {!selectedTracks.length&&<p className="empty">No songs yet. Play a song and use Add to playlist.</p>}
+            {!selectedTracks.length&&<p className="empty">No songs yet. Use a song’s options menu to add it to this playlist.</p>}
           </div>
         </section>:<div className="playlist-grid">
-          {profile.playlists.map(list=><button type="button" className="playlist-card" key={list.id}
+          {visiblePlaylists.map(list=><button type="button" className="playlist-card" key={list.id}
             onClick={()=>{setSelectedPlaylist(list.id);setRenameValue("");}}>
             <div className="playlist-cover"><PlaylistArtwork playlist={list} tracks={trackIndex}/></div>
             <strong>{list.name}</strong><span>{list.trackIds.length} songs</span></button>)}
+          {!visiblePlaylists.length&&<p className="empty">No playlists here yet. Create one or move an existing playlist to this folder.</p>}
         </div>)}
         {(libraryView==="albums" || (libraryView==="all" && profile.albums.length>0)) &&
           <section className="vertical-results" aria-label="Saved albums"><h2>Saved albums</h2>
