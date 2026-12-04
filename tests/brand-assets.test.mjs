@@ -46,12 +46,12 @@ test("transparent official symbols differ from the branded rounded app icon", ()
   assert.match(dark, /color="#000000"/);
 });
 
-test("73 cross-platform rounded SVG navigation controls are present and safe", () => {
+test("75 cross-platform rounded SVG navigation controls are present and safe", () => {
   const source = readFileSync("src/ui/icons.ts", "utf8");
   const match = source.match(/export const iconNames = (\[[\s\S]*?\]) as const;/);
   assert.ok(match, "TypeScript icon registry missing");
   const names = JSON.parse(match[1]);
-  assert.equal(names.length, 73);
+  assert.equal(names.length, 75);
   assert.equal(new Set(names).size, names.length);
   const actual = readdirSync("public/icons").filter(name => name.endsWith(".svg")).sort();
   assert.deepEqual(actual, names.map(name => name + ".svg").sort());
@@ -60,6 +60,9 @@ test("73 cross-platform rounded SVG navigation controls are present and safe", (
     assert.match(svg, /^<svg\s/);
     assert.match(svg, /viewBox="0 0 24 24"/);
     assert.match(svg, /stroke="#FFFFFF"/);
+    assert.match(svg, /width="24" height="24"/);
+    assert.match(svg, /stroke-linecap="round"/);
+    assert.match(svg, /stroke-linejoin="round"/);
     assert.doesNotMatch(svg, /<script|onload\s*=|javascript:|<foreignObject|<image|(?:xlink:href|href)=["\u0027]https?:/i,
       "Unsafe or provider-specific icon: " + name);
   }
@@ -97,4 +100,17 @@ test("PWA manifest uses the single approved app icon and OLED theme", () => {
   assert.equal(meta.theme_color, "#000000");
   assert.deepEqual(meta.icons.map(icon => icon.src), ["/brand/breezze-app-icon.svg"]);
   assert.ok(meta.icons.every(icon => existsSync("public" + icon.src)));
+});
+
+test("previous and next are separate directional vector assets; rewind is distinct",()=>{
+  const previous=readFileSync("public/icons/skip-previous.svg","utf8");
+  const next=readFileSync("public/icons/skip-next.svg","utf8");
+  const rewind=readFileSync("public/icons/rewind-ten.svg","utf8");
+  assert.notEqual(previous,next);
+  assert.notEqual(rewind,previous);
+  const app=readFileSync("src/App.tsx","utf8");
+  assert.match(app,/aria-label="Previous track"/);
+  assert.match(app,/aria-label="Next track"/);
+  assert.match(app,/name="rewind-ten"/);
+  assert.match(app,/name="chevron-up"/);
 });
