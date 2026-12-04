@@ -118,9 +118,15 @@ export class PlaybackCheckpointWriter {
     if(session.phase!=="playing"&&session.phase!=="paused"&&session.phase!=="buffering")return;
     const duration=session.durationSeconds;
     const rawPosition=session.positionSeconds;
+    const positionSeconds=typeof duration==="number"&&duration>0?Math.min(rawPosition,duration):rawPosition;
+    // A paused, loaded recording rewound to its start no longer has a
+    // resume point. Do not treat a transport still starting at zero as a seek.
+    if(session.phase==="paused"&&duration!==null&&duration>0&&positionSeconds>=0&&positionSeconds<1){
+      this.complete(profileId,candidate.id,now);
+      return;
+    }
     const value=normalizePlaybackCheckpoint({
-      track:candidate,mode:session.mode,savedAt:now,queue,cursorId,
-      positionSeconds:typeof duration==="number"&&duration>0?Math.min(rawPosition,duration):rawPosition,
+      track:candidate,mode:session.mode,savedAt:now,queue,cursorId,positionSeconds,
     },now);
     if(!value)return;
     if(this.buffered && this.buffered.profileId!==profileId)this.flush(now);

@@ -57,3 +57,19 @@ test("Song uses Breezze audio sources only and Video retains its YouTube player"
   assert.deepEqual(transportCandidates(info,supports,"video").map(c=>c.mode),["embed"]);
   assert.deepEqual(transportCandidates(info,()=>false,"audio"),[]);
 });
+
+test("long collections queue the real neighbors of a late selection within the cap",()=>{
+  const tracks=Array.from({length:140},(_,index)=>({id:String(index)}));
+  for(const selected of [tracks[99],tracks[110],tracks[139]]) {
+    const queue=restoreQueue(selected,tracks,[]);
+    const cursor=queue.findIndex(track=>track.id===selected.id);
+    assert.equal(queue.length,100);
+    assert.equal(queue[cursor-1],tracks[Number(selected.id)-1]);
+    assert.equal(queue[cursor+1],tracks[Number(selected.id)+1]);
+  }
+  const outside={id:"outside"};
+  const queue=restoreQueue(outside,[],tracks);
+  assert.equal(queue.length,100);
+  assert.equal(queue[0],outside);
+  assert.equal(queue.at(-1),tracks[98]);
+});
