@@ -13,14 +13,19 @@ export function AmbientArtwork({src, full = false}: {src: string; full?: boolean
     const preferred = variants.find(({ width }) => !width || width >= 256)?.url ?? variants.at(-1)?.url ?? src;
     let selected = preferred;
     cover.onerror = () => {
-      if (selected !== src && current) {
+      if (!current) return;
+      if (selected !== src) {
         selected = src;
         cover.src = src;
+      } else {
+        setLayers([]);
       }
     };
     cover.onload = async () => {
+      const loaded = selected;
       try { await cover.decode(); } catch { /* Already loaded on older WebViews. */ }
-      if (current) setLayers(old => old[0] === selected ? old : [selected,...old.slice(0,1)]);
+      if (current && selected === loaded && cover.naturalWidth > 0)
+        setLayers(old => old[0] === loaded ? old : [loaded,...old.slice(0,1)]);
     };
     cover.src = preferred;
     return () => { current = false; cover.onload = null; cover.onerror = null; };

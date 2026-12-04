@@ -494,6 +494,7 @@ export function App() {
   const [resumeAt, setResumeAt] = useState(0);
   const [working, setWorking] = useState(false);
   const [expandedPlayer, setExpandedPlayer] = useState(false);
+  const expandedPlayerRef = useRef<HTMLElement>(null);
   const [showQueue, setShowQueue] = useState(false);
   const [repeatOne, setRepeatOne] = useState(false);
   const [volume,setVolume] = useState(100);
@@ -546,14 +547,47 @@ export function App() {
     window.addEventListener("keydown",onShortcut);
     return ()=>window.removeEventListener("keydown",onShortcut);
   },[mobileShell,session.phase,page]);
-  useEffect(() => {
-    if (!expandedPlayer) return;
-    const onEscape=(event:KeyboardEvent)=>{
-      if(event.key==="Escape") setExpandedPlayer(false);
+  const fullPlayerVisible = expandedPlayer && Boolean(active);
+  useLayoutEffect(() => {
+    const panel = expandedPlayerRef.current;
+    if (!fullPlayerVisible || !panel) return;
+    const trigger = document.activeElement;
+    const close = panel.querySelector<HTMLButtonElement>(".player-view-toggle");
+    const background = [...(panel.parentElement?.children ?? [])].filter(
+      (node): node is HTMLElement => node instanceof HTMLElement && node !== panel &&
+        node.tagName !== "DIALOG" && !node.inert,
+    );
+    // Keep the audio/video renderer in place. Only interaction with the
+    // background changes when the mini player becomes a full-screen dialog.
+    close?.focus({preventScroll:true});
+    background.forEach(node => { node.inert = true; });
+    function onKey(event: KeyboardEvent) {
+      if (!panel || document.querySelector("dialog[open]")) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setExpandedPlayer(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const controls = [...panel.querySelectorAll<HTMLElement>(
+        'button:not(:disabled),input:not(:disabled),a[href],iframe,[tabindex="0"]',
+      )].filter(node => node.tabIndex >= 0 && node.getClientRects().length && getComputedStyle(node).visibility !== "hidden");
+      const first = controls[0], last = controls.at(-1);
+      const focused = document.activeElement;
+      if (!panel.contains(focused) || (event.shiftKey ? focused === first : focused === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    }
+    window.addEventListener("keydown",onKey);
+    return () => {
+      window.removeEventListener("keydown",onKey);
+      background.forEach(node => { node.inert = false; });
+      if (trigger instanceof HTMLElement && trigger !== document.body && trigger.isConnected)
+        trigger.focus({preventScroll:true});
+      else if (close?.isConnected) close.focus({preventScroll:true});
     };
-    window.addEventListener("keydown",onEscape);
-    return ()=>window.removeEventListener("keydown",onEscape);
-  },[expandedPlayer]);
+  },[fullPlayerVisible]);
   // Browse alternate recordings in the selected mode after a playback
   // failure. Search stays inside Breezze and never declares a result playable.
   useEffect(()=>{
@@ -1529,8 +1563,13 @@ export function App() {
 
   const isPersonalPlaylistPage = page==="library" && Boolean(selected) &&
     (libraryView==="all" || libraryView==="playlists");
-  const pageArtwork = page==="artist" ? artistDetail?.artwork : page==="album" ? albumDetail?.artwork :
-    page==="providerPlaylist" ? providerPlaylistDetail?.artwork :
+  const collectionCover = page==="album" && albumDetail
+    ? albumDetail.artwork || (detailTarget?.category==="albums" ? detailTarget.artwork : null)
+    : page==="providerPlaylist" && providerPlaylistDetail
+      ? providerPlaylistDetail.artwork || (detailTarget?.category==="playlists" ? detailTarget.artwork : null)
+      : null;
+  const pageArtwork = page==="artist" ? artistDetail?.artwork :
+    page==="album" || page==="providerPlaylist" ? collectionCover :
     isPersonalPlaylistPage ? selected?.customCover || selectedTracks.find(track=>track.artwork)?.artwork :
     page==="new" ? featuredArtists.find(a=>a.artwork)?.artwork :
     page==="home" ? heroTrack?.artwork : null;
@@ -2182,7 +2221,7 @@ export function App() {
       {page==="album"&&<section className="detail-screen">
         <button type="button" className="text-back" onClick={leaveDetail}><Glyph name="chevron-left"/> Back</button>
         {albumDetail?<><div className="detail-hero">
-          <div className="detail-art">{albumDetail.artwork?<ArtworkImage src={albumDetail.artwork} sizes="(max-width:660px) 120px, 190px" loading="eager"/>:
+          <div className="detail-art">{collectionCover?<ArtworkImage src={collectionCover} sizes="(max-width:660px) 120px, 190px" loading="eager"/>:
             <Glyph name="albums"/>}</div><div><span className="eyebrow">ALBUM</span><h2>{albumDetail.title}</h2></div></div>
           <div className="platform-artist-actions">
             <button type="button" className="primary-action"
@@ -2211,7 +2250,7 @@ export function App() {
           <Glyph name="chevron-left"/> Back</button>
         {providerPlaylistDetail?<><div className="detail-hero">
           <div className="detail-art">
-            {providerPlaylistDetail.artwork?<ArtworkImage src={providerPlaylistDetail.artwork} sizes="(max-width:660px) 120px, 190px" loading="eager"/>:
+            {collectionCover?<ArtworkImage src={collectionCover} sizes="(max-width:660px) 120px, 190px" loading="eager"/>:
               <Glyph name="playlists"/>}
           </div>
           <div><span className="eyebrow">PLAYLIST</span>
@@ -2346,7 +2385,8 @@ export function App() {
       </>:<p className="right-pane-empty">Choose a song to start your queue.</p>}
     </aside>
 
-    {active&&<section data-mode={session.mode} data-playback-phase={session.phase} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
+    {active&&<section ref={expandedPlayerRef} role={expandedPlayer?"dialog":undefined}
+      aria-modal={expandedPlayer||undefined} data-mode={session.mode} data-playback-phase={session.phase} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
       {expandedPlayer && ambientEnabled && active.artwork && <AmbientArtwork src={active.artwork} full/>}
       {expandedPlayer && <div className="now-playing-heading" aria-hidden="true">
         <span className="now-playing-grabber"/><span>NOW PLAYING</span>
