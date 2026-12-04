@@ -57,7 +57,7 @@ import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueC
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
-  recordPlay, recordListeningSignal, recordRecap, saveHomeMix, saveRecapPlaylist, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
+  recordPlay, recordListeningSignal, recordRecap, saveHomeMix, saveRecapPlaylist, removeLocalProfile, removePlaylistTrack, setPlaylistDescription, reorderPlaylistTrack, duplicatePlaylist, renamePlaylist, saveLibrary,
   restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, setPlaybackVolume, setPlaybackRepeat, switchLocalProfile, toggleFavorite,
   toggleSpeedDialPin, toggleSavedAlbum,
   toggleInterest, GENRES, MOODS, type LocalLibrary, type Mood } from "./domain/localLibrary";
@@ -431,6 +431,9 @@ export function App() {
   const avatarInput=useRef<HTMLInputElement>(null);
   const avatarRequest=useRef(0);
   const [renameValue, setRenameValue] = useState("");
+  const [playlistEditMode,setPlaylistEditMode]=useState(false);
+  const [playlistFilter,setPlaylistFilter]=useState("");
+  const [playlistDescription,setPlaylistDescriptionDraft]=useState("");
   const [playlistPicker, setPlaylistPicker] = useState<Track|null>(null);
   const [menuTrack,setMenuTrack]=useState<Track|null>(null);
   const [pickerName,setPickerName]=useState("");
@@ -708,6 +711,7 @@ export function App() {
   const visiblePlaylists=profile.playlists.filter(list=>folderView==="unfiled"?!list.folderId:selectedFolder?list.folderId===selectedFolder.id:true);
   const folderNameValid=Boolean(folderName.trim())&&folders.length<50&&!folders.some(f=>f.name.toLocaleLowerCase()===folderName.trim().toLocaleLowerCase());
   const selected = profile.playlists.find(x => x.id === selectedPlaylist) || null;
+  useEffect(()=>{setPlaylistEditMode(false);setPlaylistFilter("");setPlaylistDescriptionDraft(selected?.description??"");},[profile.id,selected?.id,selected?.description]);
   const selectedTracks = selected ? selected.trackIds.flatMap(id =>
     trackIndex.get(id) ?? []) : [];
   // Artist pictures must come from real artist entities, not song thumbnails.
@@ -2070,12 +2074,15 @@ export function App() {
           <div className="playlist-head">
             <div className="playlist-large-cover"><PlaylistArtwork playlist={selected} tracks={trackIndex}/></div>
             <div className="playlist-edit"><span className="eyebrow">YOUR PLAYLIST</span>
-              <h2>{selected.name}</h2><p>{selected.trackIds.length} tracks · {profile.name}</p>
+              <h2>{selected.name}</h2><p>{selected.trackIds.length} tracks · {profile.name}</p>{selected.description&&<p className="playlist-description">{selected.description}</p>}
               {selectedTracks.length>0&&<button type="button" className="primary-action"
                 onClick={()=>playCollection(selectedTracks,{id:selected.id,name:selected.name})}><Glyph name="play"/> Play playlist</button>}
               <div className="collection-extra-actions"><button type="button" className="action" disabled={selectedTracks.length<2} onClick={()=>shuffleCollection(selectedTracks,{id:selected.id,name:selected.name})}><Glyph name="shuffle"/> Shuffle playlist</button><button type="button" className="action" disabled={!canQueueCollection(selectedTracks)} onClick={()=>queueCollection(selectedTracks)}><Glyph name="queue"/> Add playlist to queue</button></div>
               {selectedTracks.length>1&&<button type="button" className="action"
                 onClick={()=>playAutoMix(selectedTracks,{id:selected.id,name:selected.name})}>Play AutoMix</button>}
+              <button type="button" className="action" aria-pressed={playlistEditMode} onClick={()=>{setPlaylistFilter("");setPlaylistEditMode(v=>!v);}}><Glyph name="sliders"/> {playlistEditMode?"Done editing":"Edit playlist tracks"}</button>
+              <button type="button" className="action" disabled={profile.playlists.length>=150} onClick={()=>{apply(l=>duplicatePlaylist(l,selected.id));setActionNotice("Created a copy of "+selected.name+".");}}><Glyph name="plus"/> Duplicate playlist</button>
+              <form className="create-inline playlist-description-form" onSubmit={event=>{event.preventDefault();apply(l=>setPlaylistDescription(l,selected.id,playlistDescription));}}><label htmlFor="playlist-description">Description</label><textarea id="playlist-description" maxLength={500} rows={3} value={playlistDescription} onChange={e=>setPlaylistDescriptionDraft(e.target.value)} placeholder="Describe this playlist"/><div><small>{playlistDescription.length} / 500</small><button type="submit" className="action" disabled={playlistDescription.trim()===(selected.description??"")}>Save description</button></div></form>
               <label htmlFor="playlist-folder-select">Folder</label><select id="playlist-folder-select" className="playlist-folder-select" value={selected.folderId??""} onChange={e=>{const id=e.target.value;apply(l=>movePlaylistToFolder(l,selected.id,id||null));}}><option value="">Unfiled</option>{folders.map(folder=><option value={folder.id} key={folder.id}>{folder.name}</option>)}</select>
               <label htmlFor="rename-playlist">Rename</label>
               <div className="inline-actions"><input id="rename-playlist" value={renameValue}
@@ -2095,12 +2102,15 @@ export function App() {
                 onChange={event=>void uploadCover(event.target.files?.[0])}/>
             </div>
           </div>
-          <div className="vertical-results"><h3>Tracks</h3>
-            {selectedTracks.map(t=><div key={t.id} className="playlist-track">
+          <div className="vertical-results"><div className="section-toolbar"><h3>Tracks</h3>{playlistEditMode&&<span>Editing order</span>}</div>
+            {!playlistEditMode&&<label className="playlist-track-search">Find in this playlist<input type="search" value={playlistFilter} onChange={e=>setPlaylistFilter(e.target.value)} placeholder="Search title or artist"/></label>}
+            {selectedTracks.filter(t=>playlistEditMode||`${t.title} ${t.artist}`.toLocaleLowerCase().includes(playlistFilter.trim().toLocaleLowerCase())).map(t=><div key={t.id} className="playlist-track">
               <TrackRow track={t} active={active?.id===t.id} onPlay={song=>void play(song,0,false,selectedTracks,true,"audio","primary",{id:selected.id,name:selected.name})}/>
+              {playlistEditMode&&<div className="playlist-reorder" role="group" aria-label={"Reorder "+t.title}><button type="button" className="icon-plain" aria-label={"Move "+t.title+" earlier"} disabled={selected.trackIds.indexOf(t.id)<=0} onClick={()=>apply(l=>reorderPlaylistTrack(l,selected.id,t.id,-1))}>↑</button><button type="button" className="icon-plain" aria-label={"Move "+t.title+" later"} disabled={selected.trackIds.indexOf(t.id)>=selected.trackIds.length-1} onClick={()=>apply(l=>reorderPlaylistTrack(l,selected.id,t.id,1))}>↓</button></div>}
               <button type="button" className="icon-plain" aria-label={"Remove "+t.title+" from playlist"}
                 onClick={()=>apply(l=>removePlaylistTrack(l,selected.id,t.id))}><Glyph name="close"/></button>
             </div>)}
+            {selectedTracks.length>0&&!playlistEditMode&&playlistFilter.trim()&&!selectedTracks.some(t=>`${t.title} ${t.artist}`.toLocaleLowerCase().includes(playlistFilter.trim().toLocaleLowerCase()))&&<p className="empty">No matching tracks. <button type="button" className="action" onClick={()=>setPlaylistFilter("")}>Clear search</button></p>}
             {!selectedTracks.length&&<p className="empty">No songs yet. Use a song’s options menu to add it to this playlist.</p>}
           </div>
         </section>:<div className="playlist-grid">
