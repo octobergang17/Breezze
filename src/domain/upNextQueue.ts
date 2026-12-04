@@ -40,3 +40,15 @@ export function shuffleUpcoming<T>(items:readonly T[],index:number,random:()=>nu
   }
   return result;
 }
+
+/** Previous song respects queue order and repeat-all, without wrapping repeat-one. */
+export function previousQueueTrack<T>(items:readonly T[],index:number,mode:RepeatMode):T|null {
+  if(!Number.isInteger(index)||index<0||index>=items.length)return null;
+  if(index>0)return items[index-1];
+  return mode==="all"&&items.length>1?items[items.length-1]:null;
+}
+export function previousAction(positionSeconds:number,hasPrevious:boolean):"restart"|"previous"|"none" {
+  const position=Number.isFinite(positionSeconds)?Math.max(0,positionSeconds):0;
+  if(position>=3)return "restart";
+  return hasPrevious?"previous":position>0?"restart":"none";
+}
