@@ -33,6 +33,7 @@ test("verify a copied email link, back up, restore and sign out through Profile"
   await page.getByRole("button",{name:"Explore everything"}).click();
   const profile=page.getByRole("button",{name:"Open profile and settings"});
   await profile.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Cloud account",exact:true}).click();
   await page.getByLabel("Email address",{exact:true}).fill(user.email);
   await page.getByRole("button",{name:"Send sign-in email"}).click();
   await expect.poll(()=>sends).toBe(1);
@@ -49,6 +50,7 @@ test("verify a copied email link, back up, restore and sign out through Profile"
   expect(reads).toBe(1);
   expect(userChecks).toBeGreaterThanOrEqual(2);
   await profile.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Cloud account",exact:true}).click();
   await page.getByRole("button",{name:"Sign out on this device"}).click();
   await expect(page.getByRole("button",{name:"Send sign-in email"})).toBeVisible();
 
@@ -61,5 +63,6 @@ test("verify a copied email link, back up, restore and sign out through Profile"
   expect(new URL(fresh.url()).hash).toBe("");
   await fresh.reload();
   await fresh.getByRole("button",{name:"Open profile and settings"}).click();
+  await fresh.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Cloud account",exact:true}).click();
   await expect(fresh.getByText("Signed in to Breezze cloud")).toBeVisible();
 });
