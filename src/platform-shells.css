@@ -1661,3 +1661,21 @@
 .breezze-experience .sleep-timer-button small {position:absolute;bottom:-9px;font-size:9px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .breezze-experience .sleep-timer-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:18px 0}
 .breezze-experience .sleep-timer-options button {min-height:48px}
+
+/* Shared song actions and grouped settings navigation. */
+.breezze-experience .track-more {width:44px;height:44px;min-width:44px;flex:none;display:grid;place-items:center;border-radius:12px}
+.breezze-experience .track-more:hover {background:#ffffff19}
+.breezze-experience .music-card .card-more-action,.breezze-experience .speed-tile .home-track-more {position:absolute;top:7px;left:7px;z-index:2;background:#000b;border:1px solid #ffffff38;border-radius:50%;width:36px;height:36px;min-width:36px}
+.breezze-experience .song-options-heading {display:flex;align-items:center;gap:14px;padding:10px 0 20px;border-bottom:1px solid #ffffff20;margin-bottom:6px}
+.breezze-experience .song-options-heading>span:last-child {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.breezze-experience .song-options-heading small {color:#bbb}
+.breezze-experience .song-option {display:flex;align-items:center;gap:14px;width:100%;min-height:48px;text-align:left;background:transparent;border:0;border-radius:10px;padding:10px 12px}
+.breezze-experience .song-option:hover:not(:disabled) {background:#ffffff16}
+.breezze-experience .settings-index {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;margin:20px 0 28px}
+.breezze-experience .settings-index button {display:flex;align-items:center;gap:12px;padding:12px;min-height:52px;background:#181818;border:1px solid #333;border-radius:12px;text-align:left}
+.breezze-experience .settings-index button:hover {background:#262626}
+.breezze-experience .settings-index button span {flex:1}
+.breezze-experience .profile-view [id^="profile-"] {scroll-margin-top:24px}
+.breezze-experience .music-action-notice {position:fixed;z-index:50;bottom:calc(100px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);max-width:calc(100% - 32px);width:max-content;display:flex;align-items:center;gap:12px;background:#242424;border:1px solid #ffffff40;border-radius:16px;box-shadow:0 8px 25px #0008;padding:6px 10px 6px 16px}
+.breezze-experience[data-shell="mobile"] .music-action-notice {bottom:calc(160px + env(safe-area-inset-bottom))}
+@media(max-width:480px){.breezze-experience .track-more {width:40px;min-width:40px}.breezze-experience .speed-tile .home-track-more{top:3px;left:3px;width:32px;height:32px;min-width:32px}.breezze-experience .quick-pick .home-track-more{min-width:36px;width:36px}}
