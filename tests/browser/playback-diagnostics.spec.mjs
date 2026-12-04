@@ -29,6 +29,7 @@ test("real local player start updates anonymous stats only until reload", async 
   const settings=page.getByRole("button",{name:"Open profile and settings"});
   const diagnostics=page.getByRole("region",{name:"Playback diagnostics"});
   await settings.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Diagnostics",exact:true}).click();
   await expect(diagnostics).toContainText("No playback measurements yet.");
 
   await page.getByRole("navigation",{name:"Mobile navigation"})
@@ -44,6 +45,7 @@ test("real local player start updates anonymous stats only until reload", async 
   await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeGreaterThan(0.05);
   await page.getByRole("button",{name:"Minimize Now Playing",exact:true}).first().click();
   await settings.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Diagnostics",exact:true}).click();
 
   const stats=diagnostics.getByRole("list",{name:"Playback statistics by source"});
   await expect(stats).toContainText("Device file");
@@ -55,6 +57,7 @@ test("real local player start updates anonymous stats only until reload", async 
 
   await page.reload();
   await settings.click();
+  await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Diagnostics",exact:true}).click();
   await expect(diagnostics).toContainText("No playback measurements yet.");
   await expect(stats).toHaveCount(0);
 });
