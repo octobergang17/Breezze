@@ -1626,3 +1626,11 @@
 @media(max-width:360px) {
   .breezze-experience .player.expanded .transport {gap:0}
 }
+
+/* Numbered, full-width collection tracklists instead of horizontal discovery shelves. */
+.breezze-experience .collection-tracklist {width:100%;min-width:0;margin-top:24px}
+.breezze-experience .collection-track {display:grid;grid-template-columns:28px minmax(0,1fr);align-items:center;gap:8px;border-radius:10px}
+.breezze-experience .collection-track-number {text-align:right;color:#c5c5c5;font-size:12px;font-variant-numeric:tabular-nums}
+.breezze-experience .collection-track .track-row {width:100%;min-width:0}
+.breezze-experience .collection-track:has(.is-active) .collection-track-number {color:#fff;font-weight:700}
+@media(max-width:480px){.breezze-experience .collection-track{grid-template-columns:18px minmax(0,1fr);gap:4px}}
