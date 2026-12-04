@@ -25,4 +25,15 @@ test("a late playlist selection keeps its actual Next and Previous tracks", asyn
   await expect(current.locator("xpath=preceding-sibling::li[1]")).toContainText("Playlist track 109");
   await expect(current.locator("xpath=following-sibling::li[1]")).toContainText("Playlist track 111");
   await expect(queue.locator("li")).toHaveCount(100);
+  await queue.getByRole("button",{name:"Close queue"}).click();
+  const player=page.getByRole("region",{name:"Breezze in-app Now Playing"});
+  const previous=player.getByRole("button",{name:"Previous track",exact:true});
+  await expect(previous).toBeVisible();
+  await expect(previous).toBeEnabled();
+  await player.getByRole("button",{name:"Minimize Now Playing",exact:true}).click();
+  await expect(previous).toBeVisible();
+  await previous.click();
+  await expect(player.locator(".player-title")).toContainText("Playlist track 109");
+  await player.getByRole("button",{name:"Next track",exact:true}).click();
+  await expect(player.locator(".player-title")).toContainText("Playlist track 110");
 });
