@@ -2348,7 +2348,7 @@ export function App() {
       <button type="button" className="player-view-toggle"
         aria-label={expandedPlayer?"Minimize Now Playing":"Open full Now Playing"}
         aria-expanded={expandedPlayer} onClick={()=>setExpandedPlayer(value=>!value)}>
-        <Glyph name={expandedPlayer?"minimize":"fullscreen"}/>
+        <Glyph name={expandedPlayer?"chevron-down":"fullscreen"}/>
       </button>
       <div className="player-details">
         <div className="small-art"><Cover track={active}/></div>
@@ -2363,12 +2363,12 @@ export function App() {
       </div>
       <div className="player-center">
         <div className="transport">
-          <button type="button" aria-label="Previous track" disabled={working||(!previous&&!session.positionSeconds)}
-            onClick={()=>mediaControlsRef.current?.previous()}><img className="transport-glyph previous-glyph"
-              src="/icons/skip-previous.svg" alt=""/></button>
           {expandedPlayer && <button type="button" className="rewind-ten" aria-label="Rewind 10 seconds"
             title="Rewind 10 seconds" disabled={!session.durationSeconds || !session.positionSeconds}
             onClick={()=>mediaControlsRef.current?.seekBackward(10)}>↶<small>10</small></button>}
+          <button type="button" aria-label="Previous track" disabled={working||(!previous&&!session.positionSeconds)}
+            onClick={()=>mediaControlsRef.current?.previous()}><img className="transport-glyph previous-glyph"
+              src="/icons/skip-previous.svg" alt=""/></button>
           <button type="button" className="play-toggle"
             aria-label={["error","blocked"].includes(session.phase)?"Retry playback":
               ["playing","buffering"].includes(session.phase)?"Pause":"Play"}
@@ -2464,8 +2464,11 @@ export function App() {
                 onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex,session.requestId);
                 }}/>
-            : <div className="in-app-player-loading" role="status">
-              <img src="/brand/breezze-symbol-white.svg" alt=""/>
+            : <div className={"in-app-player-loading"+(expandedPlayer && session.mode==="audio"?" now-playing-preparing":"")} role="status">
+              {expandedPlayer && session.mode==="audio" ? <div className="audio-visualization">
+                <ArtworkImage className={active.artwork?"now-cover":"now-mark"} src={active.artwork || "/brand/breezze-symbol-white.svg"}
+                  sizes="(max-width:850px) 85vw, 620px" loading="eager" alt=""/>
+              </div> : <img src="/brand/breezze-symbol-white.svg" alt=""/>}
               <p>Preparing playback inside Breezze…</p>
             </div>}
         {activeCandidate?.credits && <p className="recording-credit">
