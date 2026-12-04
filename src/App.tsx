@@ -56,7 +56,7 @@ import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueC
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, recordRecap, saveHomeMix, saveRecapPlaylist, removeLocalProfile, removePlaylistTrack, renamePlaylist, saveLibrary,
-  restartOnboarding, setProfileName, setMood, setPlaylistCover, setPreference, switchLocalProfile, toggleFavorite,
+  restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, switchLocalProfile, toggleFavorite,
   toggleSpeedDialPin, toggleSavedAlbum,
   toggleInterest, GENRES, MOODS, type LocalLibrary, type Mood } from "./domain/localLibrary";
 
@@ -200,7 +200,7 @@ function formatClock(seconds: number): string {
 function safeError(error: unknown): string {
   return error instanceof Error ? error.message : "Unable to complete this request";
 }
-async function convertCustomCover(file: File): Promise<string> {
+async function convertCustomCover(file: File, size=360, limit=350_000): Promise<string> {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5_000_000)
     throw new Error("Use a JPG, PNG or WebP image under 5 MB.");
   const objectUrl = URL.createObjectURL(file);
@@ -212,16 +212,16 @@ async function convertCustomCover(file: File): Promise<string> {
       img.src = objectUrl;
     });
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 360;
+    canvas.width = canvas.height = size;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Image processing is unavailable.");
     const side = Math.min(image.naturalWidth, image.naturalHeight);
     ctx.drawImage(image, (image.naturalWidth - side)/2, (image.naturalHeight - side)/2,
-      side, side, 0, 0, 360, 360);
+      side, side, 0, 0, size, size);
     const webp = canvas.toDataURL("image/webp", 0.82);
     const encoded = webp.startsWith("data:image/webp;")
       ? webp : canvas.toDataURL("image/jpeg", 0.72);
-    if (encoded.length > 350_000) throw new Error("The cover is too large for on-device storage.");
+    if (encoded.length > limit) throw new Error("The image is too large for on-device storage.");
     return encoded;
   } finally { URL.revokeObjectURL(objectUrl); }
 }
@@ -420,6 +420,8 @@ export function App() {
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [newProfileName, setNewProfileName] = useState("");
   const [editProfileName,setEditProfileName] = useState("");
+  const avatarInput=useRef<HTMLInputElement>(null);
+  const avatarRequest=useRef(0);
   const [renameValue, setRenameValue] = useState("");
   const [playlistPicker, setPlaylistPicker] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -505,6 +507,10 @@ export function App() {
   const [repeatMode,setRepeatMode] = useState<RepeatMode>("off");
   const repeatOne=repeatMode==="one";
   const [volume,setVolume] = useState(100);
+  const [sleepOpen,setSleepOpen]=useState(false);
+  const [sleepDeadline,setSleepDeadline]=useState<number|null>(null);
+  const [sleepRemaining,setSleepRemaining]=useState(0);
+  const sleepExpired=useRef(false);
   useEffect(()=>{transition.setVolume(volume);},[transition,volume]);
   const player = useRef<YouTubePlayerHandle | null>(null);
   const offlineBlobUrlRef=useRef<string|null>(null);
@@ -515,6 +521,12 @@ export function App() {
   const playbackRoute = useRef<{provider: PlaybackProvider; stage: PlaybackStage} | null>(null);
   useEffect(() => () => playbackAbort.current?.abort(), []);
   const mediaControlsRef = useRef<MediaTransportControls | null>(null);
+  useEffect(()=>{
+    if(sleepDeadline===null)return;
+    function update(){const left=Math.max(0,sleepDeadline!-Date.now());setSleepRemaining(Math.ceil(left/1000));if(left===0){sleepExpired.current=true;transition.stop();mediaControlsRef.current?.pause();setSleepDeadline(null);}}
+    update();const timer=window.setInterval(update,1000);document.addEventListener("visibilitychange",update);
+    return ()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",update);};
+  },[sleepDeadline,transition]);
   useEffect(() => bindMediaSessionActions(getMediaSession(), {
     play: () => mediaControlsRef.current?.play(),
     pause: () => mediaControlsRef.current?.pause(),
@@ -1110,7 +1122,8 @@ export function App() {
                       curatedQueue?: Track[], expandOnSelect = true,
                       mode: "audio" | "video" = "audio", stage: PlaybackStage = "primary", playlist?: RecapPlaylist,
                       crossfade?:Resolved, intent: "tap"|"automatic"|"paused"="tap") {
-    startIntent.current=intent!=="paused";
+    if(intent==="tap")sleepExpired.current=false;
+    startIntent.current=intent!=="paused"&&!sleepExpired.current;
     cancelAudioCheck();
     if (!crossfade) transition.stop();
     preparedNext.current=null;
@@ -1301,7 +1314,7 @@ export function App() {
       return;
     }
     if (signal.type==="POSITION" && signal.durationSeconds && signal.durationSeconds >= 8 &&
-        autoMixQueue.current && profile.preferences.crossfade !== false && !network.saveData && network.online && !repeatOne && next && next.id!==queueCursorId &&
+        !sleepExpired.current && autoMixQueue.current && profile.preferences.crossfade !== false && !network.saveData && network.online && !repeatOne && next && next.id!==queueCursorId &&
         activeCandidate?.mode==="audio" && session.phase==="playing" && !isOfflineMediaId(next.id)) {
       const remaining = signal.durationSeconds - signal.seconds;
       if (remaining > 0 && remaining <= 12) {
@@ -1342,7 +1355,7 @@ export function App() {
     diagnostics.observe(requestId,signal.type);
     if(signal.type==="PAUSED"&&(session.phase==="playing"||session.phase==="buffering"))
       startIntent.current=false;
-    if(signal.type==="PLAYING")startIntent.current=true;
+    if(signal.type==="PLAYING"){if(sleepExpired.current){startIntent.current=false;player.current?.pause();}else startIntent.current=true;}
     if(signal.type==="ENDED"&&active&&profile.preferences.historyEnabled)
       checkpointWriter.complete(profile.id,active.id);
     setSession(previous=>advanceSession(previous,{...signal,requestId}));
@@ -1360,6 +1373,7 @@ export function App() {
       }
     }
     if(signal.type==="ENDED") {
+      if(sleepExpired.current)return;
       if (playRecordedRef.current !== requestId) return;
       if (active && signal.completeAudioSeconds && confirmsFullRecording(active, signal.completeAudioSeconds))
         rememberAvailability(active.id, {audio:"full"});
@@ -1379,7 +1393,7 @@ export function App() {
   mediaControlsRef.current = {
     play: () => {
       if (!active) return;
-      startIntent.current=true;
+      sleepExpired.current=false;startIntent.current=true;
       if (session.phase==="blocked"||session.phase==="error")
         void play(active,session.positionSeconds||resumeAt,true,undefined,false,session.mode);
       else {
@@ -1420,6 +1434,7 @@ export function App() {
     setQueue(savedPlayback.queue);setQueueCursorId(savedPlayback.cursorId);
   }
   function activateLibrary(snapshot: LocalLibrary) {
+    avatarRequest.current++;setSleepOpen(false);setSleepDeadline(null);sleepExpired.current=false;
     checkpointWriter.flush();
     if(!snapshot.profiles.some(p=>p.id===profile.id))checkpointWriter.clear(profile.id);
     const nextProfile=currentProfile(snapshot);
@@ -1527,6 +1542,12 @@ export function App() {
     if (active) apply(l => addPlaylistTrack(l,id,active));
     setPlaylistPicker(false);
   }
+  async function uploadAvatar(file?:File){
+    if(!file)return;const request=++avatarRequest.current;const profileId=profile.id;
+    try{const avatar=await convertCustomCover(file,160,120_000);if(request===avatarRequest.current)apply(l=>l.activeId===profileId?setProfileAvatar(l,avatar):l);}
+    catch(e){if(request===avatarRequest.current)setError(safeError(e));}
+    finally{if(avatarInput.current)avatarInput.current.value="";}
+  }
   async function uploadCover(file?: File) {
     if (!selected || !file) return;
     try {
@@ -1596,7 +1617,7 @@ export function App() {
             onClick={() => switchPage("activity")}><Glyph name="notifications"/>
             {unread>0&&<span className="unread-dot" aria-hidden="true"/>}</button>
           <button type="button" className="profile-button" aria-label="Open profile and settings"
-            onClick={() => switchPage("profile")}><Glyph name="profile"/>
+            onClick={() => switchPage("profile")}>{profile.avatar?<img className="header-profile-avatar" src={profile.avatar} alt=""/>:<Glyph name="profile"/>}
             <span className="profile-label">{profile.name}</span></button>
         </div>
       </header>
@@ -2285,10 +2306,12 @@ export function App() {
 
       {page==="profile"&&<section className="profile-view">
         <button type="button" className="bz-recap-entry" onClick={()=>switchPage("recap")}><span><strong>Breezze Recap</strong><small>Explore your listening year</small></span><span aria-hidden="true">→</span></button>
-        <div className="profile-hero"><img src="/brand/breezze-symbol-white.svg" alt=""/>
+        <div className="profile-hero"><img className={profile.avatar?"profile-custom-avatar":""} src={profile.avatar||"/brand/breezze-symbol-white.svg"} alt=""/>
           <div><span className="eyebrow">BREEZZE PROFILE</span><h2>{profile.name}</h2>
             <p>{profile.playlists.length} playlists · {profile.favorites.length} liked songs · {profile.following.length} artists followed</p></div></div>
         <section className="setting-group"><h3>Edit profile</h3>
+          <div className="inline-actions"><button type="button" className="action" onClick={()=>avatarInput.current?.click()}><Glyph name="camera"/> Change photo</button>{profile.avatar&&<button type="button" className="action" onClick={()=>{avatarRequest.current++;apply(l=>setProfileAvatar(l,null));}}>Remove photo</button>}</div>
+          <input ref={avatarInput} type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload profile photo" className="visually-hidden" onChange={e=>void uploadAvatar(e.target.files?.[0])}/>
           <form className="create-inline" onSubmit={event=>{event.preventDefault();if(editProfileName.trim()){apply(l=>setProfileName(l,editProfileName));setEditProfileName("");}}}>
             <label htmlFor="edit-profile-name">Display name</label><div><input id="edit-profile-name" maxLength={40} value={editProfileName} placeholder={profile.name} onChange={event=>setEditProfileName(event.target.value)}/><button type="submit" className="action" disabled={!editProfileName.trim()||editProfileName.trim()===profile.name}>Save name</button></div>
           </form>
@@ -2431,6 +2454,7 @@ export function App() {
         </div>
       </div>
       <div className="player-actions">
+        {expandedPlayer&&<button type="button" className="icon-plain sleep-timer-button" aria-label={sleepDeadline?"Sleep timer active, "+formatClock(sleepRemaining):"Sleep timer"} aria-pressed={sleepDeadline!==null} onClick={()=>{setShowQueue(false);setShowLyrics(false);setPlaylistPicker(false);setSleepOpen(true);}}><Glyph name="sleep"/>{sleepDeadline!==null&&<small>{formatClock(sleepRemaining)}</small>}</button>}
         {expandedPlayer&&<button type="button" className="icon-plain shuffle-upcoming" aria-label="Shuffle upcoming songs" title="Shuffle upcoming songs" disabled={!canShuffle} onClick={shuffleQueue}><Glyph name="shuffle"/></button>}
         <label className="player-volume-control" htmlFor="breezze-volume"
           aria-label="Breezze playback volume">
@@ -2525,6 +2549,7 @@ export function App() {
       </div>
     </section>}
 
+    {sleepOpen&&active&&<PlayerPanel label="Sleep timer" className="modal-card sleep-timer-modal" onDismiss={()=>setSleepOpen(false)}><div className="section-toolbar"><h2>Sleep timer</h2><button type="button" className="icon-plain" aria-label="Close sleep timer" onClick={()=>setSleepOpen(false)}><Glyph name="close"/></button></div><p>Pause music automatically after a set time.</p>{sleepDeadline!==null&&<p role="status">Pausing in {formatClock(sleepRemaining)}</p>}<div className="sleep-timer-options">{[5,10,15,30,45,60].map(minutes=><button key={minutes} type="button" className="action" onClick={()=>{sleepExpired.current=false;setSleepRemaining(minutes*60);setSleepDeadline(Date.now()+minutes*60_000);setSleepOpen(false);}}>{minutes} minutes</button>)}</div>{sleepDeadline!==null&&<button type="button" className="action" onClick={()=>{setSleepDeadline(null);setSleepOpen(false);}}>Cancel timer</button>}</PlayerPanel>}
     {showQueue&&<PlayerPanel label="Now Playing queue" className="queue-drawer" drawer onDismiss={()=>setShowQueue(false)}>
         <div className="section-toolbar">
           <div><h2>Up Next</h2><p>{queue.length} tracks</p></div>
