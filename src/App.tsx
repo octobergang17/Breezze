@@ -642,6 +642,7 @@ export function App() {
       if (trigger instanceof HTMLElement && trigger !== document.body && trigger.isConnected)
         trigger.focus({preventScroll:true});
       else if (close?.isConnected) close.focus({preventScroll:true});
+    };
   },[fullPlayerVisible]);
   // Browse alternate recordings in the selected mode after a playback
   // failure. Search stays inside Breezze and never declares a result playable.
