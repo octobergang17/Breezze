@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { webpArtworkVariants } from "../domain/artworkFormats";
 
 /** Decode a bounded rendition of the next cover before fading it in. */
-export function AmbientArtwork({src}: {src: string}) {
+export function AmbientArtwork({src, full = false}: {src: string; full?: boolean}) {
   const [layers, setLayers] = useState<string[]>([]);
   useEffect(() => {
     let current = true;
@@ -25,8 +25,9 @@ export function AmbientArtwork({src}: {src: string}) {
     cover.src = preferred;
     return () => { current = false; cover.onload = null; cover.onerror = null; };
   }, [src]);
-  return <div className="art-ambient" aria-hidden="true">
-    {layers.map((url,index) => <img key={url} src={url} alt="" decoding="async" referrerPolicy="no-referrer"
-      className={index === 0 ? "visible" : ""}/>)}
+  const images = layers.map((url,index) => <img key={url} src={url} alt="" decoding="async" referrerPolicy="no-referrer"
+    className={index === 0 ? "visible" : ""}/>);
+  return <div className={full ? "art-ambient art-ambient-full" : "art-ambient"} aria-hidden="true">
+    {full ? <div className="art-ambient-field">{images}</div> : images}
   </div>;
 }

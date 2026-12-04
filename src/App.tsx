@@ -1521,9 +1521,15 @@ export function App() {
     homeQuickPicks.find(track=>track.recordingKind==="song") || personalizedMix.find(track=>track.recordingKind==="song") ||
     homeQuickPicks[0] || personalizedMix[0] || null;
 
+  const isPersonalPlaylistPage = page==="library" && Boolean(selected) &&
+    (libraryView==="all" || libraryView==="playlists");
   const pageArtwork = page==="artist" ? artistDetail?.artwork : page==="album" ? albumDetail?.artwork :
-    page==="providerPlaylist" ? providerPlaylistDetail?.artwork : page==="new" ? featuredArtists.find(a=>a.artwork)?.artwork :
+    page==="providerPlaylist" ? providerPlaylistDetail?.artwork :
+    isPersonalPlaylistPage ? selected?.customCover || selectedTracks.find(track=>track.artwork)?.artwork :
+    page==="new" ? featuredArtists.find(a=>a.artwork)?.artwork :
     page==="home" ? heroTrack?.artwork : null;
+  const ambientEnabled = !network.saveData && profile.preferences.ambientEffects;
+  const fullPageAccent = ambientEnabled && (page==="album" || page==="providerPlaylist" || isPersonalPlaylistPage);
   function finishOnboarding(mood:Mood) {
     apply(l => completeOnboarding(setProfileName(l,onboardName),mood));
     setOnboardName("");
@@ -1550,8 +1556,8 @@ export function App() {
         onArtist={openArtistSearch}/>
     </aside>
 
-    <main id="main" className="main" tabIndex={-1}>
-      {!network.saveData && profile.preferences.ambientEffects && pageArtwork && <AmbientArtwork src={pageArtwork}/>}
+    <main id="main" className="main" tabIndex={-1} data-artwork-accent={fullPageAccent}>
+      {ambientEnabled && pageArtwork && <AmbientArtwork src={pageArtwork} full={fullPageAccent}/>}
       <header className="top-bar">
         <div className="header-title">
           <div className="mobile-brand"><img src="/brand/breezze-logo-white.svg" alt="Breezze"/></div>
@@ -2334,12 +2340,15 @@ export function App() {
       </>:<p className="right-pane-empty">Choose a song to start your queue.</p>}
     </aside>
 
-    {active&&<section data-mode={session.mode} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
-      {expandedPlayer && !network.saveData && profile.preferences.ambientEffects && active.artwork && <AmbientArtwork src={active.artwork}/>}
+    {active&&<section data-mode={session.mode} data-playback-phase={session.phase} className={"player"+(expandedPlayer?" expanded":"")} aria-label="Breezze in-app Now Playing">
+      {expandedPlayer && ambientEnabled && active.artwork && <AmbientArtwork src={active.artwork} full/>}
+      {expandedPlayer && <div className="now-playing-heading" aria-hidden="true">
+        <span className="now-playing-grabber"/><span>NOW PLAYING</span>
+      </div>}
       <button type="button" className="player-view-toggle"
         aria-label={expandedPlayer?"Minimize Now Playing":"Open full Now Playing"}
         aria-expanded={expandedPlayer} onClick={()=>setExpandedPlayer(value=>!value)}>
-        <Glyph name={expandedPlayer?"minimize":"fullscreen"}/>
+        <Glyph name={expandedPlayer?"chevron-down":"fullscreen"}/>
       </button>
       <div className="player-details">
         <div className="small-art"><Cover track={active}/></div>
@@ -2354,12 +2363,12 @@ export function App() {
       </div>
       <div className="player-center">
         <div className="transport">
-          <button type="button" aria-label="Previous track" disabled={working||(!previous&&!session.positionSeconds)}
-            onClick={()=>mediaControlsRef.current?.previous()}><img className="transport-glyph previous-glyph"
-              src="/icons/skip-previous.svg" alt=""/></button>
           {expandedPlayer && <button type="button" className="rewind-ten" aria-label="Rewind 10 seconds"
             title="Rewind 10 seconds" disabled={!session.durationSeconds || !session.positionSeconds}
             onClick={()=>mediaControlsRef.current?.seekBackward(10)}>↶<small>10</small></button>}
+          <button type="button" aria-label="Previous track" disabled={working||(!previous&&!session.positionSeconds)}
+            onClick={()=>mediaControlsRef.current?.previous()}><img className="transport-glyph previous-glyph"
+              src="/icons/skip-previous.svg" alt=""/></button>
           <button type="button" className="play-toggle"
             aria-label={["error","blocked"].includes(session.phase)?"Retry playback":
               ["playing","buffering"].includes(session.phase)?"Pause":"Play"}
@@ -2383,7 +2392,7 @@ export function App() {
             value={Math.min(session.positionSeconds,session.durationSeconds||1)}
             disabled={!session.durationSeconds}
             onChange={e=>player.current?.seek(Number(e.target.value))}/>
-          <span>{formatClock(session.durationSeconds||0)}</span>
+          <span>{expandedPlayer && session.durationSeconds ? "−"+formatClock(Math.max(0,session.durationSeconds-session.positionSeconds)) : formatClock(session.durationSeconds||0)}</span>
         </div>
       </div>
       <div className="player-actions">
@@ -2455,8 +2464,11 @@ export function App() {
                 onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex,session.requestId);
                 }}/>
-            : <div className="in-app-player-loading" role="status">
-              <img src="/brand/breezze-symbol-white.svg" alt=""/>
+            : <div className={"in-app-player-loading"+(expandedPlayer && session.mode==="audio"?" now-playing-preparing":"")} role="status">
+              {expandedPlayer && session.mode==="audio" ? <div className="audio-visualization">
+                <ArtworkImage className={active.artwork?"now-cover":"now-mark"} src={active.artwork || "/brand/breezze-symbol-white.svg"}
+                  sizes="(max-width:850px) 85vw, 620px" loading="eager" alt=""/>
+              </div> : <img src="/brand/breezze-symbol-white.svg" alt=""/>}
               <p>Preparing playback inside Breezze…</p>
             </div>}
         {activeCandidate?.credits && <p className="recording-credit">
