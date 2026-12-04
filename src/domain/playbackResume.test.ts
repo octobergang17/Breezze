@@ -113,3 +113,16 @@ test("visibility restore never plays or flushes; hidden, teardown and freeze are
   dispose();host.dispatchEvent(new Event("pagehide"));doc.dispatchEvent(new Event("freeze"));
   assert.equal(flushes,3);
 });
+
+test("rewinding to the start clears old progress without clearing another recording",()=>{
+  const {store}=fixture();
+  const writer=new PlaybackCheckpointWriter(store);
+  writer.observe("profile",first,row(20),[first,second],first.id,now);
+  writer.observe("profile",first,row(24),[first,second],first.id,now+1000);
+  writer.observe("profile",first,row(0.3,"paused"),[first,second],first.id,now+2000);
+  writer.flush(now+2100);
+  assert.equal(loadPlaybackCheckpoint("profile",store,now+2100),null);
+  writer.observe("profile",first,row(20),[first,second],first.id,now+2200);
+  writer.observe("profile",second,row(0.3,"paused",second.id),[first,second],second.id,now+2300);
+  assert.equal(loadPlaybackCheckpoint("profile",store,now+2300)?.track.id,first.id);
+});

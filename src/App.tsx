@@ -988,13 +988,19 @@ export function App() {
   }
   async function deleteOfflineFile(entry:OfflineMediaEntry) {
     if(!window.confirm("Permanently remove this local file from this device?"))return;
+    const deletingRequestId=requestSeq.current;
     setOfflineBusy(true);setOfflineError(null);
     try{
       await removeLocalMedia(entry.id,profile.id);
-      if(active?.id===entry.id){
+      checkpointWriter.complete(profile.id,entry.id);
+      setSavedPlayback(snapshot=>snapshot?.track.id===entry.id?null:snapshot);
+      setQueue(current=>current.filter(track=>track.id!==entry.id));
+      if(active?.id===entry.id&&requestSeq.current===deletingRequestId){
         ++requestSeq.current;
         playbackAbort.current?.abort();playbackRoute.current=null;
-        setPlayerId(null);setActive(null);setQueue([]);setQueueCursorId(null);
+        transition.stop();setWorking(false);
+        setPlayerId(null);setCandidates([]);setActive(null);setQueue([]);setQueueCursorId(null);
+        setShowQueue(false);setExpandedPlayer(false);setShowLyrics(false);
         setSession({...idleSession});
         if(offlineBlobUrlRef.current){
           URL.revokeObjectURL(offlineBlobUrlRef.current);

@@ -48,4 +48,16 @@ test("a real local recording keeps its queue and position, but never autoplays o
   await expect.poll(()=>audio.evaluate(media=>media.currentTime)).toBeGreaterThanOrEqual(7);
   await page.getByRole("button",{name:"Show queue"}).click();
   await expect(page.getByRole("dialog",{name:"Now Playing queue"})).toContainText("Queue fixture");
+  await page.getByRole("button",{name:"Close queue"}).click();
+  if(await transport.getAttribute("aria-label")==="Pause")await transport.click();
+  await expect(page.locator(".player-status")).toContainText("Playback: paused");
+  await page.getByRole("button",{name:"Minimize Now Playing",exact:true}).first().click();
+  await nav.getByRole("button",{name:"Library",exact:true}).click();
+  await page.locator(".platform-library-tabs").getByRole("button",{name:"Offline files",exact:true}).click();
+  page.once("dialog",dialog=>dialog.accept());
+  await page.getByRole("button",{name:"Delete local file Resume fixture"}).click();
+  await expect(page.locator(".offline-library-row")).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByRole("button",{name:/Resume Resume fixture at/})).toHaveCount(0);
+
 });

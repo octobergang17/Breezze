@@ -83,13 +83,20 @@ export function restoreQueue<T extends { id: string }>(
 ): T[] {
   const source = provider.some(track => track.id === selected.id) && provider.length > 1
     ? provider : discovered;
+  const limit = Number.isSafeInteger(max) ? Math.max(1, max) : 100;
   const result: T[] = [], seen = new Set<string>();
+  let selectedIndex = -1;
   for (const track of source) {
     if (!track || typeof track.id !== "string" || seen.has(track.id)) continue;
     seen.add(track.id);
+    if (track.id === selected.id) selectedIndex = result.length;
     result.push(track);
-    if (result.length >= max) break;
   }
-  if (!seen.has(selected.id)) result.unshift(selected);
-  return result;
+  if (selectedIndex === -1) return [selected, ...result.slice(0, limit - 1)];
+  // Keep the first window for early tracks. Near or beyond its edge, move
+  // the window around the selection instead of jumping to unrelated tracks.
+  const start = selectedIndex >= limit - 1 && result.length > limit
+    ? Math.min(Math.max(0, selectedIndex - Math.floor((limit - 1) / 2)), result.length - limit)
+    : 0;
+  return result.slice(start, start + limit);
 }
