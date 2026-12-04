@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { addLocalProfile, addPlaylistTrack, clearHistory, completeOnboarding,
   createPlaylist, currentProfile, emptyLibrary, followArtist, markActivityRead,
   recordPlay, recordListeningSignal, removePlaylistTrack, sanitizeLibrary, setPlaylistCover,
-  setPreference, setProfileName, switchLocalProfile, toggleFavorite, toggleInterest,
+  setPreference, setProfileName, setProfileAvatar, switchLocalProfile, toggleFavorite, toggleInterest,
   toggleSpeedDialPin } from "./localLibrary.ts";
 const song = { id: "dQw4w9WgXcQ", title: "From provider", artist: "Real artist", artwork: null };
 test("profile account switching isolates history, favorites and playlists", () => {
@@ -175,4 +175,19 @@ test("editing a profile name leaves other profiles and libraries unchanged",()=>
   assert.equal(currentProfile(state).favorites.length,0);
   assert.equal(currentProfile(switchLocalProfile(state,original)).favorites.length,1);
   assert.notEqual(currentProfile(switchLocalProfile(state,original)).name,"Updated");
+});
+
+test("profile avatars are bounded, sanitized, resettable and isolated",()=>{
+  const image="data:image/webp;base64,YWJj";
+  let state=setProfileAvatar(emptyLibrary(),image);
+  const first=state.activeId;
+  assert.equal(currentProfile(sanitizeLibrary(state)).avatar,image);
+  assert.equal(setProfileAvatar(state,"https://external.invalid/avatar"),state);
+  assert.equal(setProfileAvatar(state,"data:image/png;base64,"+"A".repeat(120001)),state);
+  state=addLocalProfile(state,"Other");
+  assert.equal(currentProfile(state).avatar,undefined);
+  state=switchLocalProfile(state,first);
+  assert.equal(currentProfile(state).avatar,image);
+  assert.equal(currentProfile(setProfileAvatar(state,null)).avatar,undefined);
+  assert.equal(currentProfile(sanitizeLibrary({...state,profiles:[{...currentProfile(state),avatar:"javascript:alert(1)"}]})).avatar,undefined);
 });
