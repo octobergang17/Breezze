@@ -1634,3 +1634,20 @@
 .breezze-experience .collection-track .track-row {width:100%;min-width:0}
 .breezze-experience .collection-track:has(.is-active) .collection-track-number {color:#fff;font-weight:700}
 @media(max-width:480px){.breezze-experience .collection-track{grid-template-columns:18px minmax(0,1fr);gap:4px}}
+
+/* Full-screen playback utilities and accessible synchronized lyrics. */
+.breezze-experience[data-shell] .player.expanded .player-actions {grid-template-columns:repeat(4,minmax(44px,1fr))}
+.breezze-experience .player.expanded .shuffle-upcoming {grid-row:2;grid-column:1}
+.breezze-experience .player.expanded .loop-button[aria-pressed="true"] {background:#ffffff24;border-radius:12px}
+.breezze-experience .lyrics-follow-controls {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0 16px;font-size:13px;color:#ccc}
+.breezze-experience .lyric-lines {overscroll-behavior:contain;padding-block:12px}
+.breezze-experience .lyric-lines .lyric-line {display:block;width:100%;text-align:left;font:inherit;font-size:clamp(20px,4vw,32px);font-weight:650;line-height:1.35;letter-spacing:-.02em;color:#aaa;background:transparent;border:0;border-radius:10px;padding:12px 8px;margin:0 0 4px;transition:color .2s ease,background .2s ease}
+.breezze-experience .lyric-lines button.lyric-line:hover {background:#ffffff0e;color:white}
+.breezze-experience .lyric-lines .current-line {color:#fff;text-shadow:0 0 20px #ffffff25}
+.breezze-experience .library-song-tools {display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin:0 0 16px}
+.breezze-experience .library-song-tools label {min-width:0;flex:1;margin:0}
+.breezze-experience .library-song-tools label:last-child {flex:0 1 170px}
+.breezze-experience .library-song-tools :is(input,select) {display:block;width:100%;min-height:44px;margin:6px 0 0;background:#171717;border:1px solid #444;color:white;border-radius:10px;padding:8px 12px}
+.breezze-experience.reduce-motion .lyric-lines .lyric-line {transition:none}
+@media(max-width:480px){.breezze-experience .library-song-tools label:last-child{flex:1 1 120px}.breezze-experience .lyrics-follow-controls{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){.breezze-experience .lyric-lines .lyric-line {transition:none}}
