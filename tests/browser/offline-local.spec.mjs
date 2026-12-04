@@ -85,6 +85,18 @@ test("own audio file persists offline and plays only inside Breezze",async({page
   const lyricsButton=page.getByRole("button",{name:"Show lyrics"});
   await lyricsButton.click();
   await expect(page.getByRole("button",{name:"Close lyrics"})).toBeFocused();
+  const lyrics=page.getByRole("dialog",{name:/^Lyrics for /});
+  await expect(lyrics.locator(".lyrics-fullscreen")).toBeVisible();
+  await expect(lyrics.getByRole("button",{name:"Previous song in lyrics"})).toBeVisible();
+  await expect(lyrics.getByRole("button",{name:"Next song in lyrics"})).toBeVisible();
+  await lyrics.getByRole("button",{name:"Minimize lyrics"}).click();
+  await expect(lyrics.locator(".lyrics-fullscreen")).toHaveCount(0);
+  await lyrics.getByRole("button",{name:"Expand lyrics"}).click();
+  await expect(lyrics.locator(".lyrics-fullscreen")).toBeVisible();
+  await lyrics.getByRole("button",{name:"Play in lyrics"}).click();
+  await expect.poll(()=>audio.evaluate(element=>element.paused)).toBe(false);
+  await lyrics.getByRole("button",{name:"Pause in lyrics"}).click();
+  await expect.poll(()=>audio.evaluate(element=>element.paused)).toBe(true);
   await page.keyboard.press("Escape");
   await expect(lyricsButton).toBeFocused();
   await expect(page.getByRole("button",{name:"Minimize Now Playing",exact:true})).toBeVisible();
