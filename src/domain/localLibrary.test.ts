@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addLocalProfile, addPlaylistTrack, clearHistory, completeOnboarding,
   createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, emptyLibrary, followArtist, markActivityRead,
-  recordPlay, recordListeningSignal, removePlaylistTrack, sanitizeLibrary, setPlaylistCover,
+  recordPlay, recordListeningSignal, removePlaylistTrack, setPlaylistDescription, reorderPlaylistTrack, duplicatePlaylist, sanitizeLibrary, setPlaylistCover,
   setPreference, setPlaybackVolume, setPlaybackRepeat, setProfileName, setProfileAvatar, switchLocalProfile, toggleFavorite, toggleInterest,
   toggleSpeedDialPin } from "./localLibrary.ts";
 const song = { id: "dQw4w9WgXcQ", title: "From provider", artist: "Real artist", artwork: null };
@@ -242,4 +242,37 @@ test("invalid persisted playback values are ignored or bounded",()=>{
   const restored=sanitizeLibrary({...state,profiles:[{...profile,preferences:{...profile.preferences,volume:1000,repeatMode:"invalid"}}]});
   assert.equal(currentProfile(restored).preferences.volume,100);
   assert.equal(currentProfile(restored).preferences.repeatMode,undefined);
+});
+
+test("playlist editing preserves identities, order and original playlist when duplicated",()=>{
+  let state=createPlaylist(emptyLibrary(),"Original");
+  const id=currentProfile(state).playlists[0].id;
+  const second={...song,id:"jNQXAC9IVRw",title:"Second"};
+  state=addPlaylistTrack(addPlaylistTrack(state,id,song),id,second);
+  assert.equal(reorderPlaylistTrack(state,id,song.id,-1),state);
+  state=reorderPlaylistTrack(state,id,second.id,-1);
+  state=setPlaylistDescription(state,id,"  My study mix  ");
+  state=createPlaylistFolder(state,"Study");
+  state=movePlaylistToFolder(state,id,currentProfile(state).folders![0].id);
+  state=duplicatePlaylist(state,id);
+  const [source,copy]=currentProfile(state).playlists;
+  assert.notEqual(source.id,copy.id);
+  assert.equal(copy.name,"Original (copy)");
+  assert.equal(copy.folderId,source.folderId);
+  assert.equal(copy.description,"My study mix");
+  assert.deepEqual(copy.trackIds,[second.id,song.id]);
+  state=removePlaylistTrack(state,copy.id,second.id);
+  assert.deepEqual(currentProfile(state).playlists[0].trackIds,[second.id,song.id]);
+  assert.equal(currentProfile(sanitizeLibrary(state)).playlists[0].description,"My study mix");
+  assert.equal(currentProfile(setPlaylistDescription(state,id,"")).playlists[0].description,undefined);
+});
+test("playlist descriptions are bounded and edits cannot target another profile",()=>{
+  let state=createPlaylist(emptyLibrary(),"Private");
+  const id=currentProfile(state).playlists[0].id;
+  state=setPlaylistDescription(state,id,"a".repeat(900));
+  assert.equal(currentProfile(state).playlists[0].description!.length,500);
+  state=addLocalProfile(state,"Other");
+  assert.equal(duplicatePlaylist(state,id),state);
+  assert.equal(setPlaylistDescription(state,id,"changed"),state);
+  assert.equal(reorderPlaylistTrack(state,id,song.id,1),state);
 });
