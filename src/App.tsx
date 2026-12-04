@@ -86,10 +86,11 @@ function Cover({ track }: { track: Track }) {
 const Recap = lazy(() => import("./ui/Recap").then(module => ({ default: module.Recap })));
 const CloudAccountPanel = lazy(() => import("./cloud/CloudAccountPanel").then(module => ({ default: module.CloudAccountPanel })));
 
-function TrackRow({ track, active, onPlay, onLike, liked, onCheck, checking }: {
+function TrackRow({ track, active, onPlay, onLike, liked, onCheck, checking, onPin, pinned }: {
   track: Track; active: boolean; onPlay: (track: Track) => void;
   onLike?: (track: Track) => void; liked?: boolean;
   onCheck?: (track: Track) => void; checking?: boolean;
+  onPin?: (track:Track)=>void; pinned?: boolean;
 }) {
   return <div className={"track-row" + (active ? " is-active" : "")}>
     <button type="button" className="track-main" onClick={() => onPlay(track)}
@@ -102,6 +103,7 @@ function TrackRow({ track, active, onPlay, onLike, liked, onCheck, checking }: {
     {onLike && <button type="button" className="icon-plain" onClick={() => onLike(track)}
       aria-pressed={liked??false} aria-label={liked ? "Remove from Liked Songs" : "Add to Liked Songs"}>
       <Glyph name={liked ? "heart-filled" : "heart"}/></button>}
+    {onPin && <button type="button" className="icon-plain" onClick={()=>onPin(track)} aria-pressed={pinned??false} aria-label={(pinned?"Unpin ":"Pin ")+track.title+" to Speed Dial"}><Glyph name="pin"/></button>}
     {track.duration && <span className="duration">{track.duration}</span>}
   </div>;
 }
@@ -2226,7 +2228,7 @@ export function App() {
           {providerPlaylistDetail.tracks.length>1&&<button type="button" className="action"
             onClick={()=>playAutoMix(providerPlaylistDetail.tracks,{id:detailTarget!.id,name:providerPlaylistDetail.title})}>Play AutoMix</button>}
           <section className="vertical-results collection-tracklist" aria-label="Playlist tracklist"><h2>Tracklist</h2>
-            {providerPlaylistDetail.tracks.map((song,index)=><div className="collection-track" key={song.id+"-"+index}><span className="collection-track-number" aria-hidden="true">{index+1}</span><TrackRow track={song} active={active?.id===song.id} liked={likedIds.has(song.id)} onLike={t=>apply(l=>toggleFavorite(l,t))} onPlay={t=>void play(t,0,false,providerPlaylistDetail.tracks,true,"audio","primary",{id:detailTarget!.id,name:providerPlaylistDetail.title})}/></div>)}
+            {providerPlaylistDetail.tracks.map((song,index)=><div className="collection-track" key={song.id+"-"+index}><span className="collection-track-number" aria-hidden="true">{index+1}</span><TrackRow track={song} active={active?.id===song.id} liked={likedIds.has(song.id)} onLike={t=>apply(l=>toggleFavorite(l,t))} onPin={togglePin} pinned={pinnedIds.has(song.id)} onPlay={t=>void play(t,0,false,providerPlaylistDetail.tracks,true,"audio","primary",{id:detailTarget!.id,name:providerPlaylistDetail.title})}/></div>)}
             {!providerPlaylistDetail.tracks.length&&<p className="empty">No tracks available for this playlist.</p>}
           </section>
         </>:detailError?<div className="platform-detail-failure" role="alert">
