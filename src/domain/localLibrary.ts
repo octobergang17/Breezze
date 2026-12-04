@@ -16,6 +16,7 @@ export interface SavedAlbum {
 }
 export interface PlaylistFolder { id:string; name:string; }
 export interface LibraryPlaylist {
+  description?: string;
   folderId?: string;
   id: string;
   name: string;
@@ -352,6 +353,31 @@ export function addPlaylistTrack(library: LocalLibrary, playlistId: string, trac
     savedTracks: [track, ...p.savedTracks.filter(t => t.id !== track.id)].slice(0, 1000),
   }));
 }
+export function setPlaylistDescription(library:LocalLibrary,playlistId:string,description:string):LocalLibrary {
+  const target=currentProfile(library).playlists.find(list=>list.id===playlistId);
+  if(!target)return library;
+  const value=max(description,500);
+  if((target.description??"")===value)return library;
+  return updateActive(library,p=>({...p,playlists:p.playlists.map(list=>{
+    if(list.id!==playlistId)return list;
+    const {description:old,...rest}=list;
+    return value?{...rest,description:value}:rest;
+  })}));
+}
+export function reorderPlaylistTrack(library:LocalLibrary,playlistId:string,trackId:string,direction:-1|1):LocalLibrary {
+  const target=currentProfile(library).playlists.find(list=>list.id===playlistId);
+  if(!target||(direction!==-1&&direction!==1))return library;
+  const from=target.trackIds.indexOf(trackId),to=from+direction;
+  if(from<0||to<0||to>=target.trackIds.length)return library;
+  const ids=[...target.trackIds];[ids[from],ids[to]]=[ids[to],ids[from]];
+  return updateActive(library,p=>({...p,playlists:p.playlists.map(list=>list.id===playlistId?{...list,trackIds:ids}:list)}));
+}
+export function duplicatePlaylist(library:LocalLibrary,id:string):LocalLibrary {
+  const profile=currentProfile(library),source=profile.playlists.find(list=>list.id===id);
+  if(!source||profile.playlists.length>=150)return library;
+  const name=max(source.name,73)+" (copy)";
+  return updateActive(library,p=>({...p,playlists:[...p.playlists,{...source,id:generateId(),name,trackIds:[...source.trackIds],createdAt:Date.now()}]}));
+}
 export function removePlaylistTrack(library: LocalLibrary, playlistId: string, trackId: string): LocalLibrary {
   return updateActive(library, p => ({ ...p, playlists: p.playlists.map(x => x.id === playlistId ?
     { ...x, trackIds: x.trackIds.filter(id => id !== trackId) } : x) }));
@@ -427,6 +453,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
     playlists: Array.isArray(p.playlists) ? p.playlists.filter(x => x && typeof x.id === "string" &&
       typeof x.name === "string" && Array.isArray(x.trackIds)).slice(0, 150).map(x => ({
       id: x.id, name: max(x.name, 80),
+      ...(typeof x.description==="string"&&max(x.description,500)?{description:max(x.description,500)}:{}),
       ...(folders.some(f=>f.id===x.folderId)?{folderId:x.folderId}:{}),
       trackIds: x.trackIds.filter((id: string) => typeof id === "string" && validVideoId(id)).slice(0, 1000),
       customCover: typeof x.customCover === "string" && x.customCover.length < 360000 &&
