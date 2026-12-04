@@ -467,3 +467,27 @@ test("playlist folders create, move, rename and delete without deleting playlist
   await page.getByRole("group",{name:"Filter playlists by folder"}).getByRole("button",{name:"Unfiled",exact:true}).click();
   await expect(page.locator(".playlist-grid").getByRole("button",{name:/Deep work/})).toBeVisible();
 });
+
+test("playback preferences persist after reload and remain isolated per listener",async({page})=>{
+  await page.setViewportSize({width:1024,height:850});
+  await installMockCatalog(page);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  const profile=page.getByRole("button",{name:"Open profile and settings"});
+  await profile.click();
+  const repeat=page.locator("#profile-playback select");
+  await repeat.selectOption("all");
+  const volume=page.getByRole("slider",{name:"Saved playback volume"});
+  await volume.fill("42");
+  await expect(volume).toHaveValue("42");
+  await page.reload();
+  await profile.click();
+  await expect(repeat).toHaveValue("all");
+  await expect(volume).toHaveValue("42");
+  await page.getByLabel("New local profile (up to 5)").fill("Second listener");
+  await page.getByRole("button",{name:"Add",exact:true}).click();
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await profile.click();
+  await expect(repeat).toHaveValue("off");
+  await expect(volume).toHaveValue("100");
+});
