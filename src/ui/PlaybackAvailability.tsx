@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { isOpenRecording } from "../domain/providerTrackId";
+import { isOpenRecording, isIndependentAudioRecording } from "../domain/providerTrackId";
 import type { Track } from "../api/ytmusic";
 
 export type AudioEvidence = "source" | "playing" | "full" | "missing";
@@ -24,7 +24,7 @@ export function AvailabilityBadge({ id }: { id: string }) {
   if (audio === "source") labels.push("Audio source found");
   if (video === "playing") labels.push("Video available");
   if (!labels.length) {
-    if (audio === "missing" && (video === "blocked" || isOpenRecording(id))) labels.push("Unavailable");
+    if (audio === "missing" && (video === "blocked" || isIndependentAudioRecording(id))) labels.push("Unavailable");
     else if (audio === "missing") labels.push("Audio unavailable");
     else if (video === "blocked") labels.push("Video unavailable");
   }
