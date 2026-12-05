@@ -18,3 +18,27 @@ export function openCatalogPreview(source:OpenSearchSource,tracks:readonly Track
   }
   return results;
 }
+
+
+/** Merge independent catalog results into one queue without treating a similar
+ * title/artist as proof that two recordings are the same master. Interleave
+ * by provider rank; every provider keeps its original opaque track identity. */
+export function unifiedCatalogTracks(
+  youtube:readonly Track[],
+  archive:readonly Track[],
+  commons:readonly Track[],
+):Track[]{
+  const groups=[youtube.filter(t=>/^[A-Za-z0-9_-]{11}$/.test(t.id)),
+    archive.filter(t=>isArchiveTrackId(t.id)),commons.filter(t=>isCommonsTrackId(t.id))];
+  const result:Track[]=[];
+  const seen=new Set<string>();
+  const max=Math.max(...groups.map(group=>group.length));
+  for(let i=0;i<max;i++){
+    for(const group of groups){
+      const track=group[i];
+      if(!track||seen.has(track.id))continue;
+      seen.add(track.id);result.push(track);
+    }
+  }
+  return result;
+}
