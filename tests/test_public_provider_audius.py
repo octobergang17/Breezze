@@ -8,7 +8,8 @@ from services.ytmusicapi_gateway.audius_public import PublicAudiusSource
 
 def row(**updates):
     return {"id": "abc123", "title": "Fixture recording", "user": {"name": "Fixture artist"},
-            "is_available": True, "is_stream_gated": False, "is_unlisted": False,
+            "is_available": True, "is_streamable": True, "access": {"stream": True},
+            "is_stream_gated": False, "is_unlisted": False,
             "is_delete": False, "is_scheduled_release": False, "duration": 120,
             "isrc": "USABC2600001", **updates}
 
@@ -40,7 +41,8 @@ class PublicProviderTests(unittest.TestCase):
         self.assertFalse(playback["offlineAuthorized"])
         self.assertEqual(len(self.calls), 1)
         for restricted in (row(is_available=False), row(is_stream_gated=True),
-                           row(is_unlisted=True), row(is_delete=True),
+                           row(is_unlisted=True), row(is_delete=True), row(is_streamable=False),
+                           row(access={"stream": False}), row(allowed_api_keys=[]),
                            row(is_scheduled_release=True), row(allowed_api_keys=["key"]),
                            row(access_authorities=["address"]), row(stream_conditions={"gate": True}),
                            row(id="other")):
