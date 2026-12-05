@@ -420,7 +420,7 @@ export function App() {
   const [searchProvider,setSearchProvider] = useState<SearchMusicProvider|"all">("all");
   const youtubeSearch=searchProvider==="ytmusic"||searchProvider==="all";
   const [openMatches,setOpenMatches]=useState<{
-    key:string; sources:Partial<Record<OpenSearchSource,{status:"loading"|"ready"|"unavailable";tracks:Track[]}>>;
+    key:string; sources:Partial<Record<OpenSearchSource,{status:"loading"|"ready"|"unavailable";tracks:Track[];nextPage?:number|null;moreLoading?:boolean;moreError?:boolean}>>;
   }>({key:"",sources:{}});
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
@@ -479,7 +479,7 @@ export function App() {
   const [activeSuggestion,setActiveSuggestion] = useState(-1);
   const immediateSearch=useRef("");
   const searchWork=useRef<{
-    key:string;start:()=>void;loadNext:(nextPage:number)=>void;
+    key:string;start:()=>void;loadNext:(nextPage:number)=>void;loadArchiveNext:()=>void;
   }|null>(null);
   const searchListId=useId();
   const [searchError,setSearchError] = useState<string|null>(null);
@@ -972,6 +972,7 @@ export function App() {
     const controller=new AbortController();
     const {signal}=controller;
     let started=false,paging=false,nextPage:number|null=null;
+    let archivePaging=false,archiveNext:number|null=null;
     setSearching(true);
     const requestPage=async(number:number)=>{
       if(category==="songs"){
@@ -991,6 +992,24 @@ export function App() {
       }
       setSearchNextPage(nextPage);
     };
+    type ArchiveRow=NonNullable<typeof openMatches.sources.internet_archive>;
+    const updateArchive=(change:(row:ArchiveRow)=>ArchiveRow)=>{
+      if(!signal.aborted)setOpenMatches(previous=>{
+        const row=previous.sources.internet_archive;
+        return previous.key===searchKey&&row?{key:searchKey,sources:{...previous.sources,internet_archive:change(row)}}:previous;
+      });
+    };
+    const loadArchiveNext=()=>{
+      if(signal.aborted||archivePaging||archiveNext===null)return;
+      const number=archiveNext;
+      archivePaging=true;updateArchive(row=>({...row,moreLoading:true,moreError:false}));
+      void searchOpenTracksPage(searchQuery,number,signal).then(page=>{
+        if(signal.aborted)return;
+        archiveNext=page.nextPage;
+        updateArchive(row=>({...row,tracks:appendDistinct(row.tracks,unifiedCatalogTracks([],page.items,[])),nextPage:archiveNext,moreLoading:false}));
+      }).catch(()=>updateArchive(row=>({...row,moreLoading:false,moreError:true})))
+        .finally(()=>{archivePaging=false;});
+    };
     const start=()=>{
       if(started||signal.aborted)return;
       started=true;
@@ -1006,12 +1025,17 @@ export function App() {
             if(!signal.aborted)setOpenMatches(previous=>previous.key===searchKey
               ? {key:searchKey,sources:{...previous.sources,[source]:{status,tracks}}} : previous);
           };
-          void (source==="internet_archive"
-            ? searchOpenTracksPage(searchQuery,1,signal).then(page=>page.items)
-            : musicProviders.search(source,searchQuery,signal))
-            .then(rows=>update("ready",source==="internet_archive"
-              ? unifiedCatalogTracks([],rows,[]) : unifiedCatalogTracks([],[],rows)))
-            .catch(()=>update("unavailable"));
+          if(source==="internet_archive"){
+            void searchOpenTracksPage(searchQuery,1,signal).then(page=>{
+              if(signal.aborted)return;
+              archiveNext=page.nextPage;
+              updateArchive(row=>({...row,status:"ready",tracks:unifiedCatalogTracks([],page.items,[]),nextPage:archiveNext}));
+            }).catch(()=>update("unavailable"));
+          }else{
+            void musicProviders.search(source,searchQuery,signal)
+              .then(rows=>update("ready",unifiedCatalogTracks([],[],rows)))
+              .catch(()=>update("unavailable"));
+          }
         }
       }
       void requestPage(1).then(()=>{
@@ -1038,7 +1062,7 @@ export function App() {
       });
     };
     const timer=window.setTimeout(start,350);
-    searchWork.current={key:searchKey,start,loadNext};
+    searchWork.current={key:searchKey,start,loadNext,loadArchiveNext};
     if(immediateSearch.current===searchQuery){
       immediateSearch.current="";
       start();
@@ -2035,7 +2059,7 @@ export function App() {
             onClick={()=>{setSearchProvider("internet_archive");setCategory("songs");}}>
             Open music · no login</button>
           <button type="button" aria-pressed={searchProvider==="wikimedia_commons"}
-            onClick={()=>{setSearchProvider("wikimedia_commons");setCategory("songs");}}>Wikimedia Commons · open license</button>
+            onClick={()=>{setSearchProvider("wikimedia_commons");setCategory("songs");}}>Commons · open license</button>
         </div>
         {searchProvider==="internet_archive"&&<label><input type="checkbox" checked={publicDomainOnly}
           onChange={event=>setPublicDomainOnly(event.target.checked)}/> Public domain and CC0 only</label>}
@@ -2060,7 +2084,7 @@ export function App() {
             {OPEN_SEARCH_SOURCES.map(source=>{
               const result=openMatches.sources[source];
               if(!result)return null;
-              const label=source==="internet_archive"?"Internet Archive":"Wikimedia Commons · open license";
+              const label=source==="internet_archive"?"Internet Archive":"Commons";
               return <div key={source} className="search-source-note">
                 {result.status==="loading"?<span role="status">Searching {label}…</span>:
                   result.status==="unavailable"?<span>{label} couldn’t be reached. Other results are still available.</span>:
@@ -2068,6 +2092,9 @@ export function App() {
                 {result.status!=="loading"&&<button className="action" type="button" onClick={()=>{
                   setSearchProvider(source);setCategory("songs");
                 }}>{result.status==="unavailable"?"Retry "+label:"Browse "+label}</button>}
+                {source==="internet_archive"&&result.nextPage!=null&&<button className="action" type="button" disabled={result.moreLoading} onClick={()=>{
+                  if(searchWork.current?.key===searchKey)searchWork.current.loadArchiveNext();
+                }}>{result.moreLoading?"Loading more open recordings…":result.moreError?"Retry open recordings page":"Load more open recordings"}</button>}
               </div>;
             })}
           </section>}
