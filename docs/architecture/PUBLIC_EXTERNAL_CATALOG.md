@@ -9,16 +9,22 @@ bounded response size and no redirect following.
 
 ## Development only
 
-Set BREEZZE_ENABLE_PUBLIC_EXTERNAL_CATALOG=1 in a local gateway after reviewing
-the provider's API terms and Open Music License. The default is disabled.
+After reviewing the provider's API terms and Open Music License, set
+BREEZZE_ENABLE_PUBLIC_EXTERNAL_CATALOG=1 in a local gateway and
+VITE_BREEZZE_ENABLE_PUBLIC_EXTERNAL_CATALOG=1 in the local client build.
+Both flags default to disabled. Do not set either in protected production.
 
 - GET /v1/external-tracks/search?q=instrumental&page=1&pageSize=12
 - GET /v1/external-tracks/{id}
 
 The second route returns a descriptor, not bytes or verified audible playback.
-Clients must use the official provider media endpoint and honor errors/access
-conditions. No UI or native player wiring is included in this change. Review
-CSP, redirect/media delivery requirements, terms, attribution, observability and
+The opt-in client validates the exact provider ID and official stream endpoint,
+adds the source to all-catalog song search and independent paging, and uses
+Breezze's existing audio player, queue, local library and runtime diagnostics.
+No user credentials or offline download grant is supplied. Existing default
+builds do not expose this provider. Fixture browser acceptance is available via
+npx playwright test --config=playwright.external.config.mjs. Review CSP,
+redirect/media delivery requirements, terms, attribution, observability and
 real device playback before enabling for production. No catalog-size or
 commercial-music parity claim follows from this adapter.
 
