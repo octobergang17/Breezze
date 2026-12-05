@@ -35,9 +35,9 @@ import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
 import { selectPlatformShell } from "./domain/platformShell";
 import { bindPlaybackCheckpointLifecycle, loadPlaybackCheckpoint, PlaybackCheckpointWriter } from "./domain/playbackResume";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
-import { isOpenRecording,isCommonsTrackId } from "./domain/providerTrackId";
+import { isIndependentAudioRecording,isCommonsTrackId,isAudiusTrackId } from "./domain/providerTrackId";
 import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
-import { musicProviders } from "./api/musicProviders";
+import { musicProviders, publicExternalCatalogEnabled } from "./api/musicProviders";
 import { OPEN_SEARCH_SOURCES, unifiedCatalogTracks, type OpenSearchSource } from "./domain/federatedSearch";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
@@ -52,7 +52,7 @@ import { loadSpatialMode, saveSpatialMode, spatialAudioSupported } from "./playe
 import { AutoMixTransition } from "./player/autoMixTransition";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
 import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
-  searchSongs, searchCatalog, getSearchSuggestions, searchSongsPage, searchOpenTracksPage, searchCatalogPage, searchTasteSeed, type Shelf, type Track, type CatalogCard, type CatalogCategory,
+  searchSongs, searchCatalog, getSearchSuggestions, searchSongsPage, searchOpenTracksPage, searchExternalTracksPage, searchCatalogPage, searchTasteSeed, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
@@ -65,6 +65,8 @@ import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, complet
 type Page = AppPage;
 // Desktop workspace and mobile tab navigation deliberately have different
 // information architecture; neither duplicates unimplemented features.
+const ALL_CATALOG_SOURCES:readonly OpenSearchSource[]=publicExternalCatalogEnabled
+  ? [...OPEN_SEARCH_SOURCES,"audius"] : OPEN_SEARCH_SOURCES;
 const DESKTOP_NAV = DESKTOP_PAGES;
 const MOBILE_NAV = MOBILE_PAGES;
 const MOBILE_BREAKPOINT = 920;
@@ -479,7 +481,7 @@ export function App() {
   const [activeSuggestion,setActiveSuggestion] = useState(-1);
   const immediateSearch=useRef("");
   const searchWork=useRef<{
-    key:string;start:()=>void;loadNext:(nextPage:number)=>void;loadArchiveNext:()=>void;
+    key:string;start:()=>void;loadNext:(nextPage:number)=>void;loadIndependentNext:(source:"internet_archive"|"audius")=>void;
   }|null>(null);
   const searchListId=useId();
   const [searchError,setSearchError] = useState<string|null>(null);
@@ -490,11 +492,11 @@ export function App() {
   const allSongSearch=searchProvider==="all"&&category==="songs";
   const currentOpenSources=useMemo<typeof openMatches.sources>(()=>
     openMatches.key===searchKey?openMatches.sources:{},[openMatches,searchKey]);
-  const openSearchPending=allSongSearch&&OPEN_SEARCH_SOURCES.some(source=>
+  const openSearchPending=allSongSearch&&ALL_CATALOG_SOURCES.some(source=>
     !currentOpenSources[source]||currentOpenSources[source]?.status==="loading");
   const visibleSongs=useMemo(()=>allSongSearch
     ? unifiedCatalogTracks(searchReady?searchResults:[],
-      currentOpenSources.internet_archive?.tracks??[],currentOpenSources.wikimedia_commons?.tracks??[])
+      currentOpenSources.internet_archive?.tracks??[],currentOpenSources.wikimedia_commons?.tracks??[],currentOpenSources.audius?.tracks??[])
     : searchResults,[allSongSearch,searchReady,searchResults,currentOpenSources]);
   const showSearchLoading=hasSearch&&(!searchReady||searching)&&
     !(allSongSearch&&visibleSongs.length);
@@ -658,7 +660,7 @@ export function App() {
   // failure. Search stays inside Breezze and never declares a result playable.
   useEffect(()=>{
     const failed=active&&["blocked","error"].includes(session.phase);
-    if(!failed || !active || isOfflineMediaId(active.id) || isOpenRecording(active.id)) {
+    if(!failed || !active || isOfflineMediaId(active.id) || isIndependentAudioRecording(active.id)) {
       setRecoverySearch({forId:"",loading:false,results:[]});
       return;
     }
@@ -972,7 +974,8 @@ export function App() {
     const controller=new AbortController();
     const {signal}=controller;
     let started=false,paging=false,nextPage:number|null=null;
-    let archivePaging=false,archiveNext:number|null=null;
+    const independentPaging=new Set<"internet_archive"|"audius">();
+    const independentNext:Record<"internet_archive"|"audius",number|null>={internet_archive:null,"audius":null};
     setSearching(true);
     const requestPage=async(number:number)=>{
       if(category==="songs"){
@@ -980,7 +983,9 @@ export function App() {
           ? await searchSongsPage(searchQuery,number,signal)
           : searchProvider==="internet_archive"
             ? await searchOpenTracksPage(searchQuery,number,signal,publicDomainOnly)
-            : {items:await musicProviders.search(searchProvider,searchQuery,signal,publicDomainOnly),nextPage:null};
+            : searchProvider==="audius"
+              ? await searchExternalTracksPage(searchQuery,number,signal)
+              : {items:await musicProviders.search(searchProvider,searchQuery,signal,publicDomainOnly),nextPage:null};
         if(signal.aborted)return;
         setSearchResults(previous=>appendDistinct(number===1?[]:previous,result.items));
         nextPage=result.nextPage;
@@ -992,23 +997,29 @@ export function App() {
       }
       setSearchNextPage(nextPage);
     };
-    type ArchiveRow=NonNullable<typeof openMatches.sources.internet_archive>;
-    const updateArchive=(change:(row:ArchiveRow)=>ArchiveRow)=>{
+    type IndependentSource="internet_archive"|"audius";
+    type IndependentRow=NonNullable<typeof openMatches.sources.internet_archive>;
+    const independentPage=(source:IndependentSource,number:number)=>source==="internet_archive"
+      ? searchOpenTracksPage(searchQuery,number,signal)
+      : searchExternalTracksPage(searchQuery,number,signal);
+    const independentRows=(source:IndependentSource,items:Track[])=>source==="internet_archive"
+      ? unifiedCatalogTracks([],items,[]) : unifiedCatalogTracks([],[],[],items);
+    const updateIndependent=(source:IndependentSource,change:(row:IndependentRow)=>IndependentRow)=>{
       if(!signal.aborted)setOpenMatches(previous=>{
-        const row=previous.sources.internet_archive;
-        return previous.key===searchKey&&row?{key:searchKey,sources:{...previous.sources,internet_archive:change(row)}}:previous;
+        const row=previous.sources[source];
+        return previous.key===searchKey&&row?{key:searchKey,sources:{...previous.sources,[source]:change(row)}}:previous;
       });
     };
-    const loadArchiveNext=()=>{
-      if(signal.aborted||archivePaging||archiveNext===null)return;
-      const number=archiveNext;
-      archivePaging=true;updateArchive(row=>({...row,moreLoading:true,moreError:false}));
-      void searchOpenTracksPage(searchQuery,number,signal).then(page=>{
+    const loadIndependentNext=(source:IndependentSource)=>{
+      const number=independentNext[source];
+      if(signal.aborted||independentPaging.has(source)||number===null)return;
+      independentPaging.add(source);updateIndependent(source,row=>({...row,moreLoading:true,moreError:false}));
+      void independentPage(source,number).then(page=>{
         if(signal.aborted)return;
-        archiveNext=page.nextPage;
-        updateArchive(row=>({...row,tracks:appendDistinct(row.tracks,unifiedCatalogTracks([],page.items,[])),nextPage:archiveNext,moreLoading:false}));
-      }).catch(()=>updateArchive(row=>({...row,moreLoading:false,moreError:true})))
-        .finally(()=>{archivePaging=false;});
+        independentNext[source]=page.nextPage;
+        updateIndependent(source,row=>({...row,tracks:appendDistinct(row.tracks,independentRows(source,page.items)),nextPage:page.nextPage,moreLoading:false}));
+      }).catch(()=>updateIndependent(source,row=>({...row,moreLoading:false,moreError:true})))
+        .finally(()=>{independentPaging.delete(source);});
     };
     const start=()=>{
       if(started||signal.aborted)return;
@@ -1019,17 +1030,18 @@ export function App() {
         // Let each catalog publish independently; no slow provider holds the others.
         setOpenMatches({key:searchKey,sources:{
           internet_archive:{status:"loading",tracks:[]},wikimedia_commons:{status:"loading",tracks:[]},
+          ...(publicExternalCatalogEnabled?{"audius":{status:"loading" as const,tracks:[]}}:{}),
         }});
-        for(const source of OPEN_SEARCH_SOURCES){
+        for(const source of ALL_CATALOG_SOURCES){
           const update=(status:"ready"|"unavailable",tracks:Track[]=[])=>{
             if(!signal.aborted)setOpenMatches(previous=>previous.key===searchKey
               ? {key:searchKey,sources:{...previous.sources,[source]:{status,tracks}}} : previous);
           };
-          if(source==="internet_archive"){
-            void searchOpenTracksPage(searchQuery,1,signal).then(page=>{
+          if(source==="internet_archive"||source==="audius"){
+            void independentPage(source,1).then(page=>{
               if(signal.aborted)return;
-              archiveNext=page.nextPage;
-              updateArchive(row=>({...row,status:"ready",tracks:unifiedCatalogTracks([],page.items,[]),nextPage:archiveNext}));
+              independentNext[source]=page.nextPage;
+              updateIndependent(source,row=>({...row,status:"ready",tracks:independentRows(source,page.items),nextPage:page.nextPage}));
             }).catch(()=>update("unavailable"));
           }else{
             void musicProviders.search(source,searchQuery,signal)
@@ -1062,7 +1074,7 @@ export function App() {
       });
     };
     const timer=window.setTimeout(start,350);
-    searchWork.current={key:searchKey,start,loadNext,loadArchiveNext};
+    searchWork.current={key:searchKey,start,loadNext,loadIndependentNext};
     if(immediateSearch.current===searchQuery){
       immediateSearch.current="";
       start();
@@ -1188,7 +1200,7 @@ export function App() {
     }finally{setOfflineBusy(false)}
   }
   async function startSongRadio() {
-    if(!active||isOfflineMediaId(active.id)||isOpenRecording(active.id)||radioLoading)return;
+    if(!active||isOfflineMediaId(active.id)||isIndependentAudioRecording(active.id)||radioLoading)return;
     const currentId=active.id;
     const requestId=requestSeq.current;
     radioAbortRef.current?.abort();
@@ -1266,8 +1278,8 @@ export function App() {
     const previousRequestId=requestSeq.current;
     const requestId = ++requestSeq.current;
     if(stage!=="primary"&&active?.id===track.id)diagnostics.continueAttempt(previousRequestId,requestId);
-    else diagnostics.begin(requestId,isOfflineMediaId(track.id)?"local":isCommonsTrackId(track.id)
-      ?"wikimedia_commons":isOpenRecording(track.id)?"internet_archive":"ytmusic",intent==="tap"?"tap":"automatic");
+    else diagnostics.begin(requestId,isOfflineMediaId(track.id)?"local":isAudiusTrackId(track.id)?"audius":isCommonsTrackId(track.id)
+      ?"wikimedia_commons":isIndependentAudioRecording(track.id)?"internet_archive":"ytmusic",intent==="tap"?"tap":"automatic");
     playbackAbort.current?.abort();
     const resolveController = new AbortController();
     playbackAbort.current = resolveController;
@@ -1404,7 +1416,7 @@ export function App() {
   }
   const pairedModes = useRef<{audio:Track;video:Track} | null>(null);
   function switchRecordingMode(mode:"audio"|"video") {
-    if (!active || isOpenRecording(active.id) || mode === session.mode) return;
+    if (!active || isIndependentAudioRecording(active.id) || mode === session.mode) return;
     const pair = pairedModes.current;
     let target = active;
     if (pair && pair[session.mode].id === active.id) {
@@ -2060,6 +2072,8 @@ export function App() {
             Open music · no login</button>
           <button type="button" aria-pressed={searchProvider==="wikimedia_commons"}
             onClick={()=>{setSearchProvider("wikimedia_commons");setCategory("songs");}}>Wikimedia Commons · CC0</button>
+          {publicExternalCatalogEnabled&&<button type="button" aria-pressed={searchProvider==="audius"}
+            onClick={()=>{setSearchProvider("audius");setCategory("songs");}}>Audius</button>}
         </div>
         {searchProvider==="internet_archive"&&<label><input type="checkbox" checked={publicDomainOnly}
           onChange={event=>setPublicDomainOnly(event.target.checked)}/> Public domain and CC0 only</label>}
@@ -2081,10 +2095,10 @@ export function App() {
         {hasSearch&&searchProvider==="all"&&category==="songs"&&openMatches.key===searchKey&&
           <section className="vertical-results" aria-label="Catalog availability">
             <p className="search-source-note">Results from multiple catalogs. Different recordings keep their own identities.</p>
-            {OPEN_SEARCH_SOURCES.map(source=>{
+            {ALL_CATALOG_SOURCES.map(source=>{
               const result=openMatches.sources[source];
               if(!result)return null;
-              const label=source==="internet_archive"?"Internet Archive":"Wikimedia Commons · CC0";
+              const label=source==="internet_archive"?"Internet Archive":source==="audius"?"Audius":"Wikimedia Commons · CC0";
               return <div key={source} className="search-source-note">
                 {result.status==="loading"?<span role="status">Searching {label}…</span>:
                   result.status==="unavailable"?<span>{label} couldn’t be reached. Other results are still available.</span>:
@@ -2092,9 +2106,10 @@ export function App() {
                 {result.status!=="loading"&&<button className="action" type="button" onClick={()=>{
                   setSearchProvider(source);setCategory("songs");
                 }}>{result.status==="unavailable"?"Retry "+label:"Browse "+label}</button>}
-                {source==="internet_archive"&&result.nextPage!=null&&<button className="action" type="button" disabled={result.moreLoading} onClick={()=>{
-                  if(searchWork.current?.key===searchKey)searchWork.current.loadArchiveNext();
-                }}>{result.moreLoading?"Loading more open recordings…":result.moreError?"Retry open recordings page":"Load more open recordings"}</button>}
+                {(source==="internet_archive"||source==="audius")&&result.nextPage!=null&&<button className="action" type="button" disabled={result.moreLoading} onClick={()=>{
+                  if(searchWork.current?.key===searchKey)searchWork.current.loadIndependentNext(source);
+                }}>{source==="audius"?(result.moreLoading?"Loading Audius…":result.moreError?"Retry Audius page":"Load more Audius recordings"):
+                  result.moreLoading?"Loading more open recordings…":result.moreError?"Retry open recordings page":"Load more open recordings"}</button>}
               </div>;
             })}
           </section>}
@@ -2107,7 +2122,7 @@ export function App() {
           ? <LoadingRows label="Searching live music results"/>
           : <LoadingCards label="Searching live music results" circular={category==="artists"}/>):<>
           {category==="songs"?<div className="vertical-results">
-            <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"Songs · All sources":"Songs"}</h2>{visibleSongs.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
+            <h2>{searchProvider==="audius"?"Audius songs":searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"Songs · All sources":"Songs"}</h2>{visibleSongs.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
               onPlay={song=>void play(song,0,false,visibleSongs)} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
               onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}
             <p className="audio-check-message" role="status">{checkMessage}</p>
@@ -2643,14 +2658,14 @@ export function App() {
       <div className="video">
         <div className="media-mode-toolbar">
           {isOfflineMediaId(active.id)&&<span className="local-mode-label"><Glyph name="downloads"/> Local file</span>}
-          {isOpenRecording(active.id)&&<span className="local-mode-label">{isCommonsTrackId(active.id)?"Wikimedia Commons · CC0":"Internet Archive · open license"}</span>}
+          {isIndependentAudioRecording(active.id)&&<span className="local-mode-label">{isAudiusTrackId(active.id)?"Audius":isCommonsTrackId(active.id)?"Wikimedia Commons · CC0":"Internet Archive · open license"}</span>}
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
-            {!isOfflineMediaId(active.id)&&!isOpenRecording(active.id)&&<div className="recording-modes" role="group" aria-label="Recording format">
+            {!isOfflineMediaId(active.id)&&!isIndependentAudioRecording(active.id)&&<div className="recording-modes" role="group" aria-label="Recording format">
               {(["audio","video"] as const).map(mode=><button key={mode} type="button"
                 aria-pressed={session.mode===mode} onClick={()=>switchRecordingMode(mode)}>
                 <Glyph name={mode}/>{mode==="audio"?"Song":"Video"}</button>)}
             </div>}
-            {!isOfflineMediaId(active.id)&&!isOpenRecording(active.id)&&<button type="button"
+            {!isOfflineMediaId(active.id)&&!isIndependentAudioRecording(active.id)&&<button type="button"
               className="mode-switch" disabled={radioLoading}
               onClick={()=>void startSongRadio()}>
               <Glyph name="radio"/> {radioLoading?"Loading radio…":"Start song radio"}
