@@ -34,10 +34,11 @@ test("default cross-catalog search doesn't wait for YouTube to play an open reco
     await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
     await expect(page.getByRole("button",{name:"All sources"})).toHaveAttribute("aria-pressed","true");
     await page.getByLabel("Search music",{exact:true}).fill("Open fixture");
-    const section=page.getByRole("region",{name:"Open recordings"});
+    const section=page.getByRole("region",{name:"Catalog availability"});
     await expect(section.getByText(/Commons.*couldn’t be reached/)).toBeVisible();
-    await expect(page.getByRole("status",{name:"Searching live music results"})).toBeVisible();
-    await section.getByRole("button",{name:"Play Open fixture by Fixture artist"}).click();
+    await expect(page.getByText("Searching YouTube Music…",{exact:true})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Songs · All sources"})).toBeVisible();
+    await page.getByRole("button",{name:"Play Open fixture by Fixture artist"}).click();
     const audio=page.locator(".breezze-native-surface audio");
     await expect(audio).toHaveAttribute("src",url);
     await expect.poll(()=>audio.evaluate(e=>e.currentTime)).toBeGreaterThan(0.1);
