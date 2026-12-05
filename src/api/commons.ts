@@ -8,6 +8,7 @@ interface Recording {
   url: string;
   mime: string;
   size: number;
+  licenseUrl: string;
 }
 
 interface FileInfo {
@@ -19,6 +20,12 @@ interface FileInfo {
 }
 
 const cc0License = "https://creativecommons.org/publicdomain/zero/1.0/";
+const byLicense = "https://creativecommons.org/licenses/by/4.0/";
+function acceptedLicense(value:unknown):string|null {
+  if(typeof value!=="string")return null;
+  const match=value.match(/^https?:\/\/creativecommons\.org\/(publicdomain\/zero\/1\.0|licenses\/by\/4\.0)(?:\/deed\.[a-z]{2,3}(?:[-_][a-zA-Z]{2,8})?)?\/?$/);
+  return match ? (match[1]==="licenses/by/4.0"?byLicense:cc0License) : null;
+}
 const audioFormats = new Set(["audio/ogg", "audio/mpeg", "audio/flac", "audio/wav"]);
 
 async function recordings(selector: Record<string, string>, signal?: AbortSignal): Promise<Recording[]> {
@@ -39,15 +46,16 @@ async function recordings(selector: Record<string, string>, signal?: AbortSignal
     if (!isCommonsTrackId(id) || !page?.title?.startsWith("File:") || !info) continue;
     // Commons also serves Ogg audio and video using a shared container MIME.
     const mime = info.mime === "application/ogg" && info.mediatype === "AUDIO" ? "audio/ogg" : info.mime;
-    const license = info.extmetadata?.LicenseUrl?.value;
+    const license = acceptedLicense(info.extmetadata?.LicenseUrl?.value);
     if (typeof mime !== "string" || !audioFormats.has(mime) ||
         typeof info.url !== "string" || !info.url.startsWith("https://upload.wikimedia.org/") ||
         typeof info.size !== "number" || !Number.isSafeInteger(info.size) || info.size <= 0 ||
-        typeof license !== "string" || !/^https?:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0(?:\/deed\.[a-z]{2,3}(?:[-_][a-zA-Z]{2,8})?)?\/?$/.test(license)) continue;
+        !license) continue;
 
     const credit = info.extmetadata?.Artist?.value;
     const artist = typeof credit === "string" ? credit.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) : "";
-    result.push({ id, artist: artist || "Unknown artist", title: page.title.slice(5), url: info.url, mime, size: info.size });
+    if(license===byLicense&&!artist)continue;
+    result.push({ id, artist: artist || "Unknown artist", title: page.title.slice(5), url: info.url, mime, size: info.size, licenseUrl:license });
   }
   return result;
 }
@@ -55,8 +63,14 @@ async function recordings(selector: Record<string, string>, signal?: AbortSignal
 export async function searchCommonsRecordings(query: string, signal?: AbortSignal) {
   const term = query.trim();
   if (!term || term.length > 120) return [];
-  // Search the structured CC0 license first, then validate the license again per file.
-  return recordings({ generator: "search", gsrnamespace: "6", gsrsearch: term + " filetype:audio haswbstatement:P275=Q6938433", gsrlimit: "50" }, signal);
+  // Search both structured license categories independently and revalidate
+  // each file. A failed branch cannot erase the other branch's results.
+  const results=await Promise.allSettled(["Q6938433","Q20007257"].map(license=>
+    recordings({generator:"search",gsrnamespace:"6",gsrsearch:term+" filetype:audio haswbstatement:P275="+license,gsrlimit:"25"},signal)));
+  signal?.throwIfAborted();
+  const successful=results.filter(row=>row.status==="fulfilled");
+  if(!successful.length)throw new Error("Wikimedia Commons could not load recordings.");
+  return [...new Map(successful.flatMap(row=>row.value).map(row=>[row.id,row])).values()];
 }
 
 export async function searchCommonsTracks(query: string, signal?: AbortSignal): Promise<Track[]> {
@@ -71,8 +85,8 @@ export async function resolveCommonsTrack(id: string, signal?: AbortSignal) {
   const row = (await recordings({pageids: pageId}, signal)).find(recording => recording.id === id);
   if (!row) throw new Error("This Commons recording is unavailable.");
   const publisherAudio: PublisherAudio = {
-    url: row.url, mimeType: row.mime, bitrate: 0, credit: row.title + " · Wikimedia Commons",
-    sourceUrl: "https://commons.wikimedia.org/?curid=" + pageId, licenseUrl: cc0License, sourceProvider: "wikimedia_commons",
+    url: row.url, mimeType: row.mime, bitrate: 0, credit: row.title.slice(0,100) + " · " + row.artist.slice(0,100) + " · Wikimedia Commons",
+    sourceUrl: "https://commons.wikimedia.org/?curid=" + pageId, licenseUrl: row.licenseUrl, sourceProvider: "wikimedia_commons",
   };
   return {mode: "publisher_audio", publisherAudio};
 }

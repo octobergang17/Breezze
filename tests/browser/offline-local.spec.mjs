@@ -216,7 +216,7 @@ test("Commons Search rechecks CC0 and streams the selected page inside Breezze",
   await page.goto("/");
   await page.getByRole("button",{name:"Explore everything"}).click();
   await page.getByRole("navigation",{name:"Primary",exact:true}).getByRole("button",{name:"Search",exact:true}).click();
-  await page.getByRole("button",{name:"Wikimedia Commons · CC0"}).click();
+  await page.getByRole("button",{name:"Commons · open license"}).click();
   await page.locator("#music-search").fill("Evening");
   await page.getByRole("button",{name:"Play Evening.wav by Fixture Artist"}).click();
   await expect.poll(()=>page.locator(".player audio").evaluate(e=>e.currentTime)).toBeGreaterThan(.1);
