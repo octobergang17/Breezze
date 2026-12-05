@@ -46,3 +46,45 @@ test("default cross-catalog search doesn't wait for YouTube to play an open reco
     expect(ytMedia).toBe(0);
   }finally{allow();}
 });
+
+test("Breezze plays the same recording from an authorized mirror after the primary fails",async({page})=>{
+  const id="abcdefghijk";
+  const primary="https://publisher.example.org/recording.wav";
+  const mirror="https://mirror.example.org/recording.wav";
+  const track={videoId:id,title:"Same recording",artists:[{name:"Fixture artist"}],duration:"0:04"};
+  const grants={mimeType:"audio/wav",licenseUrl:"https://creativecommons.org/licenses/by/4.0/"};
+  const attempts=[];
+  let resolutions=0;
+  await page.setViewportSize({width:390,height:844});
+  await page.route("https://commons.wikimedia.org/**",route=>route.fulfill({json:{}}));
+  await page.route(primary,route=>{attempts.push(primary);return route.fulfill({status:503});});
+  await page.route(mirror,route=>{
+    attempts.push(mirror);return route.fulfill({body:tone(),contentType:"audio/wav"});
+  });
+  await page.route("**/api/v1/**",route=>{
+    const url=new URL(route.request().url());
+    if(url.pathname.endsWith("/v1/search"))
+      return route.fulfill({json:{page:1,pageSize:12,nextPage:null,results:[track]}});
+    if(url.pathname.endsWith("/v1/playback/"+id)){
+      resolutions++;
+      return route.fulfill({json:{
+        videoId:id,mode:"publisher_audio",status:"PUBLISHER_AUTHORIZED",streamVerified:false,
+        publisherAudio:{...grants,url:primary,credit:"Primary publisher",sourceUrl:"https://publisher.example.org/work"},
+        publisherAudioOptions:[{...grants,url:mirror,credit:"Independent mirror",sourceUrl:"https://mirror.example.org/work"}],
+      }});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.getByLabel("Search music",{exact:true}).fill(track.title);
+  await page.getByRole("button",{name:"Play Same recording by Fixture artist"}).click();
+  const audio=page.locator(".breezze-native-surface audio");
+  await expect(audio).toHaveAttribute("src",mirror);
+  await expect.poll(()=>audio.evaluate(e=>e.currentTime)).toBeGreaterThan(0.1);
+  await expect(page.getByRole("link",{name:"Recording license"})).toBeVisible();
+  expect(attempts[0]).toBe(primary);
+  expect(attempts).toContain(mirror);
+  expect(resolutions).toBe(1);
+});
