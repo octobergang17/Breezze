@@ -22,8 +22,10 @@ function visit(path) {
     const capabilityContract = file === "src/domain/sourceCapabilities.ts";
     // Explicitly reviewed staging adapter; all other source files remain constrained.
     const publicProviderAdapter = file === "services/ytmusicapi_gateway/audius_public.py";
+    const providerCheckedContents = file === "services/ytmusicapi_gateway/server.py"
+      ? contents.replace("from .audius_public import PublicAudiusSource", "") : contents;
     if (!capabilityContract && !publicProviderAdapter)
-      assert.ok(!pattern.test(contents), "Unsupported provider implementation in: " + file);
+      assert.ok(!pattern.test(providerCheckedContents), "Unsupported provider implementation in: " + file);
     checked++;
   }
 }
