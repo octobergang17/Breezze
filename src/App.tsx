@@ -2035,7 +2035,7 @@ export function App() {
             onClick={()=>{setSearchProvider("internet_archive");setCategory("songs");}}>
             Open music · no login</button>
           <button type="button" aria-pressed={searchProvider==="wikimedia_commons"}
-            onClick={()=>{setSearchProvider("wikimedia_commons");setCategory("songs");}}>Wikimedia Commons · CC0</button>
+            onClick={()=>{setSearchProvider("wikimedia_commons");setCategory("songs");}}>Wikimedia Commons · open license</button>
         </div>
         {searchProvider==="internet_archive"&&<label><input type="checkbox" checked={publicDomainOnly}
           onChange={event=>setPublicDomainOnly(event.target.checked)}/> Public domain and CC0 only</label>}
@@ -2060,7 +2060,7 @@ export function App() {
             {OPEN_SEARCH_SOURCES.map(source=>{
               const result=openMatches.sources[source];
               if(!result)return null;
-              const label=source==="internet_archive"?"Internet Archive":"Wikimedia Commons · CC0";
+              const label=source==="internet_archive"?"Internet Archive":"Wikimedia Commons · open license";
               return <div key={source} className="search-source-note">
                 {result.status==="loading"?<span role="status">Searching {label}…</span>:
                   result.status==="unavailable"?<span>{label} couldn’t be reached. Other results are still available.</span>:
@@ -2616,7 +2616,7 @@ export function App() {
       <div className="video">
         <div className="media-mode-toolbar">
           {isOfflineMediaId(active.id)&&<span className="local-mode-label"><Glyph name="downloads"/> Local file</span>}
-          {isOpenRecording(active.id)&&<span className="local-mode-label">{isCommonsTrackId(active.id)?"Wikimedia Commons · CC0":"Internet Archive · open license"}</span>}
+          {isOpenRecording(active.id)&&<span className="local-mode-label">{isCommonsTrackId(active.id)?"Wikimedia Commons · open license":"Internet Archive · open license"}</span>}
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
             {!isOfflineMediaId(active.id)&&!isOpenRecording(active.id)&&<div className="recording-modes" role="group" aria-label="Recording format">
               {(["audio","video"] as const).map(mode=><button key={mode} type="button"
