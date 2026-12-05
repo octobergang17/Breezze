@@ -32,12 +32,39 @@ class RecordingGrant:
     source_url: str
     license_url: str
     expires_at: datetime | None
+    alternates: tuple[RecordingGrant, ...] = ()
 
     def descriptor(self) -> dict | None:
         if self.expires_at and datetime.now(timezone.utc) >= self.expires_at:
             return None
         return {"url": self.audio_url, "mimeType": self.mime_type, "credit": self.credit,
                 "sourceUrl": self.source_url, "licenseUrl": self.license_url}
+
+
+def _source_grant(row: dict, alternates: tuple[RecordingGrant, ...] = ()) -> RecordingGrant:
+    mime = row.get("mimeType")
+    if (row.get("scope") != "worldwide-full-stream"
+            or mime not in ("audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm", "audio/flac", "audio/wav")):
+        raise ValueError("Invalid stream scope or audio format")
+    url = public_https(row.get("url"))
+    host = urlsplit(url).hostname or ""
+    if any(host == domain or host.endswith("." + domain) for domain in
+           ("youtube.com", "youtube-nocookie.com", "youtu.be", "googlevideo.com")):
+        raise ValueError("Use the publisher's independently licensed master")
+    credit = row.get("credit")
+    if not isinstance(credit, str) or not 1 <= len(credit.strip()) <= 240:
+        raise ValueError("A recording credit is required")
+    expires = row.get("expiresAt")
+    end = None
+    if expires is not None:
+        if not isinstance(expires, str):
+            raise ValueError("Expected an expiry with a time zone")
+        end = datetime.fromisoformat(expires.replace("Z", "+00:00"))
+        if end.tzinfo is None:
+            raise ValueError("Expected an expiry with a time zone")
+    return RecordingGrant(url, mime, credit.strip(),
+                           public_https(row.get("sourceUrl")),
+                           public_https(row.get("licenseUrl")), end, alternates)
 
 
 def load_recording_grants(path: str | None) -> dict[str, RecordingGrant]:
@@ -56,31 +83,21 @@ def load_recording_grants(path: str | None) -> dict[str, RecordingGrant]:
         if not isinstance(row, dict):
             raise ValueError("Expected a recording grant")
         videos = row.get("videoIds")
-        mime = row.get("mimeType")
         if (not isinstance(videos, list) or not 1 <= len(videos) <= 100
                 or any(not isinstance(v, str) or not VIDEO_ID_RE.fullmatch(v) for v in videos)
-                or len(set(videos)) != len(videos) or any(v in grants for v in videos)
-                or row.get("scope") != "worldwide-full-stream"
-                or mime not in ("audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm", "audio/flac", "audio/wav")):
-            raise ValueError("Invalid recording identity, stream scope or audio format")
-        url = public_https(row.get("url"))
-        host = urlsplit(url).hostname or ""
-        if any(host == domain or host.endswith("." + domain) for domain in
-               ("youtube.com", "youtube-nocookie.com", "youtu.be", "googlevideo.com")):
-            raise ValueError("Use the publisher's independently licensed master")
-        credit = row.get("credit")
-        if not isinstance(credit, str) or not 1 <= len(credit.strip()) <= 240:
-            raise ValueError("A recording credit is required")
-        expires = row.get("expiresAt")
-        end = None
-        if expires is not None:
-            if not isinstance(expires, str):
-                raise ValueError("Expected an expiry with a time zone")
-            end = datetime.fromisoformat(expires.replace("Z", "+00:00"))
-            if end.tzinfo is None:
-                raise ValueError("Expected an expiry with a time zone")
-        grant = RecordingGrant(url, mime, credit.strip(),
-                               public_https(row.get("sourceUrl")),
-                               public_https(row.get("licenseUrl")), end)
+                or len(set(videos)) != len(videos) or any(v in grants for v in videos)):
+            raise ValueError("Invalid or duplicate recording identity")
+        # Alternates are explicitly vetted as the same full recording, not title
+        # matches. Every source carries its own rights and expiry.
+        options = row.get("alternates", [])
+        if not isinstance(options, list) or len(options) > 3 or any(
+            not isinstance(option, dict) or "alternates" in option or "videoIds" in option
+            for option in options
+        ):
+            raise ValueError("Invalid recording alternates")
+        grant = _source_grant(row, tuple(_source_grant(option) for option in options))
+        urls = {source.audio_url for source in (grant, *grant.alternates)}
+        if len(urls) != 1 + len(grant.alternates):
+            raise ValueError("Duplicate recording source")
         grants.update(dict.fromkeys(videos, grant))
     return grants

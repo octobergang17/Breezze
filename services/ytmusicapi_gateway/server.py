@@ -34,11 +34,14 @@ def _upstream_http_status(error: BaseException) -> int | None:
 
 def publisher_playback(grants: dict[str, RecordingGrant] | None, video: str) -> dict | None:
     grant = grants.get(video) if grants else None
-    master = grant.descriptor() if grant else None
-    if not master:
+    sources = [entry for candidate in (grant, *grant.alternates)
+               if (entry := candidate.descriptor()) is not None] if grant else []
+    if not sources:
         return None
     return {"provider": "publisher", "videoId": video, "mode": "publisher_audio",
-            "status": "PUBLISHER_AUTHORIZED", "publisherAudio": master, "streamVerified": False}
+            "status": "PUBLISHER_AUTHORIZED", "publisherAudio": sources[0],
+            **({"publisherAudioOptions": sources[1:]} if len(sources) > 1 else {}),
+            "streamVerified": False}
 
 
 def dispatch(source: YTMusicSource, target: str, *,
