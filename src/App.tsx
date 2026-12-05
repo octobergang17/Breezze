@@ -488,7 +488,8 @@ export function App() {
   const hasSearch=page==="search"&&!soundCloudUrl&&!!searchQuery;
   const searchReady=settledSearchKey===searchKey;
   const allSongSearch=searchProvider==="all"&&category==="songs";
-  const currentOpenSources=openMatches.key===searchKey?openMatches.sources:{};
+  const currentOpenSources=useMemo<typeof openMatches.sources>(()=>
+    openMatches.key===searchKey?openMatches.sources:{},[openMatches,searchKey]);
   const openSearchPending=allSongSearch&&OPEN_SEARCH_SOURCES.some(source=>
     !currentOpenSources[source]||currentOpenSources[source]?.status==="loading");
   const visibleSongs=useMemo(()=>allSongSearch
