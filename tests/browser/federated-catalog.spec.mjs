@@ -46,3 +46,36 @@ test("default cross-catalog search doesn't wait for YouTube to play an open reco
     expect(ytMedia).toBe(0);
   }finally{allow();}
 });
+
+
+test("Archive pages remain available during a primary outage and preserve previous results",async({page})=>{
+  const calls=[];
+  await page.setViewportSize({width:390,height:844});
+  await page.route("https://commons.wikimedia.org/**",route=>route.fulfill({status:503,json:{error:"temporary"}}));
+  await page.route("**/api/v1/**",route=>{
+    const url=new URL(route.request().url());
+    if(url.pathname.endsWith("/v1/open-tracks/search")){
+      const number=Number(url.searchParams.get("page"));
+      calls.push(number);
+      const row=(id,title)=>({id:"archive:"+id,title,artist:"Fixture artist",source:"internet_archive"});
+      if(number===1)return route.fulfill({json:{page:1,pageSize:12,nextPage:2,results:[row("first","First open song")]}});
+      if(calls.filter(n=>n===2).length===1)return route.fulfill({status:503,json:{error:"temporary"}});
+      return route.fulfill({json:{page:2,pageSize:12,nextPage:null,results:[row("first","First open song"),row("second","Second open song")]}});
+    }
+    if(url.pathname.endsWith("/v1/search"))return route.fulfill({status:503,json:{error:"temporary"}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.getByLabel("Search music",{exact:true}).fill("Open song");
+  await expect(page.getByRole("button",{name:"Play First open song by Fixture artist"})).toBeVisible();
+  await page.getByRole("button",{name:"Load more open recordings"}).click();
+  await expect(page.getByRole("button",{name:"Retry open recordings page"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Play First open song by Fixture artist"})).toBeVisible();
+  await page.getByRole("button",{name:"Retry open recordings page"}).click();
+  await expect(page.getByRole("button",{name:"Play Second open song by Fixture artist"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Play First open song by Fixture artist"})).toHaveCount(1);
+  await expect(page.getByRole("button",{name:"Load more open recordings"})).toHaveCount(0);
+  expect(calls).toEqual([1,2,2]);
+});
