@@ -14,6 +14,7 @@ from threading import Lock
 from typing import Any
 from urllib.parse import urlsplit
 from .catalog_pages import PublicCatalogSnapshot, YT_WINDOW, page_envelope
+from .open_audio import recording_isrc
 
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 BROWSE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,160}$")
@@ -191,6 +192,11 @@ class YTMusicSource:
             return
         length = details.get("lengthSeconds")
         identity = {"title": title, "author": author}
+        if details.get("isrc"):
+            isrc = recording_isrc(details.get("isrc"))
+            if isrc is None:
+                return
+            identity["isrc"] = isrc
         if isinstance(length, (str, int)) and not isinstance(length, bool):
             if re.fullmatch(r"[1-9][0-9]{0,5}", str(length)):
                 identity["lengthSeconds"] = str(length)
