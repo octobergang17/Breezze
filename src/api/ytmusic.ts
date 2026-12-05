@@ -3,12 +3,12 @@ import { Capacitor } from "@capacitor/core";
 import { resolveGatewayBase } from "../domain/backendEndpoint.ts";
 import { createRequestCoalescer } from "../domain/requestCoalescer.ts";
 import { gatewayErrorMessage } from "../domain/gatewayErrors.ts";
-import { archiveIdentifier, isArchiveTrackId } from "../domain/providerTrackId.ts";
+import { archiveIdentifier, isArchiveTrackId, audiusIdentifier, isAudiusTrackId } from "../domain/providerTrackId.ts";
 import { recapMetadata, type RecapMetadata } from "../domain/recapMetadata.ts";
 export interface Track extends RecapMetadata {
   id: string;
   /** Only user-imported device files set this; provider IDs are unchanged. */
-  source?: "local" | "internet_archive" | "wikimedia_commons";
+  source?: "local" | "internet_archive" | "wikimedia_commons" | "audius";
   recordingKind?: "song" | "video" | "episode";
   title: string;
   artist: string;
@@ -128,7 +128,7 @@ async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
   }
   signal?.throwIfAborted();
   const run = (upstream?: AbortSignal) => fetchGatewayJson(apiBase, path, headers, upstream);
-  if (publicDiscoveryPath.test(path) || /^\/v1\/open-tracks\/search(?:[?]|$)/.test(path)) {
+  if (publicDiscoveryPath.test(path) || /^\/v1\/(?:open-tracks|external-tracks)\/search(?:[?]|$)/.test(path)) {
     return pendingMetadata(JSON.stringify([apiBase,path,headers["X-Breezze-Session"] ?? ""]),run,signal);
   }
   return run(signal);
@@ -420,6 +420,46 @@ function parseOpenSearchTracks(raw:unknown):Track[] {
       recordingKind:"song" as const, title:item.title.slice(0,200),
       artist:item.artist.slice(0,200), artwork:safeArtwork(item.artwork) }];
   });
+}
+
+/** External catalogs use their own identifiers and only a fixed provider stream URL.
+ * No media is fetched by the gateway and no offline grant is implied. */
+export async function searchExternalTracksPage(query:string,page:number,signal?:AbortSignal):Promise<SearchPage<Track>> {
+  const text=query.trim();
+  if(!text||text.length>120)return {items:[],nextPage:null};
+  const result=readSearchPage(await getJson("/v1/external-tracks/search?q="+encodeURIComponent(text)+
+    "&page="+page+"&pageSize="+SEARCH_PAGE_SIZE,signal),page);
+  const seen=new Set<string>();
+  const items=result.items.flatMap(value=>{
+    const row=object(value);
+    if(!row||!isAudiusTrackId(row.id)||row.source!=="audius"||
+       typeof row.title!=="string"||!row.title.trim()||typeof row.artist!=="string"||!row.artist.trim()||
+       seen.has(row.id))return [];
+    seen.add(row.id);
+    const seconds=typeof row.durationSeconds==="number"&&Number.isSafeInteger(row.durationSeconds)&&
+      row.durationSeconds>0&&row.durationSeconds<=86400?row.durationSeconds:0;
+    const duration=seconds?Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"):undefined;
+    return [{id:row.id,source:"audius" as const,recordingKind:"song" as const,
+      title:row.title.trim().slice(0,200),artist:row.artist.trim().slice(0,200),artwork:safeArtwork(row.artwork),duration}];
+  });
+  return {items,nextPage:result.nextPage};
+}
+export async function searchExternalTracks(query:string,signal?:AbortSignal):Promise<Track[]>{
+  return (await searchExternalTracksPage(query,1,signal)).items;
+}
+export async function getExternalTrackPlayback(id:string,signal?:AbortSignal):Promise<Playback>{
+  const identifier=audiusIdentifier(id);
+  if(!identifier)throw new Error("Invalid external recording");
+  const row=object(await getJson("/v1/external-tracks/"+identifier,signal));
+  const audio=object(row?.audio);
+  const expected="https://api.audius.co/v1/tracks/"+identifier+"/stream?app_name=Breezze";
+  if(!row||row.provider!=="audius"||row.videoId!==id||row.mode!=="public_provider_audio"||
+     row.status!=="PUBLIC_STREAM_ATTEMPT"||row.offlineAuthorized!==false||
+     audio?.url!==expected||audio.mimeType!=="audio/mpeg")
+    throw new Error("External recording is unavailable.");
+  return {videoId:id,mode:"public_provider_audio",status:"PUBLIC_STREAM_ATTEMPT",
+    audio:{url:expected,mimeType:"audio/mpeg",bitrate:0},video:null,
+    audioOptions:[],videoOptions:[],expiresInSeconds:null,streamVerified:false};
 }
 
 /** Revalidate open license and file metadata at the moment Play is selected. */
