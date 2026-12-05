@@ -45,7 +45,8 @@ def dispatch(source: YTMusicSource, target: str, *,
              playback_source: YTMusicSource | None = None,
              recording_grants: dict[str, RecordingGrant] | None = None,
              cache_stats: dict | None = None,
-             cached_recording: dict | None = None) -> tuple[int, object]:
+             cached_recording: dict | None = None,
+             external_source=None) -> tuple[int, object]:
     from .catalog_pages import parse_page
 
     try:
@@ -66,6 +67,7 @@ def dispatch(source: YTMusicSource, target: str, *,
             "/v1/catalog-status": frozenset(),
             "/v1/search": frozenset(("q", "filter", "page", "pageSize")),
             "/v1/open-tracks/search": frozenset(("q", "rights", "page", "pageSize")),
+            "/v1/external-tracks/search": frozenset(("q", "page", "pageSize")),
             "/v1/suggestions": frozenset(("q",)),
             "/v1/home": frozenset(("limit",)),
             "/v1/explore": frozenset(),
@@ -101,6 +103,16 @@ def dispatch(source: YTMusicSource, target: str, *,
             if cache_stats is not None:
                 payload["metadataCache"] = cache_stats
             return 200, payload
+        if uri.path.startswith("/v1/external-tracks/"):
+            if external_source is None:
+                return 404, {"error": "External catalog not enabled"}
+            if uri.path == "/v1/external-tracks/search":
+                page, size = parse_page(one("page", "1"), one("pageSize", "12"))
+                return 200, external_source.search_page(one("q"), page, size)
+            if q:
+                raise ProviderInputError("Unexpected external recording options")
+            recording = external_source.playback(uri.path[len("/v1/external-tracks/"):])
+            return (200, recording) if recording else (404, {"error": "Recording not available"})
         if uri.path == "/v1/open-tracks/search":
             adapter = getattr(source, "audio_fallback", None)
             if adapter is None:
@@ -185,7 +197,8 @@ def dispatch(source: YTMusicSource, target: str, *,
             capture_gateway_error(error, route_category="upstream")
         except Exception:
             pass
-        return 502, {"error": "Open music request failed" if uri.path.startswith("/v1/open-tracks/") else "YouTube Music request failed"}
+        return 502, {"error": "External music request failed" if uri.path.startswith("/v1/external-tracks/") else
+                     "Open music request failed" if uri.path.startswith("/v1/open-tracks/") else "YouTube Music request failed"}
 
 
 def _json_default(item):
@@ -237,7 +250,8 @@ def make_handler(source: YTMusicSource, *,
                  max_response_bytes: int = 3_000_000,
                  requests_per_minute: int = 120,
                  request_burst: int = 30,
-                 event_sink=None, shared_budget=None, identity=None, account_budget=None, require_account=False):
+                 event_sink=None, shared_budget=None, identity=None, account_budget=None, require_account=False,
+                 external_source=None):
     if type(max_upstream) is not int or not 1 <= max_upstream <= 32:
         raise ValueError("max_upstream must be between 1 and 32")
     if type(max_response_bytes) is not int or not 65536 <= max_response_bytes <= 8_000_000:
@@ -253,6 +267,7 @@ def make_handler(source: YTMusicSource, *,
     budget = shared_budget if shared_budget is not None else RequestBudget(requests_per_minute, request_burst)
     circuit = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
     archive_circuit = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
+    external_circuit = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
 
     def request_upstream(target):
         # Standalone Archive discovery/playback does not depend on YouTube.
@@ -265,12 +280,13 @@ def make_handler(source: YTMusicSource, *,
         if isinstance(source, YTMusicSource) and re.fullmatch(r"/v1/playback/[A-Za-z0-9_-]{11}", path):
             if urlsplit(target).query == "open-audio=1":
                 cached_recording = source.cached_recording_details(path.rsplit("/", 1)[-1])
-        active_circuit = archive_circuit if path.startswith("/v1/open-tracks/") or cached_recording is not None else circuit
+        active_circuit = (external_circuit if path.startswith("/v1/external-tracks/") else
+                          archive_circuit if path.startswith("/v1/open-tracks/") or cached_recording is not None else circuit)
         if not active_circuit.allow():
             return 503, {"error": "Music provider circuit open. Retry shortly."}
         try:
             status, result = dispatch(source, target, recording_grants=recording_grants,
-                                      cached_recording=cached_recording)
+                                      cached_recording=cached_recording, external_source=external_source)
             if status == 200:
                 active_circuit.record_success()
             elif status >= 500 or status == 429:
@@ -529,8 +545,12 @@ def main():
         auth_key = os.getenv("BREEZZE_ACCOUNT_AUTH_KEY", "")
         identity = SupabaseIdentity(auth_url, auth_key) if auth_url and auth_key else None
         account_budget = RedisRequestBudget(redis_url, 60, 12, namespace="breezze:account:v1") if identity and redis_url else None
+        external_source = None
+        if os.getenv("BREEZZE_ENABLE_PUBLIC_EXTERNAL_CATALOG", "0") == "1":
+            from .audius_public import PublicAudiusSource
+            external_source = PublicAudiusSource()
         handler = make_handler(
-            public_source, max_upstream=max_upstream,
+            public_source, max_upstream=max_upstream, external_source=external_source,
             recording_grants=load_recording_grants(os.getenv(
                 "BREEZZE_RECORDING_GRANTS_FILE", str(Path(__file__).with_name("publisher_recordings.json"))
             )),
