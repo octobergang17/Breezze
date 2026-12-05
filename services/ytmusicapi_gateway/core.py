@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import re
 from time import monotonic
+from collections import OrderedDict
 from collections.abc import Mapping
+from threading import Lock
 from typing import Any
 from urllib.parse import urlsplit
 from .catalog_pages import PublicCatalogSnapshot, YT_WINDOW, page_envelope
@@ -176,6 +178,37 @@ class YTMusicSource:
         self._signature_timestamp: int | None = None
         self._timestamp_fetched_at: float = 0.0
         self._public_catalog = PublicCatalogSnapshot()
+        self._recording_lock = Lock()
+        self._recording_details: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
+
+    def _remember_recording_details(self, video: str, details: Mapping[str, Any]) -> None:
+        """Bounded, public identity metadata only; never retain stream URLs."""
+        if details.get("videoId", video) != video:
+            return
+        title, author = details.get("title"), details.get("author")
+        if not all(isinstance(value, str) and 0 < len(value.strip()) <= 240
+                   for value in (title, author)):
+            return
+        length = details.get("lengthSeconds")
+        identity = {"title": title, "author": author}
+        if isinstance(length, (str, int)) and not isinstance(length, bool):
+            if re.fullmatch(r"[1-9][0-9]{0,5}", str(length)):
+                identity["lengthSeconds"] = str(length)
+        with self._recording_lock:
+            self._recording_details[video] = (monotonic() + 900, identity)
+            self._recording_details.move_to_end(video)
+            while len(self._recording_details) > 512:
+                self._recording_details.popitem(last=False)
+
+    def cached_recording_details(self, video: str) -> dict[str, Any] | None:
+        with self._recording_lock:
+            row = self._recording_details.get(video)
+            if row is None:
+                return None
+            if row[0] <= monotonic():
+                del self._recording_details[video]
+                return None
+            return dict(row[1])
 
     def search(self, q: str, kind: str | None = None):
         q = search_text(q)
@@ -350,6 +383,8 @@ class YTMusicSource:
             raise RuntimeError("Invalid upstream player response")
         result = normalize_playback(video, response, direct_audio=self.direct_audio)
         details = response.get("videoDetails")
+        if isinstance(details, Mapping):
+            self._remember_recording_details(video, details)
         if (self.direct_audio and self.audio_fallback is not None
                 and result.get("status") == "OK" and not result.get("audioOptions")
                 and isinstance(details, Mapping)):
@@ -368,7 +403,7 @@ class YTMusicSource:
                            "publisherAudio":audio, "directAudioAvailable":True})
         return result
 
-    def open_audio_playback(self, video: str) -> dict[str, Any]:
+    def open_audio_playback(self, video: str, *, cached_details: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """Lazy public-domain/Creative-Commons lookup after primary URLs fail."""
         video_id(video)
         base = {"provider":"ytmusicapi", "videoId":video, "streamVerified":False,
@@ -377,10 +412,13 @@ class YTMusicSource:
         if self.audio_fallback is None:
             return base
         try:
-            response = self.client.get_song(video)
-            details = response.get("videoDetails") if isinstance(response, Mapping) else None
-            if not isinstance(details, Mapping):
-                return base
+            details = cached_details if cached_details is not None else self.cached_recording_details(video)
+            if details is None:
+                response = self.client.get_song(video)
+                details = response.get("videoDetails") if isinstance(response, Mapping) else None
+                if not isinstance(details, Mapping) or details.get("videoId", video) != video:
+                    return base
+                self._remember_recording_details(video, details)
             audio = self.audio_fallback.resolve(details)
         except Exception:
             return base
