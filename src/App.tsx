@@ -2071,7 +2071,7 @@ export function App() {
             onClick={()=>{setSearchProvider("internet_archive");setCategory("songs");}}>
             Open music · no login</button>
           <button type="button" aria-pressed={searchProvider==="wikimedia_commons"}
-            onClick={()=>{setSearchProvider("wikimedia_commons");setCategory("songs");}}>Wikimedia Commons · CC0</button>
+            onClick={()=>{setSearchProvider("wikimedia_commons");setCategory("songs");}}>Commons · open license</button>
           {publicExternalCatalogEnabled&&<button type="button" aria-pressed={searchProvider==="audius"}
             onClick={()=>{setSearchProvider("audius");setCategory("songs");}}>Audius</button>}
         </div>
@@ -2098,7 +2098,7 @@ export function App() {
             {ALL_CATALOG_SOURCES.map(source=>{
               const result=openMatches.sources[source];
               if(!result)return null;
-              const label=source==="internet_archive"?"Internet Archive":source==="audius"?"Audius":"Wikimedia Commons · CC0";
+              const label=source==="internet_archive"?"Internet Archive":source==="audius"?"Audius":"Commons";
               return <div key={source} className="search-source-note">
                 {result.status==="loading"?<span role="status">Searching {label}…</span>:
                   result.status==="unavailable"?<span>{label} couldn’t be reached. Other results are still available.</span>:
@@ -2658,7 +2658,7 @@ export function App() {
       <div className="video">
         <div className="media-mode-toolbar">
           {isOfflineMediaId(active.id)&&<span className="local-mode-label"><Glyph name="downloads"/> Local file</span>}
-          {isIndependentAudioRecording(active.id)&&<span className="local-mode-label">{isAudiusTrackId(active.id)?"Audius":isCommonsTrackId(active.id)?"Wikimedia Commons · CC0":"Internet Archive · open license"}</span>}
+          {isIndependentAudioRecording(active.id)&&<span className="local-mode-label">{isAudiusTrackId(active.id)?"Audius":isCommonsTrackId(active.id)?"Wikimedia Commons · open license":"Internet Archive · open license"}</span>}
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
             {!isOfflineMediaId(active.id)&&!isIndependentAudioRecording(active.id)&&<div className="recording-modes" role="group" aria-label="Recording format">
               {(["audio","video"] as const).map(mode=><button key={mode} type="button"
