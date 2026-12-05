@@ -1,14 +1,14 @@
 import type {Track} from "../api/ytmusic.ts";
-import {isArchiveTrackId,isCommonsTrackId} from "./providerTrackId.ts";
+import {isArchiveTrackId,isCommonsTrackId,isAudiusTrackId} from "./providerTrackId.ts";
 
-export type OpenSearchSource="internet_archive"|"wikimedia_commons";
+export type OpenSearchSource="internet_archive"|"wikimedia_commons"|"audius";
 export const OPEN_SEARCH_SOURCES:readonly OpenSearchSource[]=["internet_archive","wikimedia_commons"];
 const PER_SOURCE=4;
 
 /** Keep provider identity and prevent one catalog or a repeat from filling the
  * whole small, federated section. This is not a match/substitute for a YT hit. */
 export function openCatalogPreview(source:OpenSearchSource,tracks:readonly Track[]):Track[]{
-  const belongs=source==="internet_archive"?isArchiveTrackId:isCommonsTrackId;
+  const belongs=source==="internet_archive"?isArchiveTrackId:source==="audius"?isAudiusTrackId:isCommonsTrackId;
   const seen=new Set<string>();
   const results:Track[]=[];
   for(const track of tracks){
@@ -27,9 +27,10 @@ export function unifiedCatalogTracks(
   youtube:readonly Track[],
   archive:readonly Track[],
   commons:readonly Track[],
+  external:readonly Track[] = [],
 ):Track[]{
   const groups=[youtube.filter(t=>/^[A-Za-z0-9_-]{11}$/.test(t.id)),
-    archive.filter(t=>isArchiveTrackId(t.id)),commons.filter(t=>isCommonsTrackId(t.id))];
+    archive.filter(t=>isArchiveTrackId(t.id)),commons.filter(t=>isCommonsTrackId(t.id)),external.filter(t=>isAudiusTrackId(t.id))];
   const result:Track[]=[];
   const seen=new Set<string>();
   const max=Math.max(...groups.map(group=>group.length));
