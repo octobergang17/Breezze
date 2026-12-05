@@ -38,7 +38,7 @@ import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { isOpenRecording,isCommonsTrackId } from "./domain/providerTrackId";
 import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
 import { musicProviders } from "./api/musicProviders";
-import { OPEN_SEARCH_SOURCES, openCatalogPreview, type OpenSearchSource } from "./domain/federatedSearch";
+import { OPEN_SEARCH_SOURCES, unifiedCatalogTracks, type OpenSearchSource } from "./domain/federatedSearch";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
 import { nextQueueCursor, resolveQueueCursor } from "./domain/queueCursor";
@@ -487,7 +487,17 @@ export function App() {
   const searchKey=JSON.stringify([searchQuery,category,searchProvider,publicDomainOnly,searchRevision]);
   const hasSearch=page==="search"&&!soundCloudUrl&&!!searchQuery;
   const searchReady=settledSearchKey===searchKey;
-  const showSearchLoading=hasSearch&&(!searchReady||searching);
+  const allSongSearch=searchProvider==="all"&&category==="songs";
+  const currentOpenSources=useMemo<typeof openMatches.sources>(()=>
+    openMatches.key===searchKey?openMatches.sources:{},[openMatches,searchKey]);
+  const openSearchPending=allSongSearch&&OPEN_SEARCH_SOURCES.some(source=>
+    !currentOpenSources[source]||currentOpenSources[source]?.status==="loading");
+  const visibleSongs=useMemo(()=>allSongSearch
+    ? unifiedCatalogTracks(searchReady?searchResults:[],
+      currentOpenSources.internet_archive?.tracks??[],currentOpenSources.wikimedia_commons?.tracks??[])
+    : searchResults,[allSongSearch,searchReady,searchResults,currentOpenSources]);
+  const showSearchLoading=hasSearch&&(!searchReady||searching)&&
+    !(allSongSearch&&visibleSongs.length);
   const visibleSuggestions=searchFocused&&dismissedSuggestions!==searchQuery&&
     suggestions.query===searchQuery&&hasSearch&&youtubeSearch ? suggestions.items : [];
   const [error, setError] = useState("");
@@ -693,9 +703,9 @@ export function App() {
     const unique = new Map<string, Track>();
     [...profile.savedTracks, ...profile.history, ...profile.favorites,
       ...shelves.flatMap(x => x.tracks), ...newMusic, ...moodTracks,
-      ...searchResults, ...queue].forEach(track => unique.set(track.id, track));
+      ...visibleSongs, ...queue].forEach(track => unique.set(track.id, track));
     return [...unique.values()];
-  }, [profile.savedTracks, profile.history, profile.favorites, shelves, newMusic, moodTracks, searchResults, queue]);
+  }, [profile.savedTracks, profile.history, profile.favorites, shelves, newMusic, moodTracks, visibleSongs, queue]);
   // All profile signals stay on this device. Guest discovery is shared public
   // metadata, but ordering and artist-seeded searches belong to this profile.
   const historyForRanking = profile.preferences.historyEnabled ? profile.history : [];
@@ -999,7 +1009,8 @@ export function App() {
           void (source==="internet_archive"
             ? searchOpenTracksPage(searchQuery,1,signal).then(page=>page.items)
             : musicProviders.search(source,searchQuery,signal))
-            .then(rows=>update("ready",openCatalogPreview(source,rows)))
+            .then(rows=>update("ready",source==="internet_archive"
+              ? unifiedCatalogTracks([],rows,[]) : unifiedCatalogTracks([],[],rows)))
             .catch(()=>update("unavailable"));
         }
       }
@@ -2038,28 +2049,22 @@ export function App() {
               {item[0].toUpperCase()+item.slice(1)}</button>)}
         </div>}
         {hasSearch&&searchReady&&searchError&&<div className="platform-search-failure" role="alert">
-          <span>{searchError}</span>
+          <span>{allSongSearch?"YouTube Music: ":""}{searchError}</span>
           <button type="button" onClick={()=>setSearchRevision(value=>value+1)}>
             <Glyph name="refresh"/> Retry search
           </button>
         </div>}
         {hasSearch&&searchProvider==="all"&&category==="songs"&&openMatches.key===searchKey&&
-          <section className="vertical-results" aria-label="Open recordings">
-            <h2>Open recordings</h2>
-            <p className="search-source-note">Play these separately licensed recordings in Breezze. They may be different versions from the YouTube Music results.</p>
+          <section className="vertical-results" aria-label="Catalog availability">
+            <p className="search-source-note">Results from multiple catalogs. Different recordings keep their own identities.</p>
             {OPEN_SEARCH_SOURCES.map(source=>{
               const result=openMatches.sources[source];
               if(!result)return null;
               const label=source==="internet_archive"?"Internet Archive":"Wikimedia Commons · CC0";
-              return <div key={source}>
-                <h3>{label}</h3>
-                {result.status==="loading" ? <LoadingRows label={"Searching "+label} count={2}/> :
-                  result.status==="unavailable" ? <p className="empty">{label} couldn’t be reached. Other results are still available.</p> :
-                  result.tracks.length ? result.tracks.map(track=><TrackRow key={track.id} track={track}
-                    active={active?.id===track.id} onPlay={song=>void play(song,0,false,result.tracks)}
-                    onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
-                    onLike={t=>apply(l=>toggleFavorite(l,t))}/>) :
-                    <p className="empty">No open recordings found from this source.</p>}
+              return <div key={source} className="search-source-note">
+                {result.status==="loading"?<span role="status">Searching {label}…</span>:
+                  result.status==="unavailable"?<span>{label} couldn’t be reached. Other results are still available.</span>:
+                  <span>{label}: {result.tracks.length} recordings</span>}
                 {result.status!=="loading"&&<button className="action" type="button" onClick={()=>{
                   setSearchProvider(source);setCategory("songs");
                 }}>{result.status==="unavailable"?"Retry "+label:"Browse "+label}</button>}
@@ -2075,11 +2080,12 @@ export function App() {
           ? <LoadingRows label="Searching live music results"/>
           : <LoadingCards label="Searching live music results" circular={category==="artists"}/>):<>
           {category==="songs"?<div className="vertical-results">
-            <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"YouTube Music songs":"Songs"}</h2>{searchResults.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
-              onPlay={song=>void play(song,0,false,searchResults)} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
+            <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"Songs · All sources":"Songs"}</h2>{visibleSongs.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
+              onPlay={song=>void play(song,0,false,visibleSongs)} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
               onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}
             <p className="audio-check-message" role="status">{checkMessage}</p>
-            {!searching&&!searchError&&!searchResults.length&&<p className="empty">No songs found for this search.</p>}
+            {allSongSearch&&searching&&<p role="status" className="search-source-note">Searching YouTube Music…</p>}
+            {!searching&&!openSearchPending&&!searchError&&!visibleSongs.length&&<p className="empty">No songs found for this search.</p>}
           </div>:<section className="shelf"><h2>{category[0].toUpperCase()+category.slice(1)}</h2>
             <div className="catalog-grid">{catalogResults.map(c=><button className="catalog-card" type="button"
               key={c.id} onClick={()=>onCatalogClick(c)}>
@@ -2093,7 +2099,7 @@ export function App() {
             <button type="button" className="action" disabled={searchMoreLoading}
               onClick={()=>{
                 if(searchWork.current?.key===searchKey)searchWork.current.loadNext(searchNextPage);
-              }}>{searchMoreLoading?"Loading more…":searchMoreError?"Retry next page":"Load more results"}</button>
+              }}>{searchMoreLoading?"Loading more…":searchMoreError?"Retry next page":allSongSearch?"Load more YouTube Music results":"Load more results"}</button>
             {searchMoreLoading&&<span role="status" className="placeholder-sr">Loading the next results page</span>}
           </div>}
           {category!=="artists"&&artistResults.length>0&&<section className="shelf">
