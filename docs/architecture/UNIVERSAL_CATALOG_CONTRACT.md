@@ -36,8 +36,10 @@ success is not evidence of live commercial catalog coverage.
 Provider-specific circuits isolate standalone Internet Archive routes. Public
 recording metadata can be retained for 15 minutes (512 entries per process) to
 allow an existing Archive fallback to resolve without repeating a primary
-request. This is not a new catalog and title/artist/duration matching is not
-proof of the same commercial master. Unknown or expired identities may still
+request. When a valid ISRC is supplied by the primary recording metadata, Archive
+metadata must identify the same ISRC; conflicting or absent codes are rejected.
+Without an ISRC, title/artist/duration matching remains heuristic and is not
+proof of the same commercial master. This is not a new catalog. Unknown or expired identities may still
 need the primary provider. No media or entitlement is cached. Additional
 catalogs, stronger canonical identity, universal paging and live-device
 acceptance remain required. Do not report those as complete.
