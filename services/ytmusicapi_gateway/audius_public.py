@@ -33,8 +33,10 @@ def _eligible(row):
     return (isinstance(row, dict) and row.get("is_available") is True
             and all(row.get(flag) is False for flag in (
                 "is_stream_gated", "is_unlisted", "is_delete", "is_scheduled_release"))
-            and all(key not in row or row[key] is None or row[key] == []
-                    for key in ("allowed_api_keys", "access_authorities"))
+            and row.get("is_streamable") is True
+            and isinstance(row.get("access"), dict) and row["access"].get("stream") is True
+            and row.get("allowed_api_keys") is None
+            and row.get("access_authorities") in (None, [])
             and row.get("stream_conditions") in (None, {}))
 
 
