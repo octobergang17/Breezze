@@ -6,6 +6,8 @@ on:
       - 'src/**'
       - 'public/**'
       - 'tests/browser/**'
+      - 'tests/browser-external/**'
+      - 'playwright.external.config.mjs'
       - 'playwright.config.mjs'
       - 'package.json'
       - 'package-lock.json'
@@ -32,6 +34,8 @@ jobs:
         run: npm run check
       - name: Run responsive navigation and UI smoke (mock discovery data only)
         run: npx playwright test
+      - name: Run opt-in external catalog playback acceptance (mock media)
+        run: npx playwright test --config=playwright.external.config.mjs
       - name: Upload screenshot and traces for review
         if: always()
         uses: actions/upload-artifact@v7
