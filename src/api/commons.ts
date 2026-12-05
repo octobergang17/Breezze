@@ -21,7 +21,8 @@ interface FileInfo {
 const cc0License = "https://creativecommons.org/publicdomain/zero/1.0/";
 const audioFormats = new Set(["audio/ogg", "audio/mpeg", "audio/flac", "audio/wav"]);
 
-async function recordings(selector: Record<string, string>, signal?: AbortSignal): Promise<Recording[]> {
+export type CommonsCursor = {offset:number; token:string};
+async function recordingPage(selector: Record<string, string>, signal?: AbortSignal): Promise<{rows:Recording[];nextCursor:CommonsCursor|null}> {
   const params = new URLSearchParams({
     ...selector, action: "query", prop: "imageinfo", iiprop: "url|mime|mediatype|size|extmetadata",
     iiextmetadatafilter: "LicenseUrl|Artist", origin: "*", format: "json",
@@ -49,7 +50,15 @@ async function recordings(selector: Record<string, string>, signal?: AbortSignal
     const artist = typeof credit === "string" ? credit.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) : "";
     result.push({ id, artist: artist || "Unknown artist", title: page.title.slice(5), url: info.url, mime, size: info.size });
   }
-  return result;
+  const offset=data.continue?.gsroffset, token=data.continue?.continue;
+  const previous=Number(selector.gsroffset??0);
+  const nextCursor=Number.isSafeInteger(offset)&&offset>previous&&offset<=10000&&
+    typeof token==="string"&&token.length<=200
+    ? {offset:Number(offset),token} : null;
+  return {rows:result,nextCursor};
+}
+async function recordings(selector: Record<string,string>,signal?:AbortSignal):Promise<Recording[]> {
+  return (await recordingPage(selector,signal)).rows;
 }
 
 export async function searchCommonsRecordings(query: string, signal?: AbortSignal) {
@@ -57,6 +66,22 @@ export async function searchCommonsRecordings(query: string, signal?: AbortSigna
   if (!term || term.length > 120) return [];
   // Search the structured CC0 license first, then validate the license again per file.
   return recordings({ generator: "search", gsrnamespace: "6", gsrsearch: term + " filetype:audio haswbstatement:P275=Q6938433", gsrlimit: "50" }, signal);
+}
+
+export async function searchCommonsTracksPage(query:string,cursor:CommonsCursor|null,signal?:AbortSignal):
+  Promise<{items:Track[];nextCursor:CommonsCursor|null}> {
+  const term=query.trim();
+  if(!term||term.length>120)return {items:[],nextCursor:null};
+  const selector:Record<string,string>={generator:"search",gsrnamespace:"6",
+    gsrsearch:term+" filetype:audio haswbstatement:P275=Q6938433",gsrlimit:"50"};
+  if(cursor){
+    if(!Number.isSafeInteger(cursor.offset)||cursor.offset<=0||cursor.offset>10000||
+       typeof cursor.token!=="string"||cursor.token.length>200)throw new Error("Invalid catalog continuation.");
+    selector.gsroffset=String(cursor.offset);selector.continue=cursor.token;
+  }
+  const page=await recordingPage(selector,signal);
+  return {items:page.rows.map(({id,title,artist})=>({id,title,artist,artwork:null,
+    source:"wikimedia_commons"})),nextCursor:page.nextCursor};
 }
 
 export async function searchCommonsTracks(query: string, signal?: AbortSignal): Promise<Track[]> {
