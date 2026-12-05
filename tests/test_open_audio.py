@@ -57,5 +57,24 @@ class InternetArchiveAudioTests(unittest.TestCase):
         self.assertIsNone(source.resolve({"title":"Free Mind", "author":"Tems", "lengthSeconds":244}))
 
 
+    def test_supplied_isrc_must_match_exactly(self):
+        request = {"title":"Free Mind", "author":"Tems", "lengthSeconds":244,
+                   "isrc":"US-AAA-21-12345"}
+        for code in (None, "USAAA2112346", ["USAAA2112345", "USAAA2112346"]):
+            item = {**ITEM, "metadata": {**ITEM["metadata"], "isrc":code}}
+            source, _ = self.source(item)
+            self.assertIsNone(source.resolve(request))
+        item = {**ITEM, "metadata": {**ITEM["metadata"], "isrc":"USAAA2112345"}}
+        source, _ = self.source(item)
+        self.assertEqual(source.resolve(request)["recordingMatch"], "isrc")
+        self.assertIsNone(source.resolve({**request, "isrc":"invalid"}))
+
+    def test_unicode_identity_does_not_collapse_distinct_non_latin_titles(self):
+        from services.ytmusicapi_gateway.open_audio import _title, _norm
+        self.assertNotEqual(_title("夜空"), _title("海辺"))
+        self.assertNotEqual(_norm("山田"), _norm("田中"))
+        self.assertEqual(_norm("Beyoncé"), _norm("Beyonce"))
+
+
 if __name__ == "__main__":
     unittest.main()
