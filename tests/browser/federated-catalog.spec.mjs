@@ -46,3 +46,41 @@ test("default cross-catalog search doesn't wait for YouTube to play an open reco
     expect(ytMedia).toBe(0);
   }finally{allow();}
 });
+
+
+test("open catalogs can page independently of a failed primary catalog",async({page})=>{
+  const archivePages=[],commonsOffsets=[];
+  const archive=(id,title)=>({id:"archive:"+id,title,artist:"Archive artist",source:"internet_archive"});
+  const commons=(id,title)=>({title:"File:"+title,imageinfo:[{url:"https://upload.wikimedia.org/example/"+id+".ogg",mime:"audio/ogg",mediatype:"AUDIO",size:123456,extmetadata:{LicenseUrl:{value:"https://creativecommons.org/publicdomain/zero/1.0/"},Artist:{value:"Commons artist"}}}]});
+  await page.setViewportSize({width:390,height:844});
+  await page.route("https://commons.wikimedia.org/**",route=>{
+    const offset=new URL(route.request().url()).searchParams.get("gsroffset");
+    commonsOffsets.push(offset);
+    return route.fulfill({json:offset?{query:{pages:{"102":commons(102,"Second Commons")}}}:
+      {continue:{gsroffset:50,continue:"-||"},query:{pages:{"101":commons(101,"First Commons")}}}});
+  });
+  await page.route("**/api/v1/**",route=>{
+    const url=new URL(route.request().url());
+    if(url.pathname.endsWith("/v1/open-tracks/search")){
+      const n=Number(url.searchParams.get("page"));
+      archivePages.push(n);
+      return route.fulfill({json:{page:n,pageSize:12,nextPage:n===1?2:null,
+        results:n===1?[archive("one","First Archive")]:[archive("one","First Archive"),archive("two","Second Archive")]}});
+    }
+    if(url.pathname.endsWith("/v1/search"))return route.fulfill({status:503,json:{error:"Primary unavailable"}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.getByLabel("Search music",{exact:true}).fill("recording");
+  await expect(page.getByRole("button",{name:"Play First Archive by Archive artist"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Play First Commons by Commons artist"})).toBeVisible();
+  await page.getByRole("button",{name:"Load more Internet Archive results"}).click();
+  await expect(page.getByRole("button",{name:"Play Second Archive by Archive artist"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Play First Archive by Archive artist"})).toHaveCount(1);
+  await page.getByRole("button",{name:"Load more Wikimedia Commons · CC0 results"}).click();
+  await expect(page.getByRole("button",{name:"Play Second Commons by Commons artist"})).toBeVisible();
+  expect(archivePages).toEqual([1,2]);
+  expect(commonsOffsets).toEqual([null,"50"]);
+});
