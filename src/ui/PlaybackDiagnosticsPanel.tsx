@@ -3,7 +3,7 @@ import type { DiagnosticProvider, PlaybackDiagnostics } from "../domain/playback
 
 const LABELS: Record<DiagnosticProvider,string> = {
   ytmusic:"YouTube Music",publisher:"Publisher audio",local:"Device file",
-  internet_archive:"Internet Archive",wikimedia_commons:"Wikimedia Commons",audius:"Audius",unknown:"Other source",
+  internet_archive:"Internet Archive",wikimedia_commons:"Wikimedia Commons","audius":"Audius",unknown:"Other source",
 };
 
 export function PlaybackDiagnosticsPanel({diagnostics}: {diagnostics: PlaybackDiagnostics}) {
