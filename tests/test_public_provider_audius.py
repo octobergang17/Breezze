@@ -2,6 +2,8 @@ import io
 import json
 import unittest
 from urllib.parse import urlsplit, parse_qs
+from types import SimpleNamespace
+from services.ytmusicapi_gateway.server import dispatch
 from services.ytmusicapi_gateway.audius_public import PublicAudiusSource
 
 def row(**updates):
@@ -53,6 +55,22 @@ class PublicProviderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             adapter.search_page("query", 51, 2)
         self.assertIsNone(self.provider({"id": "abc123"}).playback("abc123"))
+
+    def test_gateway_is_opt_in_and_never_routes_external_ids_to_youtube(self):
+        primary = SimpleNamespace()
+        target = "/v1/external-tracks/"
+        self.assertEqual(dispatch(primary, target+"search?q=music")[0], 404)
+        search = self.provider([row()])
+        status, body = dispatch(primary, target+"search?q=music", external_source=search)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["results"][0]["id"], "audius:abc123")
+        resolver = self.provider(row())
+        status, body = dispatch(primary, target+"abc123", external_source=resolver)
+        self.assertEqual(status, 200)
+        self.assertFalse(body["streamVerified"])
+        self.assertEqual(dispatch(primary, target+"abc123?unknown=1", external_source=resolver)[0], 400)
+        self.assertEqual(dispatch(primary, target+"../bad", external_source=resolver)[0], 400)
+        self.assertEqual(dispatch(primary, target+"abc123", external_source=self.provider(row(is_stream_gated=True)))[0], 404)
 
 if __name__ == "__main__":
     unittest.main()
