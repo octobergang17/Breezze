@@ -44,7 +44,8 @@ def publisher_playback(grants: dict[str, RecordingGrant] | None, video: str) -> 
 def dispatch(source: YTMusicSource, target: str, *,
              playback_source: YTMusicSource | None = None,
              recording_grants: dict[str, RecordingGrant] | None = None,
-             cache_stats: dict | None = None) -> tuple[int, object]:
+             cache_stats: dict | None = None,
+             cached_recording: dict | None = None) -> tuple[int, object]:
     from .catalog_pages import parse_page
 
     try:
@@ -145,6 +146,8 @@ def dispatch(source: YTMusicSource, target: str, *,
         if uri.path.startswith("/v1/playback/"):
             video = uri.path[len("/v1/playback/"):]
             if one("open-audio") == "1":
+                if cached_recording is not None:
+                    return 200, source.open_audio_playback(video, cached_details=cached_recording)
                 return 200, source.open_audio_playback(video)
             if one("guest") == "1":
                 return 200, source.guest_playback(video)
@@ -256,11 +259,18 @@ def make_handler(source: YTMusicSource, *,
         # Keep the shared request budget and concurrency cap, but isolate
         # provider failure and recovery state in both directions.
         path = urlsplit(target).path
-        active_circuit = archive_circuit if path.startswith("/v1/open-tracks/") else circuit
+        cached_recording = None
+        # A previously confirmed public recording identity lets the open
+        # provider resolve audio without contacting an unhealthy primary.
+        if isinstance(source, YTMusicSource) and re.fullmatch(r"/v1/playback/[A-Za-z0-9_-]{11}", path):
+            if urlsplit(target).query == "open-audio=1":
+                cached_recording = source.cached_recording_details(path.rsplit("/", 1)[-1])
+        active_circuit = archive_circuit if path.startswith("/v1/open-tracks/") or cached_recording is not None else circuit
         if not active_circuit.allow():
             return 503, {"error": "Music provider circuit open. Retry shortly."}
         try:
-            status, result = dispatch(source, target, recording_grants=recording_grants)
+            status, result = dispatch(source, target, recording_grants=recording_grants,
+                                      cached_recording=cached_recording)
             if status == 200:
                 active_circuit.record_success()
             elif status >= 500 or status == 429:
