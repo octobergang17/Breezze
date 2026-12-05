@@ -1,0 +1,21 @@
+name: Live external catalog transport
+on:
+  pull_request:
+    paths:
+      - 'services/ytmusicapi_gateway/audius_public.py'
+      - 'scripts/live_external_catalog_smoke.py'
+      - '.github/workflows/live-external-catalog.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live-external:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Verify anonymous public search, revalidated access and bounded MP3 response
+        run: python -m scripts.live_external_catalog_smoke
