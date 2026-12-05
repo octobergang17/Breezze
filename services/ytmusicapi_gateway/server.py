@@ -182,7 +182,7 @@ def dispatch(source: YTMusicSource, target: str, *,
             capture_gateway_error(error, route_category="upstream")
         except Exception:
             pass
-        return 502, {"error": "YouTube Music request failed"}
+        return 502, {"error": "Open music request failed" if uri.path.startswith("/v1/open-tracks/") else "YouTube Music request failed"}
 
 
 def _json_default(item):
@@ -249,21 +249,27 @@ def make_handler(source: YTMusicSource, *,
     metrics = GatewayMetrics()
     budget = shared_budget if shared_budget is not None else RequestBudget(requests_per_minute, request_burst)
     circuit = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
+    archive_circuit = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
 
     def request_upstream(target):
-        if not circuit.allow():
+        # Standalone Archive discovery/playback does not depend on YouTube.
+        # Keep the shared request budget and concurrency cap, but isolate
+        # provider failure and recovery state in both directions.
+        path = urlsplit(target).path
+        active_circuit = archive_circuit if path.startswith("/v1/open-tracks/") else circuit
+        if not active_circuit.allow():
             return 503, {"error": "Music provider circuit open. Retry shortly."}
         try:
             status, result = dispatch(source, target, recording_grants=recording_grants)
             if status == 200:
-                circuit.record_success()
+                active_circuit.record_success()
             elif status >= 500 or status == 429:
-                circuit.record_failure()
+                active_circuit.record_failure()
             else:
-                circuit.release_probe()
+                active_circuit.release_probe()
             return status, result
         except Exception:
-            circuit.record_failure()
+            active_circuit.record_failure()
             return 500, {"error": "Unexpected gateway error"}
 
     def refresh_public_metadata(target):
@@ -399,6 +405,8 @@ def make_handler(source: YTMusicSource, *,
                         "shared": shared_budget is not None,
                     },
                     "circuit": circuit.snapshot(),
+                    "providerCircuits": {"ytmusicapi": circuit.snapshot(),
+                                         "internet_archive": archive_circuit.snapshot()},
                 }
             elif path == "/v1/catalog-status":
                 status, result = dispatch(
