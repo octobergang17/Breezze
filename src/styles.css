@@ -1204,3 +1204,12 @@
   .breezze-experience .skeleton{animation:none!important;background:#242424}
 }
 .breezze-experience.reduce-motion .skeleton{animation:none!important;background:#242424}
+
+/* Timed-line progress is decorative; the lyric text remains selectable and readable. */
+.breezze-experience .lyric-line-progress{
+  display:block;width:min(72%,160px);height:3px;border-radius:99px;
+  overflow:hidden;background:rgba(127,127,127,.35);margin:7px 0 2px;
+}
+.breezze-experience .lyric-line-progress>span{
+  display:block;height:100%;border-radius:inherit;background:currentColor;
+}
