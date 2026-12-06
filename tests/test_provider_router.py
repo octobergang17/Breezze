@@ -115,6 +115,37 @@ class ProviderRouterTests(unittest.TestCase):
         self.assertEqual(result.provider, "playable")
         self.assertIsNone(ProviderRouter([broken, metadata]).resolve("recording", prefer=required))
 
+    def test_duplicate_or_blank_provider_names_are_rejected(self):
+        with self.assertRaises(ValueError):
+            ProviderRouter([FakeProvider("duplicate"), FakeProvider("duplicate")])
+        with self.assertRaises(ValueError):
+            ProviderRouter([FakeProvider(" ")])
+
+    def test_mismatched_health_identity_cannot_authorize_other_provider(self):
+        class MisidentifiedHealth(FakeProvider):
+            def health(self):
+                return ProviderHealth(name="metadata", available=True,
+                                      capabilities=frozenset([ProviderCapability.FULL_STREAM]))
+
+        impostor = MisidentifiedHealth("impostor")
+        metadata = FakeProvider("metadata", resolve_result=ResolvedRecording(
+            provider="metadata", recording_id="not-a-full-stream"))
+        router = ProviderRouter([impostor, metadata])
+        self.assertEqual(router.candidates(require=[ProviderCapability.FULL_STREAM]), [])
+        self.assertIsNone(router.resolve("recording", prefer=[ProviderCapability.FULL_STREAM]))
+        self.assertFalse(router.snapshot()["providers"][0]["available"])
+
+    def test_mismatched_or_empty_recording_identity_falls_through(self):
+        required = [ProviderCapability.FULL_STREAM]
+        mismatch = FakeProvider("mismatch", latency_ms=1, capabilities=required,
+                               resolve_result=ResolvedRecording(provider="different", recording_id="abc"))
+        empty = FakeProvider("empty", latency_ms=2, capabilities=required,
+                            resolve_result=ResolvedRecording(provider="empty", recording_id=" "))
+        eligible = FakeProvider("eligible", latency_ms=3, capabilities=required,
+                               resolve_result=ResolvedRecording(provider="eligible", recording_id="abc"))
+        self.assertEqual(ProviderRouter([mismatch, empty, eligible]).resolve(
+            "recording", prefer=required).provider, "eligible")
+
 
 if __name__ == "__main__":
     unittest.main()

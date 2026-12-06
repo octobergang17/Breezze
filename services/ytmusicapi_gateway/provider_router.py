@@ -63,12 +63,20 @@ class ProviderRouter:
         if not providers:
             raise ValueError("At least one media provider is required")
         self._providers = list(providers)
+        names = [provider.name for provider in self._providers]
+        if any(not isinstance(name, str) or not name.strip() for name in names):
+            raise ValueError("Media provider names must be nonempty strings")
+        if len(set(names)) != len(names):
+            raise ValueError("Media provider names must be unique")
 
     @staticmethod
     def _health(provider: MediaProvider) -> ProviderHealth:
         """Treat operational probe failures as unavailable, not global failure."""
         try:
-            return provider.health()
+            health = provider.health()
+            if health.name != provider.name:
+                return ProviderHealth(name=provider.name, available=False)
+            return health
         except (OSError, RuntimeError, ValueError):
             return ProviderHealth(name=provider.name, available=False)
 
@@ -97,7 +105,7 @@ class ProviderRouter:
                     # A provider outage or malformed upstream response must not
                     # prevent another eligible provider from resolving playback.
                     continue
-                if result is not None:
+                if result is not None and result.provider == p.name and result.recording_id.strip():
                     return result
         return None
 
