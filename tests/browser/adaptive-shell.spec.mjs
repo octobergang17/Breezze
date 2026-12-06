@@ -24,6 +24,8 @@ const list=[{playlistId:"PLqaDemoPlaylist123",title:"Tracks for Today",
   resultType:"playlist",thumbnails:[{url:art}]}];
 
 async function installMockCatalog(page){
+  // Layout fixtures must not include real external results in the queue.
+  await page.route("https://commons.wikimedia.org/**",route=>route.fulfill({json:{query:{pages:{}}}}));
   await page.route("https://fixtures.breezze.invalid/**",route=>route.fulfill({
     status:200,contentType:"image/svg+xml",
     body:`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#101015"/><stop offset=".55" stop-color="#66616d"/><stop offset="1" stop-color="#dfdce3"/></linearGradient></defs><rect width="600" height="600" fill="url(#g)"/><circle cx="290" cy="300" r="140" stroke="#fff" stroke-width="34" stroke-opacity=".7" fill="none"/><path d="M370 230v185" stroke="#fff" stroke-width="26" stroke-linecap="round"/></svg>`,

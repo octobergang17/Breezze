@@ -80,3 +80,37 @@ class CatalogAudioTests(unittest.TestCase):
         self.assertNotIn("publisherAudio", dispatch(source, "/v1/playback/" + ID + "?guest=1",
                                                    recording_grants=grants)[1])
         self.assertEqual(dispatch(source, "/v1/playback/XXXXXXXXXXX", recording_grants=grants)[0], 504)
+
+    def test_same_recording_sources_are_ordered_and_independent_of_youtube(self):
+        alternate = {**ENTRY, "url": "https://mirror.example.org/full.ogg",
+                     "mimeType": "audio/ogg", "credit": "Composer · independent mirror"}
+        del alternate["videoIds"]
+        expired = {**alternate, "url": "https://expired.example.org/full.ogg",
+                   "expiresAt": "2000-01-01T00:00:00Z"}
+        grants = load([{**ENTRY, "alternates": [expired, alternate]}])
+        source = Mock(direct_audio=True)
+        source.playback.side_effect = TimeoutError()
+        for key in (ID, OTHER):
+            status, result = dispatch(source, f"/v1/playback/{key}", recording_grants=grants)
+            self.assertEqual(status, 200)
+            self.assertEqual(result["videoId"], key)
+            self.assertEqual(result["publisherAudio"]["url"], ENTRY["url"])
+            self.assertEqual([row["url"] for row in result["publisherAudioOptions"]], [alternate["url"]])
+            self.assertFalse(result["streamVerified"])
+        source.playback.assert_not_called()
+        grants = load([{**ENTRY, "expiresAt": expired["expiresAt"], "alternates": [alternate]}])
+        _, result = dispatch(source, f"/v1/playback/{ID}", recording_grants=grants)
+        self.assertEqual(result["publisherAudio"]["url"], alternate["url"])
+        self.assertNotIn("publisherAudioOptions", result)
+
+    def test_alternates_must_have_their_own_full_rights_and_be_unique_and_bounded(self):
+        alternate = {k: v for k, v in ENTRY.items() if k != "videoIds"}
+        alternate["url"] = "https://mirror.example.org/full.mp3"
+        for candidates in (
+            None, [alternate] * 4, [alternate, alternate],
+            [{**alternate, "scope": "preview"}], [{**alternate, "licenseUrl": None}],
+            [{**alternate, "url": ENTRY["url"]}], [{**alternate, "videoIds": [OTHER]}],
+            [{**alternate, "alternates": []}],
+        ):
+            with self.subTest(candidates=candidates), self.assertRaises(ValueError):
+                load([{**ENTRY, "alternates": candidates}])

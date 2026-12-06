@@ -20,6 +20,7 @@ export interface PlaybackFormats {
   videoOptions?: FormatCandidate[] | null;
   embedUrl?: string;
   publisherAudio?: PublisherAudio;
+  publisherAudioOptions?: PublisherAudio[];
 }
 
 /** The browser capability predicate must be driven by HTMLMediaElement.canPlayType(). */
@@ -47,14 +48,12 @@ export function transportCandidates(
       result.push({ mode: kind, key: kind + ":" + result.length, stream: candidate });
     }
   };
-  {
-    const master = info.publisherAudio;
-    if (master && canPlay("audio", master.mimeType)) {
-      result.push({mode:"audio", key:"publisher-audio", stream:master, credits:master});
-      used.add(master.url);
-    }
-    from("audio");
+  for (const master of [info.publisherAudio, ...(info.publisherAudioOptions ?? [])]) {
+    if (!master || used.has(master.url) || !canPlay("audio", master.mimeType)) continue;
+    used.add(master.url);
+    result.push({mode:"audio", key:"publisher-audio:" + result.length, stream:master, credits:master});
   }
+  from("audio");
   if (requested === undefined) {
     from("video");
     if (info.embedUrl) result.push({ mode:"embed", key:"embed", stream:null });

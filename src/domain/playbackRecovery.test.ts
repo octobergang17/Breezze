@@ -73,3 +73,19 @@ test("long collections queue the real neighbors of a late selection within the c
   assert.equal(queue[0],outside);
   assert.equal(queue.at(-1),tracks[98]);
 });
+
+test("same-recording mirrors keep credit, play in order and are only tried once",()=>{
+  const primary={...mp4,credit:"Publisher",sourceUrl:"https://media.example/work",
+    licenseUrl:"https://media.example/rights"};
+  const mirror={...primary,url:"https://mirror.example/audio.mp4",credit:"Independent mirror"};
+  const unsupported={...primary,...opus};
+  const candidates=transportCandidates({
+    publisherAudio:primary,publisherAudioOptions:[unsupported,mirror,mirror],audio:mp4,
+  },supports,"audio");
+  assert.deepEqual(candidates.map(x=>[x.stream?.url,x.credits?.credit]),[
+    [primary.url,"Publisher"],[mirror.url,"Independent mirror"],
+  ]);
+  assert.notEqual(candidates[0].key,candidates[1].key);
+  assert.equal(nextCandidate(candidates,new Set([0]),0),1);
+  assert.equal(nextCandidate(candidates,new Set([0,1]),1),null);
+});
