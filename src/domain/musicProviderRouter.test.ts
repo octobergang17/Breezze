@@ -85,3 +85,55 @@ test("a cancelled response cannot install a transport or start a fallback", asyn
     {name:"AbortError"});
   assert.deepEqual(calls,[]);
 });
+
+test("empty or unsupported catalog audio tries the exact open recording once", async()=>{
+  const {calls,deps,router}=setup();
+  deps.youtube.playback=async(id,catalog,s)=>{
+    calls.push(["yt play",id,catalog,s]);
+    return {mode:"unavailable",embedUrl:"https://www.youtube.com/embed/"+id};
+  };
+  const result=await router.resolve({...request,id:YT});
+  assert.ok(result.provider==="ytmusic");
+  assert.equal(result.stage,"open-audio");
+  assert.equal(result.options[0]?.mode,"audio");
+  assert.deepEqual(calls,[["yt play",YT,false,undefined],["yt exact open match",YT,undefined]]);
+});
+
+test("unsupported publisher and catalog audio exhaust each stage only once", async()=>{
+  const {calls,deps,router}=setup();
+  deps.youtube.playback=async(id,catalog,s)=>{
+    calls.push(["yt play",id,catalog,s]);
+    return catalog?{mode:"unavailable"}:{mode:"publisher_audio",publisherAudio:credits};
+  };
+  deps.youtube.openAudio=async(id,s)=>{
+    calls.push(["yt exact open match",id,s]);
+    return {mode:"unavailable"};
+  };
+  const result=await router.resolve({...request,id:YT,canDecode:()=>false});
+  assert.ok(result.provider==="ytmusic");
+  assert.equal(result.stage,"open-audio");
+  assert.deepEqual(result.options,[]);
+  assert.deepEqual(calls,[["yt play",YT,false,undefined],["yt play",YT,true,undefined],["yt exact open match",YT,undefined]]);
+});
+
+test("cancellation during exact open lookup never installs a stale source", async()=>{
+  const {deps,router}=setup(),controller=new AbortController();
+  deps.youtube.playback=async()=>({mode:"unavailable"});
+  deps.youtube.openAudio=async()=>{
+    controller.abort();
+    return {mode:"publisher_audio",publisherAudio:credits};
+  };
+  await assert.rejects(router.resolve({...request,id:YT,signal:controller.signal}),{name:"AbortError"});
+});
+
+test("empty video and standalone open catalog results never trigger exact fallback", async()=>{
+  const {calls,deps,router}=setup();
+  deps.youtube.video=async()=>({mode:"unavailable"});
+  deps.archive.playback=async()=>({mode:"unavailable"});
+  const video=await router.resolve({...request,id:YT,mode:"video"});
+  const archive=await router.resolve({...request,id:ARCHIVE});
+  assert.ok(video.provider==="ytmusic"&&archive.provider==="internet_archive");
+  assert.deepEqual(video.options,[]);
+  assert.deepEqual(archive.options,[]);
+  assert.deepEqual(calls,[]);
+});

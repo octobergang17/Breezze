@@ -69,6 +69,15 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         options = transportCandidates(info, canDecode, mode);
         stage = "catalog-only";
       }
+      // A metadata result without a decodable audio transport is not playable.
+      // Try the existing rights-checked, exact-recording lookup once before
+      // reporting unavailability. Never silently switch to video or another song.
+      if (mode === "audio" && stage !== "open-audio" && !options.length) {
+        info = await deps.youtube.openAudio(id, signal);
+        signal?.throwIfAborted();
+        options = transportCandidates(info, canDecode, mode);
+        stage = "open-audio";
+      }
       return {provider:"ytmusic", mode, options, stage};
     },
   };
