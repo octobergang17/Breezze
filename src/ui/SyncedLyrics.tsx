@@ -1,28 +1,55 @@
 import { useEffect, useRef, useState } from "react";
 import type { LyricSheet } from "../api/ytmusic";
-import { currentLyricIndex } from "../domain/lyricTiming";
+import { currentLyricIndex, lyricFollowProgress } from "../domain/lyricTiming";
 
 export function SyncedLyrics({sheet,position,canSeek,onSeek,reduceMotion}:{
   sheet:LyricSheet;position:number;canSeek:boolean;onSeek:(seconds:number)=>void;reduceMotion:boolean;
 }) {
   const scroll=useRef<HTMLDivElement>(null);
   const [follow,setFollow]=useState(true);
+  const [continuous,setContinuous]=useState(false);
+  const [systemReduced,setSystemReduced]=useState(false);
+  useEffect(()=>{
+    const preference=window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update=()=>setSystemReduced(preference.matches);
+    update();
+    preference.addEventListener("change",update);
+    return ()=>preference.removeEventListener("change",update);
+  },[]);
+  const motionDisabled=reduceMotion||systemReduced;
+  const glide=continuous&&!motionDisabled;
   const active=sheet.synchronized?currentLyricIndex(sheet.lines,position*1000):-1;
+  const progress=glide?lyricFollowProgress(sheet.lines,active,position*1000):0;
+  function stopFollowing(){
+    const box=scroll.current;
+    if(box)box.scrollTo({top:box.scrollTop,behavior:"instant"});
+    setFollow(false);
+  }
   useEffect(()=>{
     if(!follow||active<0||!scroll.current)return;
     const box=scroll.current;
     const line=box.querySelector<HTMLElement>('[data-lyric-index="'+active+'"]');
     if(!line)return;
-    const top=box.scrollTop+line.getBoundingClientRect().top-box.getBoundingClientRect().top-(box.clientHeight-line.clientHeight)/2;
-    box.scrollTo({top,behavior:reduceMotion||window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
-  },[active,follow,reduceMotion]);
+    const center=(element:HTMLElement)=>{
+      const rect=element.getBoundingClientRect();
+      return box.scrollTop+rect.top+rect.height/2-box.getBoundingClientRect().top-box.clientHeight/2;
+    };
+    let top=center(line);
+    if(glide&&progress>0){
+      const next=box.querySelector<HTMLElement>('[data-lyric-index="'+(active+1)+'"]');
+      if(next)top+=(center(next)-top)*progress;
+    }
+    top=Math.max(0,Math.min(box.scrollHeight-box.clientHeight,top));
+    box.scrollTo({top,behavior:motionDisabled||glide?"instant":"smooth"});
+  },[active,follow,motionDisabled,glide,progress,sheet]);
   return <>
     {sheet.synchronized&&<div className="lyrics-follow-controls">
       <span>{follow?"Following playback":"Manual scroll"}</span>
-      <button type="button" className="action" aria-pressed={follow} onClick={()=>setFollow(v=>!v)}>{follow?"Pause auto-scroll":"Follow playback"}</button>
+      <button type="button" className="action" aria-pressed={follow} onClick={()=>follow?stopFollowing():setFollow(true)}>{follow?"Pause auto-scroll":"Follow playback"}</button>
+      <button type="button" className="action" aria-pressed={glide} disabled={motionDisabled} onClick={()=>{setContinuous(v=>!v);setFollow(true);}}>Continuous scroll</button>
     </div>}
-    <div ref={scroll} className="lyric-lines" onWheel={()=>setFollow(false)} onTouchMove={()=>setFollow(false)}
-      onKeyDown={e=>{if(["ArrowUp","ArrowDown","PageUp","PageDown","Home","End"].includes(e.key))setFollow(false);}}
+    <div ref={scroll} className="lyric-lines" onWheel={stopFollowing} onTouchMove={stopFollowing}
+      onKeyDown={e=>{if(["ArrowUp","ArrowDown","PageUp","PageDown","Home","End"].includes(e.key))stopFollowing();}}
       tabIndex={0} aria-label="Song lyrics">
       {sheet.lines.map((line,i)=>{
         const current=i===active;
