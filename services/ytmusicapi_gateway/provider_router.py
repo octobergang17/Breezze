@@ -55,7 +55,7 @@ class ProviderRouter:
 
     Routing rules (in order):
     1. Provider must be healthy and circuit closed.
-    2. Provider must support at least one required capability.
+    2. Provider must support every required capability.
     3. Prefer lower reported latency when multiple candidates remain.
     """
 
@@ -64,11 +64,19 @@ class ProviderRouter:
             raise ValueError("At least one media provider is required")
         self._providers = list(providers)
 
+    @staticmethod
+    def _health(provider: MediaProvider) -> ProviderHealth:
+        """Treat operational probe failures as unavailable, not global failure."""
+        try:
+            return provider.health()
+        except (OSError, RuntimeError, ValueError):
+            return ProviderHealth(name=provider.name, available=False)
+
     def candidates(self, *, require: Sequence[ProviderCapability] | None = None) -> list[ProviderHealth]:
         required = set(require or ())
         healthy: list[ProviderHealth] = []
         for p in self._providers:
-            h = p.health()
+            h = self._health(p)
             if not h.available or h.circuit_open:
                 continue
             if required and not required.issubset(h.capabilities):
@@ -83,7 +91,12 @@ class ProviderRouter:
             for p in self._providers:
                 if p.name != health.name:
                     continue
-                result = p.resolve(query, prefer=prefer)
+                try:
+                    result = p.resolve(query, prefer=prefer)
+                except (OSError, RuntimeError, ValueError):
+                    # A provider outage or malformed upstream response must not
+                    # prevent another eligible provider from resolving playback.
+                    continue
                 if result is not None:
                     return result
         return None
@@ -98,6 +111,6 @@ class ProviderRouter:
                     "circuitOpen": h.circuit_open,
                     "capabilities": sorted(c.value for c in h.capabilities),
                 }
-                for h in (p.health() for p in self._providers)
+                for h in (self._health(p) for p in self._providers)
             ]
         }
