@@ -82,5 +82,70 @@ class ProviderRouterTests(unittest.TestCase):
         self.assertEqual(snap["providers"][0]["name"], "p1")
 
 
+    def test_failed_health_probe_does_not_disable_other_providers(self):
+        class BrokenHealth(FakeProvider):
+            def health(self):
+                raise TimeoutError("upstream unavailable")
+
+        broken = BrokenHealth("broken")
+        healthy = FakeProvider("healthy", resolve_result=ResolvedRecording(
+            provider="healthy", recording_id="eligible"))
+        router = ProviderRouter([broken, healthy])
+        self.assertEqual([h.name for h in router.candidates()], ["healthy"])
+        self.assertEqual(router.resolve("recording").provider, "healthy")
+        snapshot = router.snapshot()["providers"]
+        self.assertFalse(snapshot[0]["available"])
+        self.assertTrue(snapshot[1]["available"])
+
+    def test_failed_resolver_falls_through_to_eligible_provider(self):
+        class BrokenResolver(FakeProvider):
+            def resolve(self, query, *, prefer=None):
+                raise OSError("upstream disconnected")
+
+        required = [ProviderCapability.FULL_STREAM]
+        broken = BrokenResolver("broken", latency_ms=1, capabilities=required)
+        metadata = FakeProvider("metadata", latency_ms=2, resolve_result=ResolvedRecording(
+            provider="metadata", recording_id="metadata-only"))
+        playable = FakeProvider("playable", latency_ms=3, capabilities=required,
+                                resolve_result=ResolvedRecording(
+                                    provider="playable", recording_id="eligible"))
+        router = ProviderRouter([broken, metadata, playable])
+        result = router.resolve("recording", prefer=required)
+        self.assertIsNotNone(result)
+        self.assertEqual(result.provider, "playable")
+        self.assertIsNone(ProviderRouter([broken, metadata]).resolve("recording", prefer=required))
+
+    def test_duplicate_or_blank_provider_names_are_rejected(self):
+        with self.assertRaises(ValueError):
+            ProviderRouter([FakeProvider("duplicate"), FakeProvider("duplicate")])
+        with self.assertRaises(ValueError):
+            ProviderRouter([FakeProvider(" ")])
+
+    def test_mismatched_health_identity_cannot_authorize_other_provider(self):
+        class MisidentifiedHealth(FakeProvider):
+            def health(self):
+                return ProviderHealth(name="metadata", available=True,
+                                      capabilities=frozenset([ProviderCapability.FULL_STREAM]))
+
+        impostor = MisidentifiedHealth("impostor")
+        metadata = FakeProvider("metadata", resolve_result=ResolvedRecording(
+            provider="metadata", recording_id="not-a-full-stream"))
+        router = ProviderRouter([impostor, metadata])
+        self.assertEqual(router.candidates(require=[ProviderCapability.FULL_STREAM]), [])
+        self.assertIsNone(router.resolve("recording", prefer=[ProviderCapability.FULL_STREAM]))
+        self.assertFalse(router.snapshot()["providers"][0]["available"])
+
+    def test_mismatched_or_empty_recording_identity_falls_through(self):
+        required = [ProviderCapability.FULL_STREAM]
+        mismatch = FakeProvider("mismatch", latency_ms=1, capabilities=required,
+                               resolve_result=ResolvedRecording(provider="different", recording_id="abc"))
+        empty = FakeProvider("empty", latency_ms=2, capabilities=required,
+                            resolve_result=ResolvedRecording(provider="empty", recording_id=" "))
+        eligible = FakeProvider("eligible", latency_ms=3, capabilities=required,
+                               resolve_result=ResolvedRecording(provider="eligible", recording_id="abc"))
+        self.assertEqual(ProviderRouter([mismatch, empty, eligible]).resolve(
+            "recording", prefer=required).provider, "eligible")
+
+
 if __name__ == "__main__":
     unittest.main()

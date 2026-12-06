@@ -25,6 +25,7 @@ export interface PublisherAudio extends MediaDescriptor {
 }
 export type Playback = {
   publisherAudio?: PublisherAudio;
+  publisherAudioOptions?: PublisherAudio[];
   mode: string; status: string; videoId: string; embedUrl?: string;
   audio: MediaDescriptor | null; video: MediaDescriptor | null;
   audioOptions: MediaDescriptor[]; videoOptions: MediaDescriptor[];
@@ -465,6 +466,11 @@ function parsePlayback(id: string, value: unknown): Playback {
   return {
     mode: raw.mode,
     publisherAudio: raw.videoId === id ? publisherAudio(raw.publisherAudio) : undefined,
+    publisherAudioOptions: raw.videoId === id && raw.mode === "publisher_audio" &&
+      Array.isArray(raw.publisherAudioOptions) ? raw.publisherAudioOptions.slice(0, 3).flatMap(item => {
+        const parsed = publisherAudio(item);
+        return parsed ? [parsed] : [];
+      }) : undefined,
     status: typeof raw.status === "string" ? raw.status : "UNKNOWN",
     videoId: id,
     embedUrl: typeof raw.embedUrl === "string" &&
