@@ -1,3 +1,5 @@
+import { mixGains } from "../domain/mixGains";
+
 /** The outgoing media element is already playing. The incoming element remains
  * the only source of player state and listening receipts during the overlap. */
 export class AutoMixTransition {
@@ -11,7 +13,7 @@ export class AutoMixTransition {
   begin(element: HTMLAudioElement, volume: number) {
     this.stop();
     this.outgoing = element;
-    this.level = volume / 100;
+    this.level = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume / 100)) : 0;
     this.deadline = performance.now()+4000;
     this.overlapSeconds = Math.max(0.1, element.duration - element.currentTime);
     this.timer = globalThis.window.setInterval(() => this.tick(), 40);
@@ -33,7 +35,7 @@ export class AutoMixTransition {
   }
 
   setVolume(volume: number) {
-    this.level = volume / 100;
+    this.level = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume / 100)) : 0;
     this.tick();
   }
 
@@ -45,8 +47,12 @@ export class AutoMixTransition {
       return;
     }
     const share = Math.min(1, Math.max(0, (old.duration - old.currentTime) / this.overlapSeconds));
-    old.volume = this.level * share;
-    if (this.incoming) this.incoming.volume = this.level * (1 - share);
+    const incoming = this.incoming;
+    // Preserve the audible tail until the next decoder is actually ready.
+    const ready = !!incoming && !incoming.paused && !incoming.ended && !incoming.error && incoming.readyState >= 3;
+    const gains = mixGains(ready ? 1 - share : 0, this.level);
+    old.volume = gains.outgoing;
+    if (incoming) incoming.volume = gains.incoming;
   }
 
   stop() {
