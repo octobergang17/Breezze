@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {resolveCommonsTrack,searchCommonsTracks} from "../api/commons.ts";
+
+const file=(license:string,artist="Original Artist")=>({title:"File:Original song.ogg",imageinfo:[{
+  url:"https://upload.wikimedia.org/example/song.ogg",mime:"audio/ogg",size:100000,
+  extmetadata:{LicenseUrl:{value:license},Artist:{value:artist}}
+}]});
+const cc0="https://creativecommons.org/publicdomain/zero/1.0/";
+const by="https://creativecommons.org/licenses/by/4.0/";
+const answer=(pages:object)=>new Response(JSON.stringify({query:{pages}}));
+
+test("CC BY search survives CC0 outage and playback retains attribution and license",async()=>{
+  const original=globalThis.fetch;
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    if(url.searchParams.get("pageids")==="12")return answer({12:file(by)});
+    if(url.searchParams.get("gsrsearch")?.includes("Q6938433"))return new Response("",{status:503});
+    return answer({12:file(by),13:file(by,""),14:file("https://creativecommons.org/licenses/by-nc/4.0/")});
+  };
+  try{
+    const tracks=await searchCommonsTracks("Original");
+    assert.deepEqual(tracks.map(t=>t.id),["commons:12"]);
+    const resolved=await resolveCommonsTrack("commons:12");
+    assert.equal(resolved.publisherAudio.licenseUrl,by);
+    assert.match(resolved.publisherAudio.credit,/Original Artist/);
+    assert.equal(resolved.publisherAudio.sourceProvider,"wikimedia_commons");
+  }finally{globalThis.fetch=original;}
+});
+
+test("deduplicates repeated recording IDs and rechecks rights on playback",async()=>{
+  const original=globalThis.fetch;
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    if(url.searchParams.has("pageids"))return answer({12:file("https://example.org/restricted")});
+    return answer({12:file(cc0)});
+  };
+  try{
+    assert.deepEqual((await searchCommonsTracks("Song")).map(t=>t.id),["commons:12"]);
+    await assert.rejects(resolveCommonsTrack("commons:12"),/unavailable/);
+  }finally{globalThis.fetch=original;}
+});
