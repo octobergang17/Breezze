@@ -45,7 +45,16 @@ def _text(value: object) -> str:
 
 def _norm(value: str) -> str:
     value = unicodedata.normalize("NFKD", value).casefold()
-    return " ".join(re.findall(r"[a-z0-9]+", value))
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    return " ".join(re.findall(r"[^\W_]+", value, flags=re.UNICODE))
+
+
+def recording_isrc(value: object) -> str | None:
+    """Normalize a supplied ISRC; never manufacture one from track metadata."""
+    if not isinstance(value, str):
+        return None
+    compact = re.sub(r"[- ]", "", value.strip().upper())
+    return compact if re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}", compact) else None
 
 
 def _title(value: str) -> str:
@@ -135,6 +144,9 @@ class InternetArchiveAudioSource:
 
         wanted_title, wanted_artist = _title(title), _norm(artist)
         wanted_duration = _duration(track.get("lengthSeconds"))
+        wanted_isrc = recording_isrc(track.get("isrc"))
+        if track.get("isrc") and wanted_isrc is None:
+            return None
         for hit in docs[:6]:
             if not isinstance(hit, Mapping):
                 continue
@@ -157,6 +169,13 @@ class InternetArchiveAudioSource:
             creators = item.get("creator")
             creator_values = creators if isinstance(creators, list) else [creators]
             if not any(_norm(_text(creator)) == wanted_artist for creator in creator_values):
+                continue
+            # If a recording code is known, require the other catalog to
+            # explicitly identify the same recording. A title match is not enough.
+            codes = item.get("isrc", [])
+            codes = codes if isinstance(codes, list) else [codes]
+            valid_codes = {code for raw in codes if (code := recording_isrc(raw))}
+            if wanted_isrc and valid_codes != {wanted_isrc}:
                 continue
             item_duration = _duration(item.get("length"))
             if wanted_duration and item_duration and abs(wanted_duration - item_duration) > 12:
@@ -189,6 +208,7 @@ class InternetArchiveAudioSource:
                 "sourceUrl": SEARCH_PAGE.format(quote(identifier, safe="")),
                 "licenseUrl": license_url,
                 "sourceProvider": "internet_archive",
+                "recordingMatch": "isrc" if wanted_isrc else "metadata",
             }
         return None
 
