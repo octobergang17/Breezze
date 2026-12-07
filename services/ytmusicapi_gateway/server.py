@@ -291,6 +291,10 @@ def make_handler(source: YTMusicSource, *,
                 cached_recording = source.cached_recording_details(path.rsplit("/", 1)[-1])
         active_circuit = (external_circuit if path.startswith("/v1/external-tracks/") else
                           archive_circuit if path.startswith("/v1/open-tracks/") or cached_recording is not None else circuit)
+        # Registry sources own their independent admission and cooldown state.
+        # The outer shared circuit must not suppress healthy siblings.
+        if path.startswith("/v1/external-tracks/") and hasattr(external_source,"stats"):
+            return dispatch(source,target,recording_grants=recording_grants,external_source=external_source)
         if not active_circuit.allow():
             return 503, {"error": "Music provider circuit open. Retry shortly."}
         try:
@@ -569,8 +573,8 @@ def main():
         external_source = None
         approved_addon = os.getenv("BREEZZE_APPROVED_ADDON_CONFIG", "")
         if approved_addon:
-            from .approved_addon import ApprovedAddon
-            external_source = ApprovedAddon(json.loads(approved_addon))
+            from .addon_registry import AddonRegistry
+            external_source = AddonRegistry(json.loads(approved_addon))
         handler = make_handler(
             public_source, max_upstream=max_upstream, external_source=external_source,
             recording_grants=load_recording_grants(os.getenv(
