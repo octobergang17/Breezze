@@ -23,6 +23,7 @@ export interface PublisherAudio extends MediaDescriptor {
   sourceUrl: string;
   licenseUrl: string;
   sourceProvider?: "internet_archive" | "wikimedia_commons";
+  expiresAt?: number;
 }
 export type Playback = {
   publisherAudio?: PublisherAudio;
@@ -456,7 +457,9 @@ function publisherAudio(value: unknown): PublisherAudio | undefined {
   const licenseUrl = publisherHttps(item.licenseUrl);
   if (!url || !sourceUrl || !licenseUrl ||
       /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|googlevideo\.com)$/.test(new URL(url).hostname)) return;
+  if(item.expiresAt!==undefined&&(typeof item.expiresAt!=="number"||!Number.isSafeInteger(item.expiresAt)||item.expiresAt<=Date.now()))return;
   return { url, mimeType:item.mimeType, bitrate:0, credit:item.credit.trim(), sourceUrl, licenseUrl,
+    ...(typeof item.expiresAt==="number"?{expiresAt:item.expiresAt}:{}),
     ...(item.sourceProvider === "internet_archive" ? {sourceProvider:"internet_archive" as const} : {}) };
 }
 
