@@ -4,6 +4,10 @@ Breezze V8 is an unfinished, cross-platform open-source client. Contributions
 are welcome via reviewable branches and pull requests. This repository does
 **not** publish a stable app or guarantee video/audio access.
 
+## Licensing and upstream reuse
+
+New contributions to the combined application are accepted under GPL-3.0-only. Preserve the original license, copyright and modification notices for any incorporated upstream code. Record its exact revision and path in NOTICE. Previously MIT-covered code retains its permissions and original notice in LICENSES/MIT.txt. Do not incorporate incompatible dependencies or proprietary assets. GPL licensing of source code does not grant music streaming, downloading or redistribution rights.
+
 ## Source and design contracts
 
 Read [product requirements](docs/product/BREEZZE_V8_PRODUCT_CONTRACT.md),
