@@ -137,3 +137,16 @@ test("empty video and standalone open catalog results never trigger exact fallba
   assert.deepEqual(archive.options,[]);
   assert.deepEqual(calls,[]);
 });
+
+test("remote resolution preserves a finite provider expiry without inventing one",async()=>{
+  const {deps,router}=setup();
+  deps.youtube.playback=async()=>({mode:"audio",audio:mp3,expiresInSeconds:60});
+  const before=Date.now(),resolved=await router.resolve({...request,id:YT}),after=Date.now();
+  assert.ok(resolved.provider==="ytmusic");
+  assert.ok(resolved.expiresAt!==undefined);
+  assert.ok(resolved.expiresAt>=before+60000&&resolved.expiresAt<=after+60000);
+  deps.youtube.playback=async()=>({mode:"audio",audio:mp3,expiresInSeconds:NaN});
+  const unknown=await router.resolve({...request,id:YT});
+  assert.ok(unknown.provider==="ytmusic");
+  assert.equal(unknown.expiresAt,undefined);
+});
