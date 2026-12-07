@@ -34,9 +34,10 @@ jobs:
       - name: Run isolated room protocol smoke and two-client acceptance
         run: |
           set -euo pipefail
-          npx wrangler dev --local --ip 127.0.0.1 --port 8787 > worker.log 2>&1 &
+          log="$PWD/worker.log"
+          npx wrangler dev --local --ip 127.0.0.1 --port 8787 > "$log" 2>&1 &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; cat worker.log' EXIT
+          trap 'kill "$pid" 2>/dev/null || true; cat "$log"' EXIT
           ready=0
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8787/health; then ready=1; break; fi
