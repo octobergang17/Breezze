@@ -10,6 +10,7 @@ import { iconUrl, type BreezzeIconName } from "./ui/icons";
 import { rankRecommendations } from "./domain/recommendations";
 import { ArtworkDataSaver, ArtworkImage } from "./ui/ArtworkImage";
 import { NetworkPreferences, useNetworkPreferences } from "./ui/NetworkPreferences";
+import { NetworkLibraryPanel } from "./ui/NetworkLibraryPanel";
 import { ExploreMoodGrid } from "./ui/ExploreMoodGrid";
 import { AmbientArtwork } from "./ui/AmbientArtwork";
 import { PlaylistArtwork } from "./ui/PlaylistArtwork";
@@ -2545,7 +2546,7 @@ export function App() {
         <div id="profile-cloud" hidden={settingsView!=="profile-cloud"}>{cloudSettingsVisited&&<Suspense fallback={<LoadingRows label="Loading cloud account settings" count={2}/>}>
           <CloudAccountPanel library={library} onRestore={activateLibrary} emailReturnError={emailReturn==="error"}/>
         </Suspense>}</div>
-        <div id="profile-network" hidden={settingsView!=="profile-network"}>{settingsView==="profile-network"&&<NetworkPreferences value={network}/>}</div>
+        <div id="profile-network" hidden={settingsView!=="profile-network"}>{settingsView==="profile-network"&&<><NetworkPreferences value={network}/><NetworkLibraryPanel key={profile.id}/></>}</div>
         <div id="profile-diagnostics" hidden={settingsView!=="profile-diagnostics"}>{settingsView==="profile-diagnostics"&&<><GatewayDiagnostics/>
         <PlaybackDiagnosticsPanel diagnostics={diagnostics}/></>}</div>
       </section>}
