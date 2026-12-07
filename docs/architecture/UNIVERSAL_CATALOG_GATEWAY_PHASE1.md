@@ -23,3 +23,7 @@ No new media provider, credentials, commercial playback entitlement or native-de
 ## Compatibility migration (implemented)
 
 Favorites, history, saved playlist tracks, and Recap metadata now dual-write canonical recording IDs alongside unchanged legacy source keys. The local/cloud sanitizer derives identity from the actual validated source key on import, so forged IDs cannot link unrelated recordings. Profile-scoped reference maps are derived from retained records, playlist references, pins and listening signals, not separately stored: history clearing leaves no shadow mapping. Old version-2 documents and rollback clients retain the original keys. No database schema change or local-file metadata sync is introduced. Full canonical key migration, cloud size acceptance and verified multi-source links remain open.
+
+## Phase 2 — candidate matching foundation
+
+The new `recordingMatching.ts` compares distinct public provider identities using strict normalized title and artist, explicit version qualifiers, bounded duration agreement and optional validated ISRC. Conflicting or invalid ISRCs, private local files, video/episode records, and missing duration are rejected. At most 500 inputs and 20 unique ranked hints are considered. These are discovery candidates, not verified source associations: existing library keys, search deduplication and playback remain unchanged. Provider-supplied evidence ingestion, verified cross-source association and authorized failover are still required.
