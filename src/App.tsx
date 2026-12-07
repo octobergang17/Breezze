@@ -565,12 +565,12 @@ export function App() {
   const volume=profile.preferences.volume??100;
   const playbackRate=profile.preferences.playbackRate??1;
   const room=useListenTogether(profile.id,active,session,playbackRate,target=>{
-    if(playbackRate!==1){apply(l=>setPlaybackRate(l,1));}
-    if(active?.id!==target.track.id||session.mode!=="audio"||["idle","error","blocked","ended"].includes(session.phase)){
+    if(sleepExpired.current)return;
+    if(active?.id!==target.track.id||session.mode!=="audio"||session.phase==="idle"||(session.phase==="ended"&&target.playing&&target.seconds<session.positionSeconds-1.5)){
       void play(target.track,target.seconds,false,[target.track],false,"audio","primary",undefined,undefined,target.playing?"automatic":"paused");
       return;
     }
-    if(session.phase==="resolving")return;
+    if(["resolving","blocked","error","ended"].includes(session.phase))return;
     if(Math.abs(session.positionSeconds-target.seconds)>1.5)player.current?.seek(target.seconds);
     if(!target.playing){startIntent.current=false;player.current?.pause();}
     else if(session.phase==="paused"||session.phase==="ready"){startIntent.current=true;player.current?.play();}
@@ -2714,7 +2714,7 @@ export function App() {
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
                 stream={activeCandidate.stream} transition={transition} equalizerSettings={equalizer.settings}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} autoPlay={startIntent.current}
-                volume={volume} playbackRate={playbackRate} artwork={active.artwork}
+                volume={volume} playbackRate={room.following?1:playbackRate} artwork={active.artwork}
                 onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex,session.requestId);
                 }}/>
