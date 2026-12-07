@@ -14,3 +14,18 @@ export function gatewayErrorMessage(status:number, error:unknown):string {
     return "This music is unavailable with your current access.";
   return "Music couldn’t load. Try again.";
 }
+
+/** Preserve a safe HTTP classification without exposing upstream response text. */
+export class GatewayHttpError extends Error {
+  readonly status:number;
+  constructor(status:number, detail:unknown=null){
+    super(gatewayErrorMessage(status,detail));
+    this.name="GatewayHttpError";
+    this.status=status;
+  }
+}
+/** Explicit provider failure only. Never retry access denial, quotas, overload,
+ * cancellation, or malformed identity responses as an alternate source. */
+export function mayTryOpenAudio(error:unknown):boolean {
+  return error instanceof GatewayHttpError&&(error.status===502||error.status===504);
+}
