@@ -1,0 +1,36 @@
+name: Listen Together local protocol
+on:
+  pull_request:
+    paths:
+      - 'services/listen-together/**'
+      - '.github/workflows/listen-together-local.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/listen-together
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - name: Run isolated room protocol smoke
+        run: |
+          set -euo pipefail
+          npx wrangler dev --local --ip 127.0.0.1 --port 8787 > worker.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat worker.log' EXIT
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8787/health; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          timeout 120s node test-protocol.mjs http://127.0.0.1:8787
