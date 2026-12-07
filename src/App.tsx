@@ -46,7 +46,7 @@ import { nextQueueCursor, resolveQueueCursor } from "./domain/queueCursor";
 import { clampPlayerVolume } from "./domain/playerVolume";
 import { bindMediaSessionActions, getMediaSession, updateMediaSessionMetadata,
   updateMediaSessionPosition, type MediaTransportControls } from "./domain/mediaSession";
-import { nextCandidate, restoreQueue,
+import { nextCandidate, restoreQueue, preparedAudioFresh,
   type TransportCandidate } from "./domain/playbackRecovery";
 import { YouTubePlayer, warmYouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { loadSpatialMode, saveSpatialMode, spatialAudioSupported } from "./player/spatialAudio";
@@ -545,7 +545,7 @@ export function App() {
   const [transition] = useState(() => new AutoMixTransition());
   const autoMixQueue = useRef(false);
   type Resolved = Awaited<ReturnType<typeof musicProviders.resolve>>;
-  const preparedNext = useRef<{id:string; request:number; result?:Resolved} | null>(null);
+  const preparedNext = useRef<{id:string; request:number; startedAt:number; result?:Resolved} | null>(null);
   useEffect(()=>()=>transition.stop(),[transition]);
   useEffect(()=>{if(profile.preferences.crossfade===false)transition.stop();},[transition,profile.preferences.crossfade]);
   const [resumeAt, setResumeAt] = useState(0);
@@ -1446,7 +1446,7 @@ export function App() {
       if (remaining > 0 && remaining <= 12) {
         const entry=preparedNext.current;
         if (!entry || entry.request!==emittedRequestId || entry.id!==next.id) {
-          const pending:{id:string;request:number;result?:Resolved} = {id:next.id,request:emittedRequestId};
+          const pending:{id:string;request:number;startedAt:number;result?:Resolved} = {id:next.id,request:emittedRequestId,startedAt:Date.now()};
           preparedNext.current=pending;
           void musicProviders.resolve({id:next.id,profileId:profile.id,mode:"audio",
             signal:playbackAbort.current?.signal,
@@ -1454,7 +1454,8 @@ export function App() {
             codecConfidence:mime=>document.createElement("audio").canPlayType(mime),
           }).then(result=>{if(preparedNext.current===pending)pending.result=result;}).catch(()=>{});
         } else if (remaining<=3 && entry.result && entry.result.provider!=="local" &&
-                   entry.result.options[0]?.mode==="audio") {
+                   entry.result.options[0]?.mode==="audio" &&
+                   preparedAudioFresh(entry.startedAt,Date.now(),entry.result.expiresAt)) {
           const tail=player.current?.releaseAudioTail?.();
           if(tail){
             transition.begin(tail,volume);
