@@ -1,9 +1,11 @@
 /**
  * Client-side, read-only network media transport boundary.
  * Architecture reference: Convx network-storage modules (GPL-3.0).
- * Independently implemented for Breezze; no upstream implementation copied.
+ * Breezze transport implementation uses the GPL-3.0 Convx-derived ReadWindow.
  * No cloud proxy, persistent credentials, or public catalog identity changes.
  */
+import {ReadWindow} from "./networkReadWindow.ts";
+
 export interface NetworkEntry {path:string;name:string;directory:boolean;size:number|null}
 export interface NetworkStorageAdapter {
   readonly protocol:"webdav"|"mounted-share";
@@ -129,11 +131,17 @@ export function createWebDavAdapter(address:string,authorization?:string,fetcher
       const range=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("Content-Range")??"");
       const start=Number(range?.[1]),end=Number(range?.[2]),total=Number(range?.[3]);
       if(response.status!==206||!range||![start,end,total].every(Number.isSafeInteger)||
-         start!==offset||end<start||end>=total||end!==Math.min(offset+length-1,total-1)){
+         start!==offset||end<start||end>=total){
         await response.body?.cancel();throw new Error("Server did not honor the requested byte range");
       }
-      const bytes=await boundedBody(response,end-start+1,signal);
-      if(bytes.byteLength!==end-start+1)throw new Error("Incomplete remote read");
+      const window=new ReadWindow(offset,length,total);
+      const expected=window.readLength(length);
+      if(end-start+1!==expected){
+        await response.body?.cancel();throw new Error("Server returned an incorrect byte range");
+      }
+      const bytes=await boundedBody(response,expected,signal);
+      if(bytes.byteLength!==expected)throw new Error("Incomplete remote read");
+      window.advance(bytes.byteLength);
       return bytes;
     }
   };
@@ -178,9 +186,13 @@ export function createMountedShareAdapter(root:MountedDirectory):NetworkStorageA
       signal?.throwIfAborted();
       const blob=await handle.getFile();
       signal?.throwIfAborted();
-      if(offset>blob.size)throw new Error("Read beyond end of file");
-      const bytes=new Uint8Array(await blob.slice(offset,offset+length).arrayBuffer());
-      signal?.throwIfAborted();return bytes;
+      const window=new ReadWindow(offset,length,blob.size);
+      const expected=window.readLength(length);
+      if(expected===0)return new Uint8Array(0);
+      const bytes=new Uint8Array(await blob.slice(window.position,window.position+expected).arrayBuffer());
+      signal?.throwIfAborted();
+      if(bytes.byteLength!==expected)throw new Error("Incomplete remote read");
+      window.advance(bytes.byteLength);return bytes;
     }
   };
 }
