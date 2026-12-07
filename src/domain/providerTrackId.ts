@@ -9,9 +9,13 @@ export function isArchiveTrackId(value: unknown): value is string {
 export function isCommonsTrackId(value:unknown):value is string {
   return typeof value==="string" && /^commons:[1-9][0-9]{0,11}$/.test(value);
 }
+export function isAddonTrackId(value:unknown):value is string {
+  return typeof value==="string"&&/^addon:[a-z][a-z0-9-]{0,19}:[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(value)&&!value.includes("..");
+}
+export function isIndependentAudioRecording(value:unknown):boolean {return isOpenRecording(value)||isAddonTrackId(value);}
 export function isOpenRecording(value:unknown) { return isArchiveTrackId(value) || isCommonsTrackId(value); }
 export function isCatalogTrackId(value: unknown): value is string {
-  return typeof value === "string" && (YOUTUBE.test(value) || isOpenRecording(value));
+  return typeof value === "string" && (YOUTUBE.test(value) || isIndependentAudioRecording(value));
 }
 export function archiveIdentifier(value: string): string | null {
   return isArchiveTrackId(value) ? value.slice(8) : null;
