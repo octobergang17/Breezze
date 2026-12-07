@@ -4,7 +4,7 @@ import { createUniversalCatalogGateway } from "../domain/universalCatalogGateway
 import { isOfflineMediaId, openLocalMedia } from "../offline/offlineMedia";
 import {
   getOpenAudioPlayback, getOpenTrackPlayback, getPlayback,
-  getPlaybackOrGuest, searchOpenTracks, searchSongs, searchSongsPage, searchOpenTracksPage, searchPublisherTracks,
+  getPlaybackOrGuest, searchOpenTracks, searchSongs, searchSongsPage, searchOpenTracksPage, searchPublisherTracks, searchAddonTracks, getAddonPlayback,
   getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail,
   getSongRadio, getMoodCategories, getMoodShelves, getArtistMore, searchCatalog, getSearchSuggestions, searchCatalogPage, searchTasteSeed,
 } from "./ytmusic";
@@ -13,6 +13,7 @@ const providerRouter = createMusicProviderRouter({
   isLocalId:isOfflineMediaId,
   openLocal:openLocalMedia,
   youtube:{search:searchSongs, playback:getPlayback, video:getPlaybackOrGuest, openAudio:getOpenAudioPlayback},
+  addon:{search:searchAddonTracks,playback:getAddonPlayback},
   commons:{search:searchCommonsTracks,playback:resolveCommonsTrack},
   archive:{search:searchOpenTracks, playback:getOpenTrackPlayback},
 });
