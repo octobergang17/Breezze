@@ -103,6 +103,7 @@ def dispatch(source: YTMusicSource, target: str, *,
                 "publicMetadataOnly": True,
                 "audioVerified": False,
                 "offlineCatalogAvailable": False,
+                "addonConfigured": external_source is not None,
                 "publicPageCache": stats,
             }
             if cache_stats is not None:
@@ -463,7 +464,7 @@ def make_handler(source: YTMusicSource, *,
                 status, result = dispatch(
                     source, self.path,
                     recording_grants=recording_grants,
-                    cache_stats=cache.stats(),
+                    cache_stats=cache.stats(), external_source=external_source,
                 )
             elif (quota := quota_status()):
                 limited = quota == 429
