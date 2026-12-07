@@ -27,3 +27,7 @@ The archived `breezze-ytmusicapi-integration.zip` was inspected on
 bridge, tests and a LICENSE, **not Flutter source or official Breezze images**.
 It also contains obsolete Radio Browser and YouTube Data API adapters. The ZIP
 is retained for source provenance, not used by the active build.
+
+## Convx Cupertino motion
+
+The original `CupertinoTween.kt` is copied verbatim from [Convx, commit 00377fe3b6ff63dfaa8abb385c6035eb137a596f](https://github.com/cosmictaserdev-creator/Convx/blob/00377fe3b6ff63dfaa8abb385c6035eb137a596f/core/hig/src/commonMain/kotlin/zone/ien/hig/CupertinoTween.kt), with its original Apache-2.0 header. Copyright (c) 2023–2024 Compose Cupertino project and open source contributors; (c) 2025 Scott Lanoue; (c) 2026 IENGROUND of IENLAB. See [vendored source](third_party/convx-cupertino-motion/CupertinoTween.kt) and [Apache license](third_party/convx-cupertino-motion/LICENSE). Breezze's CSS maps the source's transition duration and cubic Bézier easing to its web cards; the Kotlin source itself is not compiled in the web application. This import does not include Convx's GPL-3.0 application code.
