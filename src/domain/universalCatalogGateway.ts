@@ -53,7 +53,7 @@ const capabilities=(id:PlaybackProvider):CapabilityFlags=>({
 /** A single gateway for the active song search and playback paths. The existing
  * provider router remains the authority for per-recording media resolution. */
 export function createUniversalCatalogGateway(router:Router,pages:SearchAdapters){
-  const ids:PlaybackProvider[]=["ytmusic","internet_archive","wikimedia_commons","local"];
+  const ids:PlaybackProvider[]=["ytmusic","internet_archive","wikimedia_commons","addon","local"];
   const adapters=new Map<PlaybackProvider,ProviderAdapter>(ids.map(id=>[id,{
     id,capabilities:capabilities(id),resolve:async(input:ResolveInput)=>{
       const source=sourceLink(input.id);
