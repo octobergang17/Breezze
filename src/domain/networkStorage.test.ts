@@ -47,6 +47,7 @@ test("mounted share reads only through the selected directory and bounded file s
   assert.deepEqual(await adapter.list(""),[{path:"track.mp3",name:"track.mp3",directory:false,size:null}]);
   assert.deepEqual([...await adapter.read("track.mp3",1,2)],[2,3]);
   assert.deepEqual([...await adapter.read("track.mp3",3,5)],[4]);
+  assert.deepEqual([...await adapter.read("track.mp3",4,5)],[]);
   await assert.rejects(adapter.read("../track.mp3",0,1));
   await assert.rejects(adapter.read("track.mp3",5,1));
 });
