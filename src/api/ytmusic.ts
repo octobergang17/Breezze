@@ -5,6 +5,7 @@ import { createRequestCoalescer } from "../domain/requestCoalescer.ts";
 import { gatewayErrorMessage } from "../domain/gatewayErrors.ts";
 import { archiveIdentifier, isArchiveTrackId } from "../domain/providerTrackId.ts";
 import { recapMetadata, type RecapMetadata } from "../domain/recapMetadata.ts";
+import {parseTimedLyrics,type LyricWord} from "../domain/richLyrics.ts";
 export interface Track extends RecapMetadata {
   id: string;
   /** Only user-imported device files set this; provider IDs are unchanged. */
@@ -795,7 +796,7 @@ export async function getRelated(browseId: string, signal?: AbortSignal): Promis
   }).filter(shelf => shelf.tracks.length > 0);
 }
 
-export interface LyricLine { text: string; startMs?: number; endMs?: number }
+export interface LyricLine { text: string; startMs?: number; endMs?: number; words?: LyricWord[]; agent?: string; isBackground?: boolean }
 export interface LyricSheet {
   lines: LyricLine[]; source: string | null; synchronized: boolean;
 }
@@ -806,6 +807,8 @@ export async function getLyrics(browseId: string, signal?: AbortSignal): Promise
   if (!raw) return null;
   const source = typeof raw.source === "string" ? raw.source.slice(0,160) : null;
   if (typeof raw.lyrics === "string") {
+    const timed=parseTimedLyrics(raw.lyrics);
+    if(timed.length)return {lines:timed,source,synchronized:true};
     const lines = raw.lyrics.split(/\r?\n/).slice(0,400)
       .map(text => ({ text: text.slice(0,400) }));
     return { lines, source, synchronized: false };
