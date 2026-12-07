@@ -439,18 +439,21 @@ export async function addonConfigured(signal?:AbortSignal):Promise<boolean>{
   return status?.addonConfigured===true;
 }
 export async function searchAddonTracks(query:string,signal?:AbortSignal):Promise<Track[]>{
+  return (await searchAddonTracksPage(query,1,signal)).items;
+}
+export async function searchAddonTracksPage(query:string,number:number,signal?:AbortSignal):Promise<SearchPage<Track>>{
   const text=query.trim();
-  if(!text||text.length>120)return [];
-  const page=readSearchPage(await getJson("/v1/external-tracks/search?q="+encodeURIComponent(text)+"&page=1&pageSize=24",signal),1);
+  if(!text||text.length>120)return {items:[],nextPage:null};
+  const page=readSearchPage(await getJson("/v1/external-tracks/search?q="+encodeURIComponent(text)+"&page="+number+"&pageSize="+SEARCH_PAGE_SIZE,signal),number);
   const seen=new Set<string>();
-  return page.items.flatMap(value=>{
+  return {...page,items:page.items.flatMap(value=>{
     const item=object(value);
     if(!item||!isAddonTrackId(item.id)||item.source!=="addon"||seen.has(item.id)||
         typeof item.title!=="string"||!item.title.trim()||typeof item.artist!=="string"||!item.artist.trim())return [];
     seen.add(item.id);
     return [{id:item.id,source:"addon" as const,recordingKind:"song" as const,title:item.title.slice(0,200),
       artist:item.artist.slice(0,200),artwork:null,duration:typeof item.duration==="string"?item.duration:undefined}];
-  });
+  })};
 }
 export async function getAddonPlayback(id:string,signal?:AbortSignal):Promise<Playback>{
   if(!isAddonTrackId(id))throw new Error("Invalid addon recording");
