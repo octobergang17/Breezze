@@ -131,3 +131,15 @@ test("quality preference never overrides authorized credited-source precedence",
   assert.equal(rankAudioCandidates(candidates,()=>"probably",audioQualityRequest(true))[0].credits?.credit,"Artist");
   assert.deepEqual(rankAudioCandidates(candidates,()=>"probably",{kind:"capped",maxBps:NaN}),candidates);
 });
+
+test("lossless preference ranks known compatible formats and keeps fallback while Data Saver takes precedence",()=>{
+  const flac={url:"https://media.example/song.flac",mimeType:"audio/flac",bitrate:1000000};
+  const unknown={...mp4,url:"https://media.example/unknown",mimeType:"audio/mp4"};
+  const candidates=transportCandidates({audioOptions:[mp4,unknown,flac]},()=>true,"audio");
+  assert.deepEqual(rankAudioCandidates(candidates,()=>"probably",audioQualityRequest(false,true)).map(c=>c.stream?.url),[flac.url,mp4.url,unknown.url]);
+  assert.deepEqual(rankAudioCandidates(candidates,()=>"probably",audioQualityRequest(true,true)).map(c=>c.stream?.url),[mp4.url,unknown.url,flac.url]);
+  assert.deepEqual(transportCandidates({audioOptions:[flac,mp4]},(_k,m)=>m!=="audio/flac","audio").map(c=>c.stream?.url),[mp4.url]);
+  const publisher={...mp4,credit:"Publisher",sourceUrl:"https://media.example/work",licenseUrl:"https://media.example/rights"};
+  const credited=transportCandidates({publisherAudio:publisher,audio:flac},()=>true,"audio");
+  assert.equal(rankAudioCandidates(credited,()=>"probably",audioQualityRequest(false,true))[0].credits?.credit,"Publisher");
+});
