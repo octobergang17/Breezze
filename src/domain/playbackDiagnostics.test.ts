@@ -104,3 +104,43 @@ test("snapshots retain only coarse short-lived aggregates and are safely copied"
   meter.clear();
   assert.deepEqual(meter.snapshot().rows,[]);
 });
+
+test("retry failures stay attributed to failing sources and recovery requires PLAYING",()=>{
+  let now=0;
+  const meter=new PlaybackDiagnostics("web",()=>now);
+  meter.begin(1,"ytmusic","tap");
+  meter.retry(1,"media");
+  meter.continueAttempt(1,2,"publisher");
+  meter.retry(1,"blocked");
+  meter.observe(2,"READY");
+  assert.equal(meter.snapshot().rows.find(row=>row.provider==="ytmusic")?.retryMediaErrors,1);
+  assert.equal(meter.snapshot().rows.find(row=>row.provider==="ytmusic")?.retryBlocks,0);
+  assert.equal(meter.snapshot().rows.reduce((sum,row)=>sum+row.recoveryStarts,0),0);
+  now=350;
+  meter.observe(2,"PLAYING");
+  meter.observe(2,"PLAYING");
+  const row=meter.snapshot().rows.find(row=>row.provider==="publisher")!;
+  assert.equal(row.recoveryStarts,1);
+  assert.equal(row.starts,1);
+  assert.equal(row.averageTapToStartMs,350);
+  meter.retry(2,"blocked");
+  meter.observe(2,"PLAYING");
+  assert.equal(meter.snapshot().rows.find(r=>r.provider==="publisher")?.recoveryStarts,2);
+  assert.equal(meter.snapshot().rows.find(r=>r.provider==="publisher")?.starts,1);
+});
+test("terminal failure and profile reset never claim retry recovery",()=>{
+  const meter=new PlaybackDiagnostics("android",()=>0);
+  meter.begin(1,"local");
+  meter.retry(1,"media");
+  meter.fail(1,"media");
+  meter.observe(1,"PLAYING");
+  const row=meter.snapshot().rows[0];
+  assert.equal(row.retryMediaErrors,1);
+  assert.equal(row.failures.media,1);
+  assert.equal(row.recoveryStarts,0);
+  meter.begin(2,"local");
+  meter.retry(2,"media");
+  meter.clear();
+  meter.observe(2,"PLAYING");
+  assert.deepEqual(meter.snapshot().rows,[]);
+});
