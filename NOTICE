@@ -34,3 +34,5 @@ When conveying compiled application builds, include applicable notices and satis
 ## Convx rich-sync lyrics
 
 - src/domain/richLyrics.ts: TypeScript adaptation of feature/lyrics/domain/src/commonMain/kotlin/com/convx/music/lyrics/TimedLyricsParser.kt at revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, modified 2026-12-07 for bounded parsing, validation, and source-provided word progress. Tests adapted from TimedLyricsParserTest.kt.
+
+- src/player/equalizer.ts: seven-band layout and sixteen presets from BitChord shared/src/commonMain/kotlin/com/music/bitchord/playback/EqualizerCurve.kt and EqualizerPreset.kt at revision 06b658585891248bb7dafa117000b22540a96673; modified 2026-12-07 for Web Audio biquads, measured frequency-response attenuation, and validated settings. Original BitChord GPL-3.0 attribution applies. No native peak-limiter implementation copied.
