@@ -566,9 +566,10 @@ def main():
         identity = SupabaseIdentity(auth_url, auth_key) if auth_url and auth_key else None
         account_budget = RedisRequestBudget(redis_url, 60, 12, namespace="breezze:account:v1") if identity and redis_url else None
         external_source = None
-        if os.getenv("BREEZZE_ENABLE_PUBLIC_EXTERNAL_CATALOG", "0") == "1":
-            from .audius_public import PublicAudiusSource
-            external_source = PublicAudiusSource()
+        approved_addon = os.getenv("BREEZZE_APPROVED_ADDON_CONFIG", "")
+        if approved_addon:
+            from .approved_addon import ApprovedAddon
+            external_source = ApprovedAddon(json.loads(approved_addon))
         handler = make_handler(
             public_source, max_upstream=max_upstream, external_source=external_source,
             recording_grants=load_recording_grants(os.getenv(
