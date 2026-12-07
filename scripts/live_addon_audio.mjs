@@ -1,0 +1,98 @@
+/** Real configured catalog acceptance. No mocked responses or synthetic media.
+ * Start Breezze and its gateway with an approved catalog before running.
+ * Required: BREEZZE_LIVE_ADDON_QUERY, BREEZZE_LIVE_ADDON_ID,
+ * BREEZZE_LIVE_ADDON_TITLE, BREEZZE_LIVE_ADDON_ARTIST,
+ * BREEZZE_LIVE_ADDON_DURATION_SECONDS (independently documented duration).
+ * Optional: BREEZZE_WEB_URL, BREEZZE_BROWSER (chromium/firefox/webkit).
+ * Run: node scripts/live_addon_audio.mjs
+ */
+import assert from "node:assert/strict";
+import { chromium, firefox, webkit } from "playwright";
+
+const required = name => {
+  const value = process.env[name]?.trim();
+  assert.ok(value, "Missing " + name);
+  return value;
+};
+const query = required("BREEZZE_LIVE_ADDON_QUERY");
+const id = required("BREEZZE_LIVE_ADDON_ID");
+const title = required("BREEZZE_LIVE_ADDON_TITLE");
+const artist = required("BREEZZE_LIVE_ADDON_ARTIST");
+const duration = Number(required("BREEZZE_LIVE_ADDON_DURATION_SECONDS"));
+assert.match(id, /^addon:[a-z][a-z0-9-]{0,19}:[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/);
+assert.ok(!id.includes(".."));
+assert.ok(Number.isFinite(duration) && duration >= 30 && duration <= 900,
+  "Supply a documented full recording duration of 30–900 seconds");
+const base = new URL(process.env.BREEZZE_WEB_URL || "http://127.0.0.1:5173");
+assert.ok(base.protocol === "https:" || (base.protocol === "http:" && ["127.0.0.1","localhost"].includes(base.hostname)));
+assert.ok(!base.username && !base.password && !base.search && !base.hash);
+const engine = {chromium,firefox,webkit}[process.env.BREEZZE_BROWSER || "chromium"];
+assert.ok(engine, "Unsupported browser");
+const browser = await engine.launch(engine === chromium ? {ignoreDefaultArgs:["--mute-audio"]} : {});
+try {
+  const page = await browser.newPage({viewport:{width:390,height:844}});
+  await page.addInitScript(() => {
+    const records = Object.create(null);
+    window.addonLiveProof = records;
+    for (const type of ["playing","timeupdate","seeking","ratechange","volumechange","ended"]) {
+      document.addEventListener(type,event => {
+        const audio = event.target;
+        if (!(audio instanceof HTMLAudioElement) || !audio.currentSrc) return;
+        const record = records[audio.currentSrc] ||= {start:null,progress:0,seek:false,invalid:false,end:null};
+        if (type === "playing" && record.start === null) {
+          record.start = performance.now();
+          if (audio.currentTime > 1) record.invalid = true;
+        }
+        if (type === "seeking") record.seek = true;
+        if (record.start !== null && (audio.muted || audio.volume <= 0 || audio.playbackRate !== 1))
+          record.invalid = true;
+        if (type === "timeupdate" && record.start !== null)
+          record.progress = Math.max(record.progress,audio.currentTime);
+        if (type === "ended" && record.start !== null)
+          record.end = {position:audio.currentTime,duration:audio.duration,elapsed:(performance.now()-record.start)/1000};
+      },true);
+    }
+  });
+  await page.goto(base.href,{waitUntil:"domcontentloaded"});
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.getByLabel("Search music",{exact:true}).fill(query);
+  await page.getByRole("button",{name:"Connected music source",exact:true}).click({timeout:45000});
+  const matchesExactId = response => {
+    const u = new URL(response.url());
+    return u.origin === base.origin && response.request().method() === "GET" &&
+      decodeURIComponent(u.pathname) === "/api/v1/external-tracks/" + id && response.status() === 200;
+  };
+  const [response] = await Promise.all([
+    page.waitForResponse(matchesExactId,{timeout:45000}),
+    page.getByRole("button",{name:"Play "+title+" by "+artist,exact:true}).click({timeout:45000})
+  ]);
+  const descriptor = await response.json();
+  assert.equal(descriptor.provider,"addon");
+  assert.equal(descriptor.videoId,id);
+  assert.equal(descriptor.mode,"publisher_audio");
+  const media = descriptor.publisherAudio;
+  assert.ok(media && typeof media.url === "string" && typeof media.mimeType === "string");
+  const source = new URL(media.url);
+  assert.equal(source.protocol,"https:");
+  assert.ok(!source.username && !source.password);
+  await page.getByRole("link",{name:"Recording license"}).waitFor();
+  const playbackUrl = source.href;
+  await page.waitForFunction(url => (window.addonLiveProof[url]?.progress || 0) > 0.1,playbackUrl,{timeout:5000})
+    .catch(async () => {
+      const play = page.getByRole("button",{name:"Play",exact:true});
+      if (await play.isVisible()) await play.click();
+    });
+  await page.waitForFunction(url => !!window.addonLiveProof[url]?.end,playbackUrl,{timeout:(duration+90)*1000});
+  const record = await page.evaluate(url => window.addonLiveProof[url],playbackUrl);
+  assert.equal(record.seek,false,"Playback sought rather than reaching its natural end");
+  assert.equal(record.invalid,false,"Playback was muted, accelerated or started late");
+  const tolerance = Math.max(2,duration*0.015);
+  assert.ok(Math.abs(record.end.duration-duration) <= tolerance,"Media duration differs from documented recording");
+  assert.ok(Math.abs(record.end.position-record.end.duration) < 0.6,"Media did not reach its natural end");
+  assert.ok(record.progress >= record.end.duration-1.5,"Insufficient decoded playback progress");
+  assert.ok(record.end.elapsed >= record.end.duration-2,"Playback elapsed time too short");
+  console.log("Live exact-ID catalog audio passed:",{duration:record.end.duration,elapsed:record.end.elapsed});
+} finally {
+  await browser.close();
+}
