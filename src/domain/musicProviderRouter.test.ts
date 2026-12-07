@@ -1,3 +1,4 @@
+import {GatewayHttpError} from "./gatewayErrors.ts";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {createMusicProviderRouter, nextPlaybackStage} from "./musicProviderRouter.ts";
@@ -149,4 +150,40 @@ test("remote resolution preserves a finite provider expiry without inventing one
   const unknown=await router.resolve({...request,id:YT});
   assert.ok(unknown.provider==="ytmusic");
   assert.equal(unknown.expiresAt,undefined);
+});
+
+test("upstream 502 and 504 recover through exact open recording only once",async()=>{
+  for(const status of [502,504]){
+    const {calls,deps,router}=setup();
+    deps.youtube.playback=async()=>{throw new GatewayHttpError(status);};
+    const resolved=await router.resolve({...request,id:YT});
+    assert.ok(resolved.provider==="ytmusic");
+    assert.equal(resolved.stage,"open-audio");
+    assert.equal(resolved.options[0].credits?.credit,"Example artist");
+    assert.deepEqual(calls,[["yt exact open match",YT,undefined]]);
+  }
+});
+test("permission, rate limit, overload and unknown failures never trigger recovery lookups",async()=>{
+  for(const failure of [401,403,429,503].map(status=>new GatewayHttpError(status)).concat(new GatewayHttpError(404))){
+    const {calls,deps,router}=setup();
+    deps.youtube.playback=async()=>{throw failure;};
+    await assert.rejects(router.resolve({...request,id:YT}),error=>error===failure);
+    assert.deepEqual(calls,[]);
+  }
+  const {calls,deps,router}=setup();
+  deps.youtube.playback=async()=>{throw new Error("Invalid playback response");};
+  await assert.rejects(router.resolve({...request,id:YT}),/Invalid playback response/);
+  assert.deepEqual(calls,[]);
+});
+test("cancellation and video failure remain terminal; open-audio failure is not retried",async()=>{
+  const {calls,deps,router}=setup(),controller=new AbortController();
+  deps.youtube.playback=async()=>{controller.abort();throw new GatewayHttpError(502);};
+  await assert.rejects(router.resolve({...request,id:YT,signal:controller.signal}),{name:"AbortError"});
+  deps.youtube.video=async()=>{throw new GatewayHttpError(502);};
+  await assert.rejects(router.resolve({...request,id:YT,mode:"video"}),GatewayHttpError);
+  assert.deepEqual(calls,[]);
+  let attempts=0;
+  deps.youtube.openAudio=async()=>{attempts++;throw new GatewayHttpError(504);};
+  await assert.rejects(router.resolve({...request,id:YT,stage:"open-audio"}),GatewayHttpError);
+  assert.equal(attempts,1);
 });

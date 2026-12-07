@@ -122,3 +122,35 @@ test("AutoMix overlaps two real audio elements and pausing stops both",async({pa
   await page.locator(".play-toggle").click();
   await expect.poll(()=>page.evaluate(()=>window.mixElements.every(e=>e.paused))).toBe(true);
 });
+
+test("transient catalog error recovers using the authorized exact recording inside Breezze",async({page})=>{
+  const id="dQw4w9WgXcQ",url="https://archive.org/download/qa-failover/sample.wav";
+  const resolutions=[];
+  await page.route(url,route=>route.fulfill({contentType:"audio/wav",body:sampleWav(10)}));
+  await page.route("**/api/v1/**",route=>{
+    const request=new URL(route.request().url()),path=request.pathname;
+    if(path.endsWith("/search"))return route.fulfill({json:[{videoId:id,title:"Recovery Tone",artists:[{name:"QA"}]}]});
+    if(path.endsWith("/playback/"+id)){
+      const open=request.searchParams.get("open-audio")==="1";
+      resolutions.push(open?"open":"primary");
+      if(!open)return route.fulfill({status:502,json:{error:"Upstream unavailable"}});
+      return route.fulfill({json:{videoId:id,mode:"publisher_audio",status:"OPEN_LICENSED",publisherAudio:{
+        url,mimeType:"audio/wav",credit:"QA original recording",sourceUrl:"https://archive.org/details/qa-failover",
+        licenseUrl:"https://creativecommons.org/licenses/by/4.0",sourceProvider:"internet_archive",
+      }}});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.locator("#music-search").fill("Recovery Tone");
+  await page.getByRole("button",{name:"Play Recovery Tone by QA"}).first().click();
+  const audio=page.locator(".player audio");
+  await expect(audio).toHaveAttribute("src",url);
+  await expect.poll(()=>audio.evaluate(el=>el.currentTime)).toBeGreaterThan(0.1);
+  await expect(page.getByText("QA original recording",{exact:true})).toBeVisible();
+  expect(resolutions).toEqual(["primary","open"]);
+  await expect(page.locator(".player video, .player iframe")).toHaveCount(0);
+});

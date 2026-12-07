@@ -2,7 +2,7 @@
 import { Capacitor } from "@capacitor/core";
 import { resolveGatewayBase } from "../domain/backendEndpoint.ts";
 import { createRequestCoalescer } from "../domain/requestCoalescer.ts";
-import { gatewayErrorMessage } from "../domain/gatewayErrors.ts";
+import { GatewayHttpError } from "../domain/gatewayErrors.ts";
 import { archiveIdentifier, isArchiveTrackId } from "../domain/providerTrackId.ts";
 import { recapMetadata, type RecapMetadata } from "../domain/recapMetadata.ts";
 import {parseTimedLyrics,type LyricWord} from "../domain/richLyrics.ts";
@@ -165,7 +165,7 @@ async function fetchGatewayJson(apiBase:string,path:string,headers:Record<string
           code=failure && typeof failure==="object" ? failure.error : null;
         }catch{/* unknown error body; preserve safe status mapping */}
       }
-      throw new Error(gatewayErrorMessage(res.status,code));
+      throw new GatewayHttpError(res.status,code);
     }
     const contentType = res.headers.get("content-type") || "";
     if (!/\b(?:application\/json|[a-z-]+\/[^;]+\+json)\b/i.test(contentType))
