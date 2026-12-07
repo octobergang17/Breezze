@@ -30,7 +30,8 @@ try {
   await page.getByRole("button",{name:"Explore everything"}).click();
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
   await page.getByLabel("Search music",{exact:true}).fill("Kevin MacLeod Monkeys Spinning Monkeys");
-  const song = page.getByRole("button",{name:"Play Monkeys Spinning Monkeys by Kevin MacLeod",exact:true}).first();
+  const publisher=page.getByRole("region",{name:"Publisher-authorized recordings"});
+  const song = publisher.getByRole("button",{name:"Play Monkeys Spinning Monkeys by Kevin MacLeod",exact:true});
   await song.click({timeout:45000});
   await page.getByRole("link",{name:"Recording license"}).waitFor();
   // Some engines require a second real gesture after asynchronous selection.
