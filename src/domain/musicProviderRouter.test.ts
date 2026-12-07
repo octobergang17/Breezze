@@ -198,3 +198,18 @@ test("publisher expiry limits prefetched playback while expired grants are exclu
   assert.equal(resolved.options.length,1);
   assert.equal(resolved.expiresAt,future);
 });
+
+test("configured add-on rows resolve through their own engine, never YouTube",async()=>{
+  const {deps,calls,router}=setup();
+  const id="addon:fixture:catalog:42";
+  deps.addon={search:async()=>[{id,title:"Tone",artist:"QA",artwork:null}],playback:async(value)=>{
+    calls.push(["addon",value]);return {mode:"publisher_audio",publisherAudio:credits};
+  }};
+  assert.equal((await router.search("addon","Tone"))[0].id,id);
+  const resolved=await router.resolve({...request,id});
+  assert.equal(resolved.provider,"addon");
+  assert.ok(resolved.provider!=="local");
+  assert.equal(resolved.options[0].stream?.url,mp3.url);
+  await assert.rejects(router.resolve({...request,id,mode:"video"}));
+  assert.deepEqual(calls,[["addon",id]]);
+});
