@@ -18,12 +18,14 @@ test("saved speed changes the actual audio decoder without remounting the track"
   await page.setViewportSize({width:1024,height:850});
   await page.goto("/");
   await page.getByRole("button",{name:"Explore everything"}).click();
-  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.getByRole("navigation",{name:"Primary"}).getByRole("button",{name:"Search",exact:true}).click();
   await page.locator("#music-search").fill("Speed Tone");
   await page.getByRole("button",{name:"Play Speed Tone by QA"}).first().click();
   const audio=page.locator(".player audio");
   await expect.poll(()=>audio.evaluate(el=>el.currentTime)).toBeGreaterThan(0.1);
   await audio.evaluate(el=>{el.dataset.speedTest="original";});
+  const player=page.getByRole("dialog",{name:"Breezze in-app Now Playing"});
+  if(await player.isVisible())await page.getByRole("button",{name:"Minimize player"}).click();
   await page.getByRole("button",{name:"Open profile and settings"}).click();
   await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Playback & appearance",exact:true}).click();
   const speed=page.getByRole("combobox",{name:"Audio playback speed"});
