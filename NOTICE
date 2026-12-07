@@ -15,6 +15,8 @@ Copyright: Convx contributors
 
 - src/domain/networkLibrary.ts: adapted traversal and media metadata rules from feature/network-storage/domain/src/commonMain/kotlin/com/convx/storage/domain/NetworkLibraryScanner.kt and NetworkMedia.kt; modified 2026-12-07 for TypeScript, strict path validation and bounded queues.
 
+- src/domain/richLyrics.ts: TypeScript adaptation of feature/lyrics/domain/src/commonMain/kotlin/com/convx/music/lyrics/TimedLyricsParser.kt at revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, modified 2026-12-07 for bounded parsing, validation, and source-provided word progress. Tests adapted from TimedLyricsParserTest.kt.
+
 See tools/third_party/convx/NOTICE for upstream third-party credits.
 
 ## Distribution
