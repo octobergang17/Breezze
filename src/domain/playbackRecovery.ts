@@ -1,5 +1,6 @@
 /** Deterministic transport candidates. This does not fetch or store media. */
 import type { PublisherAudio } from "../api/ytmusic.ts";
+import {declaredAudioQuality} from "./audioFormatQuality.ts";
 
 export type TransportMode = "audio" | "video" | "embed";
 export interface FormatCandidate {
@@ -106,9 +107,9 @@ export function restoreQueue<T extends { id: string }>(
 // Quality request policy adapted from BitChord SourceResolver.kt (GPL-3.0),
 // revision 06b658585891248bb7dafa117000b22540a96673, copyright BitChord contributors.
 // Modified 2026-12-07 for existing authorized candidates and soft data ceilings.
-export type AudioQualityRequest={kind:"provider-order"}|{kind:"capped";maxBps:number};
-export function audioQualityRequest(saveData:boolean):AudioQualityRequest{
-  return saveData?{kind:"capped",maxBps:128000}:{kind:"provider-order"};
+export type AudioQualityRequest={kind:"provider-order"}|{kind:"capped";maxBps:number}|{kind:"prefer-lossless"};
+export function audioQualityRequest(saveData:boolean,preferLossless=false):AudioQualityRequest{
+  return saveData?{kind:"capped",maxBps:128000}:preferLossless?{kind:"prefer-lossless"}:{kind:"provider-order"};
 }
 export function rankAudioCandidates(
   candidates:readonly TransportCandidate[],
@@ -119,7 +120,8 @@ export function rankAudioCandidates(
   return candidates.map((candidate,index)=>{
     const rate=candidate.stream?.bitrate;
     const known=typeof rate==="number"&&Number.isFinite(rate)&&rate>0;
-    const group=cap===null||candidate.mode!=="audio"?0:known?(rate<=cap?0:2):1;
+    const group=candidate.mode!=="audio"?0:quality.kind==="prefer-lossless"?
+      (declaredAudioQuality(candidate.stream?.mimeType)==="lossless-format"?0:1):cap===null?0:known?(rate<=cap?0:2):1;
     // Unknown rates remain playable but are never represented as low bitrate.
     const qualityOrder=cap!==null&&known?(group===0?-rate:rate):0;
     return {candidate,index,priority:candidate.credits?0:1,group,qualityOrder,
