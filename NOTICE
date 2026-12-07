@@ -44,3 +44,7 @@ When conveying compiled application builds, include applicable notices and satis
 ## BitChord playback speed reference
 
 Upstream GPL-3.0: https://github.com/kushagrasinghx/BitChord/tree/06b658585891248bb7dafa117000b22540a96673 . The audio speed preference follows its AppSettings.kt playbackSpeed design; independently implemented for Breezze's profile store and HTML media renderer.
+
+## Convx Cupertino motion (Apache-2.0)
+
+Original `CupertinoTween.kt` copied from Convx revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, core/hig/src/commonMain/kotlin/zone/ien/hig/CupertinoTween.kt, with the original Apache-2.0 header and license in third_party/convx-cupertino-motion. Copyright (c) 2023–2024 Compose Cupertino project and open source contributors; (c) 2025 Scott Lanoue; (c) 2026 IENGROUND of IENLAB. The web stylesheet applies the original 400 ms duration and cubic Bézier curve to Breezze cards. No Kotlin runtime or proprietary Apple assets included.
