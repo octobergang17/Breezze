@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {createMountedShareAdapter,createWebDavAdapter,MAX_WEBDAV_AUDIO_BYTES,networkAudioMime,type MountedDirectory,type NetworkStorageAdapter} from "../domain/networkStorage";
 import {scanNetworkLibrary,type NetworkLibrary,type NetworkTrack} from "../domain/networkLibrary";
 import {YTMusicStreamPlayer} from "../player/YTMusicStreamPlayer";
@@ -84,12 +84,21 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
       if(ticket===generation.current){current.current=null;setBusy(false);}
     }
   }
-  function eligible(track:NetworkTrack){
-    const mime=networkAudioMime(track.path);
-    return Boolean(mime&&document.createElement("audio").canPlayType(mime)&&adapterRef.current&&
-      (adapterRef.current.protocol!=="webdav"||(track.size!==null&&track.size>0&&track.size<=MAX_WEBDAV_AUDIO_BYTES)));
-  }
-  const playableTracks=result?.tracks.filter(eligible)??[];
+  const playableTracks=useMemo(()=>{
+    if(!result)return [];
+    const protocol=adapterRef.current?.protocol;
+    if(!protocol)return [];
+    const element=document.createElement("audio");
+    const support=new Map<string,boolean>();
+    return result.tracks.filter(track=>{
+      const mime=networkAudioMime(track.path);
+      if(!mime)return false;
+      if(!support.has(mime))support.set(mime,Boolean(element.canPlayType(mime)));
+      return support.get(mime)===true&&(protocol!=="webdav"||
+        (track.size!==null&&track.size>0&&track.size<=MAX_WEBDAV_AUDIO_BYTES));
+    });
+  },[result]);
+  const playableIds=useMemo(()=>new Set(playableTracks.map(track=>track.id)),[playableTracks]);
   const cursor=playableTracks.findIndex(track=>track.id===audio?.track.id);
   const previous=cursor>0?playableTracks[cursor-1]:null;
   const next=cursor>=0&&cursor+1<playableTracks.length?playableTracks[cursor+1]:null;
@@ -151,7 +160,7 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
       <ul>{result.tracks.slice(0,200).map(track=><li key={track.id}>
         <strong>{track.title}</strong>{track.artist?" — "+track.artist:""}{track.album?" · "+track.album:""}
         <button type="button" className="action" aria-label={"Open "+track.title+" in network player"}
-          disabled={audioBusy||!eligible(track)}
+          disabled={audioBusy||!playableIds.has(track.id)}
           onClick={()=>void openAudio(track)}>Open audio</button>
       </li>)}</ul>
       <button type="button" className="action" onClick={()=>{clearAudio();adapterRef.current=null;setResult(null);}}>Clear results</button></>}
