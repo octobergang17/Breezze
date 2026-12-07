@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {decodeRoomMessage,parseRoomSnapshot,roomPlaybackTarget,shareableTrack,validRoomCode,validRoomUser,type RoomSnapshot,type RoomTrack} from "../domain/listenTogether";
+import {decodeRoomMessage,parseRoomSnapshot,roomPlaybackTarget,shareableTrack,validRoomCode,validRoomUser,type RoomSnapshot} from "../domain/listenTogether";
 import type {Track} from "../api/ytmusic";
 import type {SessionState} from "../domain/playbackPipeline";
 
