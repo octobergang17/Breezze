@@ -1,3 +1,4 @@
+import {findRecordingCandidates} from "./recordingMatching.ts";
 import type {Track} from "../api/ytmusic.ts";
 import type {CommonsCursor} from "../api/commons.ts";
 import type {TransportCandidate} from "./playbackRecovery.ts";
@@ -52,6 +53,7 @@ export function createUniversalCatalogGateway(router:Router,pages:SearchAdapters
     }
   }]));
   return {
+    findRecordingCandidates,
     capabilities:(provider:PlaybackProvider)=>adapters.get(provider)?.capabilities,
     search:(provider:SearchMusicProvider,query:string,signal?:AbortSignal,publicDomainOnly=false)=>router.search(provider,query,signal,publicDomainOnly),
     async searchNumberPage(provider:"ytmusic"|"internet_archive",query:string,page:number,signal?:AbortSignal,publicDomainOnly=false){
