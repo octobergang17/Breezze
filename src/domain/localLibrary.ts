@@ -480,7 +480,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
     preferences: {
       ...(typeof p.preferences?.volume==="number"&&Number.isFinite(p.preferences.volume)?{volume:Math.round(Math.max(0,Math.min(100,p.preferences.volume)))}:{}),
       ...(["off","all","one"].includes(p.preferences?.repeatMode??"")?{repeatMode:p.preferences.repeatMode}:{}),
-      playbackRate: normalizePlaybackRate(p.preferences?.playbackRate),
+      ...(p.preferences?.playbackRate!==undefined&&normalizePlaybackRate(p.preferences.playbackRate)===p.preferences.playbackRate?{playbackRate:p.preferences.playbackRate}:{}),
       crossfade: p.preferences?.crossfade !== false,
       historyEnabled: p.preferences?.historyEnabled !== false,
       ambientEffects: p.preferences?.ambientEffects !== false,
