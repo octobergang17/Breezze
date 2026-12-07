@@ -38,7 +38,7 @@ import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { isOpenRecording,isCommonsTrackId } from "./domain/providerTrackId";
 import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
 import { musicProviders } from "./api/musicProviders";
-import {searchCommonsTracksPage,type CommonsCursor} from "./api/commons";
+import type {CommonsCursor} from "./api/commons";
 import { OPEN_SEARCH_SOURCES, unifiedCatalogTracks, type OpenSearchSource } from "./domain/federatedSearch";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
@@ -53,7 +53,7 @@ import { loadSpatialMode, saveSpatialMode, spatialAudioSupported } from "./playe
 import { AutoMixTransition } from "./player/autoMixTransition";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
 import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
-  searchSongs, searchCatalog, getSearchSuggestions, searchSongsPage, searchOpenTracksPage, searchCatalogPage, searchTasteSeed, type Shelf, type Track, type CatalogCard, type CatalogCategory,
+  searchCatalog, getSearchSuggestions, searchCatalogPage, searchTasteSeed, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
@@ -890,7 +890,7 @@ export function App() {
   useEffect(() => {
     if (profile.mood === "All") { setMoodTracks([]); return; }
     const controller = new AbortController();
-    void searchSongs(profile.mood + " music", controller.signal).then(setMoodTracks)
+    void musicProviders.search("ytmusic",profile.mood + " music", controller.signal).then(setMoodTracks)
       .catch(() => { if (!controller.signal.aborted) setMoodTracks([]); });
     return () => controller.abort();
   }, [profile.mood]);
@@ -979,9 +979,9 @@ export function App() {
     const requestPage=async(number:number)=>{
       if(category==="songs"){
         const result=searchProvider==="ytmusic"||searchProvider==="all"
-          ? await searchSongsPage(searchQuery,number,signal)
+          ? await musicProviders.searchNumberPage("ytmusic",searchQuery,number,signal)
           : searchProvider==="internet_archive"
-            ? await searchOpenTracksPage(searchQuery,number,signal,publicDomainOnly)
+            ? await musicProviders.searchNumberPage("internet_archive",searchQuery,number,signal,publicDomainOnly)
             : {items:await musicProviders.search(searchProvider,searchQuery,signal,publicDomainOnly),nextPage:null};
         if(signal.aborted)return;
         setSearchResults(previous=>appendDistinct(number===1?[]:previous,result.items));
@@ -1005,7 +1005,7 @@ export function App() {
       if(signal.aborted||archivePaging||archiveNext===null)return;
       const number=archiveNext;
       archivePaging=true;updateOpen("internet_archive",row=>({...row,moreLoading:true,moreError:false}));
-      void searchOpenTracksPage(searchQuery,number,signal).then(page=>{
+      void musicProviders.searchNumberPage("internet_archive",searchQuery,number,signal).then(page=>{
         if(signal.aborted)return;
         archiveNext=page.nextPage;
         updateOpen("internet_archive",row=>({...row,status:"ready",tracks:appendDistinct(row.tracks,unifiedCatalogTracks([],page.items,[])),nextPage:archiveNext,moreLoading:false}));
@@ -1015,7 +1015,7 @@ export function App() {
     const loadCommonsNext=()=>{
       if(signal.aborted||commonsPaging||(commonsStarted&&commonsNext===null))return;
       commonsPaging=true;updateOpen("wikimedia_commons",row=>({...row,moreLoading:true,moreError:false}));
-      void searchCommonsTracksPage(searchQuery,commonsNext,signal).then(page=>{
+      void musicProviders.searchCommonsPage(searchQuery,commonsNext,signal).then(page=>{
         if(signal.aborted)return;
         commonsStarted=true;commonsNext=page.nextCursor;
         updateOpen("wikimedia_commons",row=>({...row,status:"ready",tracks:appendDistinct(row.tracks,unifiedCatalogTracks([],[],page.items)),

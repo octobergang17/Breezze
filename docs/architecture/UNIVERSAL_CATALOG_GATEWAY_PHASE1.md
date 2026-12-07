@@ -1,0 +1,21 @@
+# Universal Catalog Gateway — phase 1
+
+The active Breezze application is React/TypeScript with Capacitor and Tauri, backed by the existing Python ytmusicapi gateway. Convx Kotlin/KMP is a reference, not the active stack.
+
+## Active wiring
+- `src/api/musicProviders.ts` owns the single facade over the current provider router.
+- All song pagination in App.tsx (YouTube Music, Internet Archive, Wikimedia Commons), mood song search and all existing playback resolution now use that facade.
+- Existing media resolution and authorized fallback remain unchanged. The local adapter delegates to profile-scoped device storage.
+- Other provider-specific metadata calls (home, explore, radio, artist/album/playlist details, video search, suggestions and lyrics) are still direct; migrate them incrementally.
+- Capability flags describe potential resolution, not a streaming entitlement.
+
+## Identity and migration
+`BreezzeRecording`, `SourceLink`, `StreamHandle`, `CapabilityFlags` and `ProviderAdapter` establish the domain boundary. A reversible `brz:v1:<provider>:<legacy-id>` seed identity gives a stable source mapping without asserting equivalence across providers. The facade accepts either format. Do not replace persisted library IDs yet. In the next phase, dual-write a recording ID mapping, verify profile separation, version local library/cloud schemas, backfill idempotently, preserve playlist references and Recap/history counts, and test export/import and rollback before switching keys. No global metadata cache or media storage is introduced.
+
+## Next phases
+1. Migrate remaining metadata entry points and persist mappings with compatibility reads.
+2. Introduce explicit cross-provider links based on verified recording identifiers; ISRC, duration and normalized title/artist are candidate evidence, not automatic rights or proof of identical versions.
+3. Rank authorized source links with capability/health gates and bounded failover; never substitute unrelated songs.
+4. Add network-storage adapters for user-owned media and other approved open sources. Preserve the current no-Audius policy and provider restrictions.
+
+No new media provider, credentials, commercial playback entitlement or native-device claim is introduced by this change.
