@@ -4,7 +4,7 @@ import { createUniversalCatalogGateway } from "../domain/universalCatalogGateway
 import { isOfflineMediaId, openLocalMedia } from "../offline/offlineMedia";
 import {
   getOpenAudioPlayback, getOpenTrackPlayback, getPlayback,
-  getPlaybackOrGuest, searchOpenTracks, searchSongs, searchSongsPage, searchOpenTracksPage, searchPublisherTracks, searchAddonTracks, getAddonPlayback, addonConfigured,
+  getPlaybackOrGuest, searchOpenTracks, searchSongs, searchSongsPage, searchOpenTracksPage, searchPublisherTracks, searchAddonTracks, searchAddonTracksPage, getAddonPlayback, addonConfigured,
   getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail,
   getSongRadio, getMoodCategories, getMoodShelves, getArtistMore, searchCatalog, getSearchSuggestions, searchCatalogPage, searchTasteSeed,
 } from "./ytmusic";
@@ -19,7 +19,7 @@ const providerRouter = createMusicProviderRouter({
 });
 
 const gateway = createUniversalCatalogGateway(providerRouter,{
-  ytmusic:searchSongsPage,internet_archive:searchOpenTracksPage,wikimedia_commons:searchCommonsTracksPage,
+  ytmusic:searchSongsPage,internet_archive:searchOpenTracksPage,wikimedia_commons:searchCommonsTracksPage,addon:searchAddonTracksPage,
 });
 
 /** Provider-specific metadata is behind the same application gateway boundary.
