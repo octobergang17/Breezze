@@ -994,7 +994,9 @@ export function App() {
       if(category==="songs"){
         const result=searchProvider==="ytmusic"||searchProvider==="all"
           ? await musicProviders.searchNumberPage("ytmusic",searchQuery,number,signal)
-          : searchProvider==="internet_archive"
+          : searchProvider==="addon"
+            ? await musicProviders.searchNumberPage("addon",searchQuery,number,signal)
+            : searchProvider==="internet_archive"
             ? await musicProviders.searchNumberPage("internet_archive",searchQuery,number,signal,publicDomainOnly)
             : {items:await musicProviders.search(searchProvider,searchQuery,signal,publicDomainOnly),nextPage:null};
         if(signal.aborted)return;
@@ -1360,7 +1362,7 @@ export function App() {
       }
       const options=resolved.options;
       diagnostics.setProvider(requestId,options[0]?.credits?.sourceProvider ??
-        (options[0]?.credits ? "publisher" : resolved.provider));
+        (resolved.provider==="addon"?"addon":options[0]?.credits ? "publisher" : resolved.provider));
       setCandidates(options);
       setCandidateIndex(0);
       currentCandidateRef.current=0;
@@ -1412,7 +1414,7 @@ export function App() {
     if (!candidates[index] || index === currentCandidateRef.current) return;
     const nextOption=candidates[index];
     diagnostics.observe(requestSeq.current,"SWITCH");
-    const source=nextOption.credits?.sourceProvider ?? (nextOption.credits?"publisher":playbackRoute.current?.provider);
+    const source=nextOption.credits?.sourceProvider ?? (playbackRoute.current?.provider==="addon"?"addon":nextOption.credits?"publisher":playbackRoute.current?.provider);
     if(source)diagnostics.setProvider(requestSeq.current,source);
     currentCandidateRef.current = index;
     setResumeAt(session.positionSeconds || resumeAt);
