@@ -13,6 +13,7 @@ export interface TransportCandidate {
   key: string;
   stream: FormatCandidate | null;
   credits?: Pick<PublisherAudio, "credit" | "sourceUrl" | "licenseUrl" | "sourceProvider">;
+  expiresAt?:number;
 }
 export interface PlaybackFormats {
   audio?: FormatCandidate | null;
@@ -28,6 +29,7 @@ export interface PlaybackFormats {
 export function transportCandidates(
   info: PlaybackFormats, canPlay: (kind: "audio" | "video", mime: string) => boolean,
   requested?: "audio" | "video",
+  now=Date.now(),
 ): TransportCandidate[] {
   const result: TransportCandidate[] = [];
   const used = new Set<string>();
@@ -50,9 +52,10 @@ export function transportCandidates(
     }
   };
   for (const master of [info.publisherAudio, ...(info.publisherAudioOptions ?? [])]) {
-    if (!master || used.has(master.url) || !canPlay("audio", master.mimeType)) continue;
+    if (!master || used.has(master.url) || !canPlay("audio", master.mimeType) ||
+        (master.expiresAt!==undefined&&(!Number.isSafeInteger(master.expiresAt)||master.expiresAt<=now))) continue;
     used.add(master.url);
-    result.push({mode:"audio", key:"publisher-audio:" + result.length, stream:master, credits:master});
+    result.push({mode:"audio", key:"publisher-audio:" + result.length, stream:master, credits:master, ...(master.expiresAt!==undefined?{expiresAt:master.expiresAt}:{})});
   }
   from("audio");
   if (requested === undefined) {
@@ -62,7 +65,7 @@ export function transportCandidates(
   return result;
 }
 export function nextCandidate(candidates: readonly TransportCandidate[],
-    attempted: ReadonlySet<number>, failedIndex = -1): number | null {
+    attempted: ReadonlySet<number>, failedIndex = -1, now=Date.now()): number | null {
   // Try remaining variants *after* the one that just failed, then wrap once.
   // This avoids restarting an earlier variant ahead of a newer valid codec.
   const length = candidates.length;
@@ -71,7 +74,9 @@ export function nextCandidate(candidates: readonly TransportCandidate[],
     failedIndex < length ? (failedIndex + 1) % length : 0;
   for (let offset = 0; offset < length; offset++) {
     const index = (start + offset) % length;
-    if (candidates[index] && !attempted.has(index)) return index;
+    const candidate=candidates[index];
+    if (candidate && !attempted.has(index) && (candidate.expiresAt===undefined||
+        Number.isSafeInteger(candidate.expiresAt)&&candidate.expiresAt>now)) return index;
   }
   return null;
 }

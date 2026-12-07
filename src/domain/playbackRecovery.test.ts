@@ -143,3 +143,14 @@ test("lossless preference ranks known compatible formats and keeps fallback whil
   const credited=transportCandidates({publisherAudio:publisher,audio:flac},()=>true,"audio");
   assert.equal(rankAudioCandidates(credited,()=>"probably",audioQualityRequest(false,true))[0].credits?.credit,"Publisher");
 });
+
+test("expired publisher grants cannot enter selection or later fallback",()=>{
+  const source={...mp4,credit:"Publisher",sourceUrl:"https://media.example/work",licenseUrl:"https://media.example/rights"};
+  const current={...source,expiresAt:2000};
+  const mirror={...source,url:"https://mirror.example/audio",expiresAt:3000};
+  const expired={...source,url:"https://old.example/audio",expiresAt:1000};
+  const candidates=transportCandidates({publisherAudio:expired,publisherAudioOptions:[current,mirror]},()=>true,"audio",1000);
+  assert.deepEqual(candidates.map(c=>c.stream?.url),[current.url,mirror.url]);
+  assert.equal(nextCandidate(candidates,new Set(),-1,2000),1);
+  assert.equal(nextCandidate(candidates,new Set(),-1,3000),null);
+});

@@ -38,7 +38,8 @@ class RecordingGrant:
         if self.expires_at and datetime.now(timezone.utc) >= self.expires_at:
             return None
         return {"url": self.audio_url, "mimeType": self.mime_type, "credit": self.credit,
-                "sourceUrl": self.source_url, "licenseUrl": self.license_url}
+                "sourceUrl": self.source_url, "licenseUrl": self.license_url,
+                **({"expiresAt": int(self.expires_at.timestamp() * 1000)} if self.expires_at else {})}
 
 
 def _source_grant(row: dict, alternates: tuple[RecordingGrant, ...] = ()) -> RecordingGrant:
