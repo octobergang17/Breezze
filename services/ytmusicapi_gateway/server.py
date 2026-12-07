@@ -17,9 +17,10 @@ from threading import BoundedSemaphore, Lock
 from urllib.parse import parse_qs, urlsplit
 from .core import ProviderInputError, YTMusicSource
 from .public_cache import PublicMetadataCache
+from .shared_calls import PublicSharedCalls
 from .discovery_jobs import DiscoveryRefreshQueue
 from .operations import RequestBudget, RedisRequestBudget, QuotaUnavailable, CircuitBreaker, CircuitOpen, request_event
-from .recording_audio import RecordingGrant, load_recording_grants
+from .recording_audio import RecordingGrant, load_recording_grants, search_publisher_recordings
 from .sentry_optional import init_sentry, capture_gateway_error
 from .identity import SupabaseIdentity, AuthUnavailable
 
@@ -70,6 +71,7 @@ def dispatch(source: YTMusicSource, target: str, *,
             "/v1/catalog-status": frozenset(),
             "/v1/search": frozenset(("q", "filter", "page", "pageSize")),
             "/v1/open-tracks/search": frozenset(("q", "rights", "page", "pageSize")),
+            "/v1/publisher-tracks/search": frozenset(("q",)),
             "/v1/external-tracks/search": frozenset(("q", "page", "pageSize")),
             "/v1/suggestions": frozenset(("q",)),
             "/v1/home": frozenset(("limit",)),
@@ -106,6 +108,8 @@ def dispatch(source: YTMusicSource, target: str, *,
             if cache_stats is not None:
                 payload["metadataCache"] = cache_stats
             return 200, payload
+        if uri.path == "/v1/publisher-tracks/search":
+            return 200, {"catalog": "publisher-authorized", "recordings": search_publisher_recordings(recording_grants, one("q"))}
         if uri.path.startswith("/v1/external-tracks/"):
             if external_source is None:
                 return 404, {"error": "External catalog not enabled"}
@@ -266,6 +270,7 @@ def make_handler(source: YTMusicSource, *,
         max_item_bytes=min(750_000, max_response_bytes),
         stale_seconds=120 if max_upstream > 1 else 0,
     )
+    shared_calls = PublicSharedCalls(capacity=max_upstream)
     metrics = GatewayMetrics()
     budget = shared_budget if shared_budget is not None else RequestBudget(requests_per_minute, request_burst)
     circuit = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
@@ -300,6 +305,22 @@ def make_handler(source: YTMusicSource, *,
         except Exception:
             active_circuit.record_failure()
             return 500, {"error": "Unexpected gateway error"}
+
+    def resolve_foreground(target):
+        # Recheck after claiming leadership: a just-completed request may
+        # have populated the cache between the original lookup and claim.
+        cached = cache.get(target)
+        if cached is not None:
+            return 200, cached
+        if not slots.acquire(blocking=False):
+            return 503, {"error": "Music gateway is busy. Retry shortly."}
+        try:
+            status, result = request_upstream(target)
+            if status == 200:
+                cache.put(target, result)
+            return status, result
+        finally:
+            slots.release()
 
     def refresh_public_metadata(target):
         if not cache.refreshable(target) or not slots.acquire(blocking=False):
@@ -428,6 +449,7 @@ def make_handler(source: YTMusicSource, *,
                     "metrics": metrics.snapshot(),
                     "cache": cache.stats(),
                     "discoveryRefresh": discovery_jobs.stats(),
+                    "publicSharedCalls": shared_calls.stats(),
                     "quota": {
                         "limit": budget.limit(),
                         "remaining": budget.remaining(),
@@ -450,6 +472,8 @@ def make_handler(source: YTMusicSource, *,
             elif (account_code := account_status(self.headers.get("X-Breezze-Session"))):
                 status = account_code
                 result = {"error": {401: "Sign in to continue.", 429: "Account request limit reached. Retry shortly.", 503: "Account verification temporarily unavailable."}[status]}
+            elif path == "/v1/publisher-tracks/search":
+                status, result = dispatch(source, self.path, recording_grants=recording_grants)
             elif (self.path.startswith("/v1/playback/") and
                   (master := publisher_playback(recording_grants, self.path[len("/v1/playback/"):]))):
                 status, result = 200, master
@@ -459,16 +483,9 @@ def make_handler(source: YTMusicSource, *,
                 cache_hit = True
                 if stale:
                     discovery_jobs.submit(self.path)
-            elif not slots.acquire(blocking=False):
-                busy = True
-                status, result = 503, {"error": "Music gateway is busy. Retry shortly."}
             else:
-                try:
-                    status, result = request_upstream(self.path)
-                    if status == 200:
-                        cache.put(self.path, result)
-                finally:
-                    slots.release()
+                status, result = shared_calls.run(self.path, lambda: resolve_foreground(self.path))
+                busy = status == 503
 
             try:
                 raw = json.dumps(result, default=_json_default, ensure_ascii=False).encode()

@@ -1,4 +1,7 @@
 import {PLAYBACK_RATES} from "./domain/playbackRate";
+import {useListenTogether} from "./ui/useListenTogether";
+import {ListenTogetherPanel} from "./ui/ListenTogetherPanel";
+import {shareableTrack} from "./domain/listenTogether";
 import { LoadingCards, LoadingDetail, LoadingRows, LoadingShelves } from "./ui/LoadingSkeleton";
 import { PlayerPanel } from "./ui/PlayerPanel";
 import { SyncedLyrics } from "./ui/SyncedLyrics";
@@ -79,6 +82,7 @@ const SETTINGS_SECTIONS = [
   ["profile-privacy","lock","Privacy & activity","Listening history and notifications"],
   ["profile-cloud","globe","Cloud account","Sign in and manage library backups"],
   ["profile-network","wifi","Network","Data usage and connection preferences"],
+  ["profile-listen-together","audio","Listen Together","Private listening rooms (local preview)"],
   ["profile-diagnostics","info","Diagnostics","Gateway and playback health"],
 ] as const;
 type SettingsView = "overview"|typeof SETTINGS_SECTIONS[number][0];
@@ -427,6 +431,7 @@ export function App() {
   const [openMatches,setOpenMatches]=useState<{
     key:string; sources:Partial<Record<OpenSearchSource,{status:"loading"|"ready"|"unavailable";tracks:Track[];nextPage?:number|null;hasMore?:boolean;moreLoading?:boolean;moreError?:boolean}>>;
   }>({key:"",sources:{}});
+  const [publisherMatches,setPublisherMatches]=useState<{key:string;status:"loading"|"ready"|"unavailable";tracks:Track[]}>({key:"",status:"loading",tracks:[]});
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
   const [artistResults, setArtistResults] = useState<CatalogCard[]>([]);
@@ -495,12 +500,14 @@ export function App() {
   const allSongSearch=searchProvider==="all"&&category==="songs";
   const currentOpenSources=useMemo<typeof openMatches.sources>(()=>
     openMatches.key===searchKey?openMatches.sources:{},[openMatches,searchKey]);
-  const openSearchPending=allSongSearch&&OPEN_SEARCH_SOURCES.some(source=>
-    !currentOpenSources[source]||currentOpenSources[source]?.status==="loading");
+  const publisherTracks=useMemo(()=>allSongSearch&&publisherMatches.key===searchKey?publisherMatches.tracks:[],[allSongSearch,publisherMatches,searchKey]);
+  const publisherIds=useMemo(()=>new Set(publisherTracks.map(track=>track.id)),[publisherTracks]);
+  const openSearchPending=allSongSearch&&(publisherMatches.key!==searchKey||publisherMatches.status==="loading"||OPEN_SEARCH_SOURCES.some(source=>
+    !currentOpenSources[source]||currentOpenSources[source]?.status==="loading"));
   const visibleSongs=useMemo(()=>allSongSearch
-    ? unifiedCatalogTracks(searchReady?searchResults:[],
+    ? unifiedCatalogTracks(appendDistinct(publisherTracks,searchReady?searchResults:[]),
       currentOpenSources.internet_archive?.tracks??[],currentOpenSources.wikimedia_commons?.tracks??[])
-    : searchResults,[allSongSearch,searchReady,searchResults,currentOpenSources]);
+    : searchResults,[allSongSearch,searchReady,searchResults,currentOpenSources,publisherTracks]);
   const showSearchLoading=hasSearch&&(!searchReady||searching)&&
     !(allSongSearch&&visibleSongs.length);
   const visibleSuggestions=searchFocused&&dismissedSuggestions!==searchQuery&&
@@ -560,6 +567,17 @@ export function App() {
   const repeatOne=repeatMode==="one";
   const volume=profile.preferences.volume??100;
   const playbackRate=profile.preferences.playbackRate??1;
+  const room=useListenTogether(profile.id,active,session,playbackRate,target=>{
+    if(sleepExpired.current)return;
+    if(active?.id!==target.track.id||session.mode!=="audio"||session.phase==="idle"||(session.phase==="ended"&&target.playing&&target.seconds<session.positionSeconds-1.5)){
+      void play(target.track,target.seconds,false,[target.track],false,"audio","primary",undefined,undefined,target.playing?"automatic":"paused");
+      return;
+    }
+    if(["resolving","blocked","error","ended"].includes(session.phase))return;
+    if(Math.abs(session.positionSeconds-target.seconds)>1.5)player.current?.seek(target.seconds);
+    if(!target.playing){startIntent.current=false;player.current?.pause();}
+    else if(session.phase==="paused"||session.phase==="ready"){startIntent.current=true;player.current?.play();}
+  });
   const [sleepOpen,setSleepOpen]=useState(false);
   const [sleepDeadline,setSleepDeadline]=useState<number|null>(null);
   const [sleepRemaining,setSleepRemaining]=useState(0);
@@ -974,6 +992,7 @@ export function App() {
     setSearchError(null);setSearchMoreError(null);setSearchNextPage(null);
     setSearchMoreLoading(false);
     setOpenMatches({key:"",sources:{}});
+    setPublisherMatches({key:"",status:"loading",tracks:[]});
     if(!hasSearch){setSearching(false);return;}
     const controller=new AbortController();
     const {signal}=controller;
@@ -1038,6 +1057,12 @@ export function App() {
         setOpenMatches({key:searchKey,sources:{
           internet_archive:{status:"loading",tracks:[]},wikimedia_commons:{status:"loading",tracks:[]},
         }});
+        setPublisherMatches({key:searchKey,status:"loading",tracks:[]});
+        void musicProviders.metadata.searchPublisherTracks(searchQuery,signal).then(tracks=>{
+          if(!signal.aborted)setPublisherMatches({key:searchKey,status:"ready",tracks});
+        }).catch(()=>{
+          if(!signal.aborted)setPublisherMatches({key:searchKey,status:"unavailable",tracks:[]});
+        });
         loadArchiveNext();
         loadCommonsNext();
       }
@@ -1444,7 +1469,7 @@ export function App() {
       return;
     }
     if (signal.type==="POSITION" && signal.durationSeconds && signal.durationSeconds >= 8 &&
-        !sleepExpired.current && autoMixQueue.current && profile.preferences.crossfade !== false && playbackRate===1 && !network.saveData && network.online && !repeatOne && next && next.id!==queueCursorId &&
+        !room.following && !sleepExpired.current && autoMixQueue.current && profile.preferences.crossfade !== false && playbackRate===1 && !network.saveData && network.online && !repeatOne && next && next.id!==queueCursorId &&
         activeCandidate?.mode==="audio" && session.phase==="playing" && !isOfflineMediaId(next.id)) {
       const remaining = signal.durationSeconds - signal.seconds;
       if (remaining > 0 && remaining <= 12) {
@@ -1507,7 +1532,7 @@ export function App() {
       }
     }
     if(signal.type==="ENDED") {
-      if(sleepExpired.current)return;
+      if(sleepExpired.current||room.following)return;
       if (playRecordedRef.current !== requestId) return;
       if (active && signal.completeAudioSeconds && confirmsFullRecording(active, signal.completeAudioSeconds))
         rememberAvailability(active.id, {audio:"full"});
@@ -2089,6 +2114,7 @@ export function App() {
         {hasSearch&&searchProvider==="all"&&category==="songs"&&openMatches.key===searchKey&&
           <section className="vertical-results" aria-label="Catalog availability">
             <p className="search-source-note">Results from multiple catalogs. Different recordings keep their own identities.</p>
+            {publisherMatches.key===searchKey&&publisherMatches.status==="unavailable"&&<p className="search-source-note">Publisher catalog couldn’t be reached. Other sources can still return music.</p>}
             {OPEN_SEARCH_SOURCES.map(source=>{
               const result=openMatches.sources[source];
               if(!result)return null;
@@ -2118,7 +2144,8 @@ export function App() {
           ? <LoadingRows label="Searching live music results"/>
           : <LoadingCards label="Searching live music results" circular={category==="artists"}/>):<>
           {category==="songs"?<div className="vertical-results">
-            <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"Songs · All sources":"Songs"}</h2>{visibleSongs.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
+            {publisherTracks.length>0&&<section aria-label="Publisher-authorized recordings"><h2>Publisher-authorized recordings</h2><p className="search-source-note">Independent licensed sources. Playback depends on the media host and your device.</p>{publisherTracks.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id} onPlay={song=>void play(song,0,false,visibleSongs)} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)} onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}</section>}
+            <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"Songs · All sources":"Songs"}</h2>{visibleSongs.filter(track=>!publisherIds.has(track.id)).map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
               onPlay={song=>void play(song,0,false,visibleSongs)} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
               onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}
             <p className="audio-check-message" role="status">{checkMessage}</p>
@@ -2553,6 +2580,7 @@ export function App() {
           <CloudAccountPanel library={library} onRestore={activateLibrary} emailReturnError={emailReturn==="error"}/>
         </Suspense>}</div>
         <div id="profile-network" hidden={settingsView!=="profile-network"}>{settingsView==="profile-network"&&<><NetworkPreferences value={network}/><NetworkLibraryPanel key={profile.id} playbackRate={playbackRate} mainRequestId={session.requestId} mainPlaying={session.phase==="playing"} onAudioPlay={()=>{transition.stop();mediaControlsRef.current?.pause();}}/></>}</div>
+        <div id="profile-listen-together" hidden={settingsView!=="profile-listen-together"}>{settingsView==="profile-listen-together"&&<ListenTogetherPanel key={profile.id} room={room} name={profile.name} canShare={playbackRate===1&&!!shareableTrack(active,session)}/>}</div>
         <div id="profile-diagnostics" hidden={settingsView!=="profile-diagnostics"}>{settingsView==="profile-diagnostics"&&<><GatewayDiagnostics/>
         <PlaybackDiagnosticsPanel diagnostics={diagnostics}/></>}</div>
       </section>}
@@ -2698,7 +2726,7 @@ export function App() {
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
                 stream={activeCandidate.stream} transition={transition} equalizerSettings={equalizer.settings}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} autoPlay={startIntent.current}
-                volume={volume} playbackRate={playbackRate} artwork={active.artwork}
+                volume={volume} playbackRate={room.following?1:playbackRate} artwork={active.artwork}
                 onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex,session.requestId);
                 }}/>

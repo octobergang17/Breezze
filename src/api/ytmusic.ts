@@ -23,6 +23,7 @@ export interface PublisherAudio extends MediaDescriptor {
   sourceUrl: string;
   licenseUrl: string;
   sourceProvider?: "internet_archive" | "wikimedia_commons";
+  expiresAt?: number;
 }
 export type Playback = {
   publisherAudio?: PublisherAudio;
@@ -320,6 +321,14 @@ export async function searchSongsPage(query:string,page:number,signal?:AbortSign
   const result=readSearchPage(await getJson(searchPath(query,page,"songs"),signal),page);
   return {...result,items:tracksFrom(result.items)};
 }
+/** Independently searchable, operator-approved masters. No stream URLs in search. */
+export async function searchPublisherTracks(query:string,signal?:AbortSignal):Promise<Track[]> {
+  const text=query.trim();
+  if(!text||text.length>120)return [];
+  const raw=object(await getJson("/v1/publisher-tracks/search?q="+encodeURIComponent(text),signal));
+  if(raw?.catalog!=="publisher-authorized"||!Array.isArray(raw.recordings))throw new Error("Invalid publisher catalog response");
+  return tracksFrom(raw.recordings,24);
+}
 export async function searchSongs(query: string, signal?: AbortSignal): Promise<Track[]> {
   if (!query.trim()) return [];
   return tracksFrom(await getJson("/v1/search?filter=songs&q=" + encodeURIComponent(query.trim()), signal));
@@ -456,7 +465,9 @@ function publisherAudio(value: unknown): PublisherAudio | undefined {
   const licenseUrl = publisherHttps(item.licenseUrl);
   if (!url || !sourceUrl || !licenseUrl ||
       /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|googlevideo\.com)$/.test(new URL(url).hostname)) return;
+  if(item.expiresAt!==undefined&&(typeof item.expiresAt!=="number"||!Number.isSafeInteger(item.expiresAt)||item.expiresAt<=Date.now()))return;
   return { url, mimeType:item.mimeType, bitrate:0, credit:item.credit.trim(), sourceUrl, licenseUrl,
+    ...(typeof item.expiresAt==="number"?{expiresAt:item.expiresAt}:{}),
     ...(item.sourceProvider === "internet_archive" ? {sourceProvider:"internet_archive" as const} : {}) };
 }
 
