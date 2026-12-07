@@ -281,7 +281,8 @@ export function App() {
     setCheckingAudio(track.id);
     try {
       const result = await musicProviders.resolve({id:track.id, profileId:profile.id, mode:"audio",
-        signal:controller.signal, canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime)});
+        signal:controller.signal, canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime),
+        codecConfidence:mime=>document.createElement("audio").canPlayType(mime)});
       if (controller.signal.aborted) return;
       const found = result.provider === "local" ? result.mode === "audio" : result.options.some(option=>option.mode === "audio");
       rememberAvailability(track.id, {audio:found ? "source" : "missing"});
@@ -1318,6 +1319,7 @@ export function App() {
       const resolved = crossfade ?? await musicProviders.resolve({
         id:track.id, profileId:profile.id, mode, stage, signal:resolveController.signal,
         canDecode:(kind,mime)=>document.createElement(kind).canPlayType(mime)!=="",
+        codecConfidence:mime=>document.createElement("audio").canPlayType(mime),
       });
       if(requestId!==requestSeq.current || resolveController.signal.aborted)return;
       playbackRoute.current = {provider:resolved.provider, stage:resolved.stage};
@@ -1449,6 +1451,7 @@ export function App() {
           void musicProviders.resolve({id:next.id,profileId:profile.id,mode:"audio",
             signal:playbackAbort.current?.signal,
             canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime),
+            codecConfidence:mime=>document.createElement("audio").canPlayType(mime),
           }).then(result=>{if(preparedNext.current===pending)pending.result=result;}).catch(()=>{});
         } else if (remaining<=3 && entry.result && entry.result.provider!=="local" &&
                    entry.result.options[0]?.mode==="audio") {
