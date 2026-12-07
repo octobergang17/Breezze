@@ -4,7 +4,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: "127.0.0.1", port: 5173, strictPort: true,
-    proxy: { "/api": { target: "http://127.0.0.1:8765", rewrite: path => path.replace(/^\/api/, "") } },
+    proxy: { "/api": { target: "http://127.0.0.1:8765", rewrite: path => path.replace(/^\/api/, "") },
+      "/listen-together": {target:"http://127.0.0.1:8787",ws:true,rewrite:path=>path.replace(/^\/listen-together/,"")} },
   },
   build: { outDir: "dist", target: "es2022" },
 });
