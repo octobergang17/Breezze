@@ -1468,12 +1468,14 @@ export function App() {
       attemptedCandidatesRef.current.add(emittedCandidate);
       const fallback = nextCandidate(candidates, attemptedCandidatesRef.current, emittedCandidate);
       if (fallback !== null) {
+        diagnostics.retry(emittedRequestId,signal.type==="ERROR"?"media":"blocked");
         selectCandidate(fallback);
         return;
       }
       const route = playbackRoute.current;
       const nextStage = route && nextPlaybackStage(route.provider, session.mode, route.stage, candidates[emittedCandidate]);
       if (active && nextStage) {
+        diagnostics.retry(emittedRequestId,signal.type==="ERROR"?"media":"blocked");
         void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", nextStage,undefined,undefined,startIntent.current?"automatic":"paused");
         return;
       }
