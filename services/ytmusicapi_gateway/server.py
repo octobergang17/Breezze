@@ -103,6 +103,7 @@ def dispatch(source: YTMusicSource, target: str, *,
                 "publicMetadataOnly": True,
                 "audioVerified": False,
                 "offlineCatalogAvailable": False,
+                "addonConfigured": external_source is not None,
                 "publicPageCache": stats,
             }
             if cache_stats is not None:
@@ -290,6 +291,10 @@ def make_handler(source: YTMusicSource, *,
                 cached_recording = source.cached_recording_details(path.rsplit("/", 1)[-1])
         active_circuit = (external_circuit if path.startswith("/v1/external-tracks/") else
                           archive_circuit if path.startswith("/v1/open-tracks/") or cached_recording is not None else circuit)
+        # Registry sources own their independent admission and cooldown state.
+        # The outer shared circuit must not suppress healthy siblings.
+        if path.startswith("/v1/external-tracks/") and hasattr(external_source,"stats"):
+            return dispatch(source,target,recording_grants=recording_grants,external_source=external_source)
         if not active_circuit.allow():
             return 503, {"error": "Music provider circuit open. Retry shortly."}
         try:
@@ -463,7 +468,7 @@ def make_handler(source: YTMusicSource, *,
                 status, result = dispatch(
                     source, self.path,
                     recording_grants=recording_grants,
-                    cache_stats=cache.stats(),
+                    cache_stats=cache.stats(), external_source=external_source,
                 )
             elif (quota := quota_status()):
                 limited = quota == 429
@@ -566,9 +571,10 @@ def main():
         identity = SupabaseIdentity(auth_url, auth_key) if auth_url and auth_key else None
         account_budget = RedisRequestBudget(redis_url, 60, 12, namespace="breezze:account:v1") if identity and redis_url else None
         external_source = None
-        if os.getenv("BREEZZE_ENABLE_PUBLIC_EXTERNAL_CATALOG", "0") == "1":
-            from .audius_public import PublicAudiusSource
-            external_source = PublicAudiusSource()
+        approved_addon = os.getenv("BREEZZE_APPROVED_ADDON_CONFIG", "")
+        if approved_addon:
+            from .addon_registry import AddonRegistry
+            external_source = AddonRegistry(json.loads(approved_addon))
         handler = make_handler(
             public_source, max_upstream=max_upstream, external_source=external_source,
             recording_grants=load_recording_grants(os.getenv(

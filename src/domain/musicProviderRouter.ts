@@ -1,9 +1,9 @@
 import {mayTryOpenAudio} from "./gatewayErrors.ts";
 import type { Track } from "../api/ytmusic.ts";
-import { isArchiveTrackId, isCommonsTrackId, isCatalogTrackId } from "./providerTrackId.ts";
+import { isAddonTrackId, isArchiveTrackId, isCommonsTrackId, isCatalogTrackId } from "./providerTrackId.ts";
 import { transportCandidates, type PlaybackFormats, type TransportCandidate } from "./playbackRecovery.ts";
 
-export type SearchMusicProvider = "ytmusic" | "internet_archive" | "wikimedia_commons";
+export type SearchMusicProvider = "ytmusic" | "internet_archive" | "wikimedia_commons" | "addon";
 export type PlaybackProvider = SearchMusicProvider | "local";
 export type PlaybackStage = "primary" | "catalog-only" | "open-audio";
 type Kind = "audio" | "video";
@@ -19,6 +19,7 @@ type ResolverDeps = {
     video(id: string, signal?: AbortSignal): Promise<CatalogPlayback>;
     openAudio(id: string, signal?: AbortSignal): Promise<CatalogPlayback>;
   };
+  addon?: {search:CatalogSearch;playback(id:string,signal?:AbortSignal):Promise<CatalogPlayback>};
   commons: {search:CatalogSearch; playback(id:string, signal?:AbortSignal):Promise<CatalogPlayback>};
   archive: {
     search: (query: string, signal?: AbortSignal, publicDomainOnly?: boolean) => Promise<Track[]>;
@@ -47,6 +48,7 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
   return {
     search(provider: SearchMusicProvider, query: string, signal?: AbortSignal, publicDomainOnly = false) {
       signal?.throwIfAborted();
+      if(provider==="addon")return deps.addon?.search(query,signal)??Promise.resolve([]);
       if(provider==="wikimedia_commons")return deps.commons.search(query,signal);
       return provider === "internet_archive" ? deps.archive.search(query, signal, publicDomainOnly) : deps.youtube.search(query, signal);
     },
@@ -59,6 +61,13 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         if (!canDecode(recording.entry.kind, recording.entry.mimeType))
           throw new Error("This device cannot decode the selected local media format.");
         return {provider:"local", mode:recording.entry.kind, recording, stage:"primary"};
+      }
+      if(isAddonTrackId(id)){
+        if(mode!=="audio"||!deps.addon)throw new Error("This music source is not configured for playback.");
+        const info=await deps.addon.playback(id,signal);
+        signal?.throwIfAborted();
+        const options=transportCandidates(info,canDecode,mode);
+        return {provider:"addon",mode,options,stage:"primary",...expiry(info,startedAt,options)};
       }
       if (isArchiveTrackId(id) || isCommonsTrackId(id)) {
         if (mode === "video") throw new Error("This open recording is audio-only.");

@@ -24,6 +24,7 @@ export interface ProviderAdapter {
   resolve(input:ResolveInput):Promise<Resolved>;
 }
 export interface SearchAdapters {
+  addon?:(query:string,page:number,signal?:AbortSignal)=>Promise<NumberPage>;
   ytmusic:(query:string,page:number,signal?:AbortSignal)=>Promise<NumberPage>;
   internet_archive:(query:string,page:number,signal?:AbortSignal,publicDomainOnly?:boolean)=>Promise<NumberPage>;
   wikimedia_commons:(query:string,cursor:CommonsCursor|null,signal?:AbortSignal)=>Promise<CommonsPage>;
@@ -53,7 +54,7 @@ const capabilities=(id:PlaybackProvider):CapabilityFlags=>({
 /** A single gateway for the active song search and playback paths. The existing
  * provider router remains the authority for per-recording media resolution. */
 export function createUniversalCatalogGateway(router:Router,pages:SearchAdapters){
-  const ids:PlaybackProvider[]=["ytmusic","internet_archive","wikimedia_commons","local"];
+  const ids:PlaybackProvider[]=["ytmusic","internet_archive","wikimedia_commons","addon","local"];
   const adapters=new Map<PlaybackProvider,ProviderAdapter>(ids.map(id=>[id,{
     id,capabilities:capabilities(id),resolve:async(input:ResolveInput)=>{
       const source=sourceLink(input.id);
@@ -72,10 +73,10 @@ export function createUniversalCatalogGateway(router:Router,pages:SearchAdapters
     },
     capabilities:(provider:PlaybackProvider)=>adapters.get(provider)?.capabilities,
     search:(provider:SearchMusicProvider,query:string,signal?:AbortSignal,publicDomainOnly=false)=>router.search(provider,query,signal,publicDomainOnly),
-    async searchNumberPage(provider:"ytmusic"|"internet_archive",query:string,page:number,signal?:AbortSignal,publicDomainOnly=false){
+    async searchNumberPage(provider:"ytmusic"|"internet_archive"|"addon",query:string,page:number,signal?:AbortSignal,publicDomainOnly=false){
       signal?.throwIfAborted();
       if(!Number.isSafeInteger(page)||page<1)throw new Error("Invalid search page");
-      const result=await (provider==="ytmusic"?pages.ytmusic(query,page,signal):pages.internet_archive(query,page,signal,publicDomainOnly));
+      const result=await (provider==="addon"?(pages.addon?.(query,page,signal)??Promise.resolve({items:[],nextPage:null})):provider==="ytmusic"?pages.ytmusic(query,page,signal):pages.internet_archive(query,page,signal,publicDomainOnly));
       signal?.throwIfAborted();return result;
     },
     async searchCommonsPage(query:string,cursor:CommonsCursor|null,signal?:AbortSignal){

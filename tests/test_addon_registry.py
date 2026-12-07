@@ -1,0 +1,51 @@
+import unittest
+from services.ytmusicapi_gateway.addon_registry import AddonRegistry
+
+
+class FakeSource:
+    def __init__(self, config):
+        self.slug=config["id"]
+        self.broken=config.get("broken",False)
+        self.calls=[]
+    def search_page(self, query, page, size):
+        self.calls.append(("search",query))
+        if self.broken:
+            raise RuntimeError("Provider unavailable")
+        return {"results":[{"id":f"addon:{self.slug}:{i}","title":f"Tone {i}","artist":"QA"} for i in range(24)]}
+    def playback(self, identifier):
+        self.calls.append(("play",identifier))
+        if self.broken:
+            raise RuntimeError("Provider unavailable")
+        return {"videoId":identifier,"mode":"publisher_audio"}
+
+
+class AddonRegistryTests(unittest.TestCase):
+    def test_parallel_catalogs_have_stable_pages_and_exact_playback_routing(self):
+        registry=AddonRegistry([{"id":"a"},{"id":"b"}],factory=FakeSource)
+        first=registry.search_page("tone",1,12)
+        second=registry.search_page("tone",2,12)
+        self.assertEqual(first["nextPage"],2)
+        self.assertEqual([r["id"] for r in first["results"][:4]],["addon:a:0","addon:b:0","addon:a:1","addon:b:1"])
+        self.assertEqual(second["results"][0]["id"],"addon:a:6")
+        self.assertEqual(registry.sources["a"].calls,[("search","tone")])
+        self.assertEqual(registry.playback("addon:b:5")["videoId"],"addon:b:5")
+        self.assertEqual(registry.sources["b"].calls,[("search","tone"),("play","addon:b:5")])
+        self.assertIsNone(registry.playback("addon:unknown:5"))
+        self.assertEqual(registry.sources["a"].calls,[("search","tone")])
+
+    def test_broken_source_never_blocks_healthy_sibling(self):
+        registry=AddonRegistry([{"id":"bad","broken":True},{"id":"good"}],factory=FakeSource)
+        for i in range(6):
+            page=registry.search_page("tone "+str(i),1,12)
+            self.assertEqual(len(page["results"]),12)
+            self.assertTrue(all(row["id"].startswith("addon:good:") for row in page["results"]))
+        self.assertEqual(registry.stats()["bad"]["state"],"open")
+        self.assertEqual(registry.stats()["good"]["state"],"closed")
+        self.assertEqual(len(registry.sources["bad"].calls),5)
+        self.assertEqual(registry.playback("addon:good:0")["videoId"],"addon:good:0")
+
+    def test_duplicate_and_oversized_registries_rejected(self):
+        with self.assertRaises(ValueError):
+            AddonRegistry([{"id":"a"},{"id":"a"}],factory=FakeSource)
+        with self.assertRaises(ValueError):
+            AddonRegistry([{"id":str(i)} for i in range(5)],factory=FakeSource)

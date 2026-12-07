@@ -5,7 +5,7 @@
  */
 export type PlaybackRuntime = "web" | "android" | "ios" | "desktop" | "unknown";
 export type DiagnosticProvider =
-  | "ytmusic" | "publisher" | "internet_archive" | "wikimedia_commons" | "local" | "unknown";
+  | "addon" | "ytmusic" | "publisher" | "internet_archive" | "wikimedia_commons" | "local" | "unknown";
 type Failure = "resolve" | "media" | "blocked";
 type Signal =
   | "READY" | "PLAYING" | "BUFFERING" | "PAUSED" | "ENDED" | "SEEKING" | "SWITCH"
@@ -13,7 +13,7 @@ type Signal =
 
 const RUNTIMES: readonly PlaybackRuntime[] = ["web", "android", "ios", "desktop", "unknown"];
 const PROVIDERS: readonly DiagnosticProvider[] = [
-  "ytmusic", "publisher", "internet_archive", "wikimedia_commons", "local", "unknown",
+  "addon", "ytmusic", "publisher", "internet_archive", "wikimedia_commons", "local", "unknown",
 ];
 const MAX_INTERVAL_MS = 10 * 60_000;
 export function diagnosticProvider(value: string): DiagnosticProvider {

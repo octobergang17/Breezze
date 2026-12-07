@@ -52,3 +52,9 @@ Original `CupertinoTween.kt` copied from Convx revision 00377fe3b6ff63dfaa8abb38
 ## BitChord backend request sharing
 
 - services/ytmusicapi_gateway/shared_calls.py: adaptation of app/src/main/java/com/music/bitchord/data/sources/module/SharedCalls.kt at revision 06b658585891248bb7dafa117000b22540a96673, GPL-3.0. Copyright BitChord contributors; modified 2026-12-07 for Python HTTP threads, bounded waiters and public metadata only. Completed TTL cache remains separate.
+
+## BitChord approved add-on engine
+
+- services/ytmusicapi_gateway/approved_addon.py: Python adaptation of app/src/main/java/com/music/bitchord/data/sources/addon/AddonClient.kt and AddonModels.kt, upstream revision 06b658585891248bb7dafa117000b22540a96673, GPL-3.0, copyright BitChord contributors. Modified 2026-12-07 for operator-configured authorized progressive audio, exact source IDs, bounded JSON, no redirects, and explicit admission. Does not implement BitChord device authentication, downloaded JavaScript modules or encrypted-media handling.
+
+- services/ytmusicapi_gateway/addon_registry.py: bounded parallel search and independent source registry adapted from BitChord SourceRegistry.kt and web/app/src/addons/resolve.ts at the same revision. No upstream service credentials or authentication code reused.

@@ -1,12 +1,12 @@
 import type {PlaybackProvider} from "./musicProviderRouter.ts";
-import {isArchiveTrackId,isCommonsTrackId,isCatalogTrackId} from "./providerTrackId.ts";
+import {isAddonTrackId,isArchiveTrackId,isCommonsTrackId,isCatalogTrackId} from "./providerTrackId.ts";
 
 export type RecordingId = `brz:v1:${PlaybackProvider}:${string}`;
 export interface SourceLink {provider:PlaybackProvider;sourceId:string}
 const LOCAL=/^local:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function sourceLink(id:unknown):SourceLink|null{
   if(typeof id!=="string")return null;
-  const provider=LOCAL.test(id)?"local":isArchiveTrackId(id)?"internet_archive":isCommonsTrackId(id)?"wikimedia_commons":isCatalogTrackId(id)?"ytmusic":null;
+  const provider=LOCAL.test(id)?"local":isAddonTrackId(id)?"addon":isArchiveTrackId(id)?"internet_archive":isCommonsTrackId(id)?"wikimedia_commons":isCatalogTrackId(id)?"ytmusic":null;
   return provider?{provider,sourceId:id}:null;
 }
 /** Reversible source-anchored seed identity. No cross-source equivalence is implied. */

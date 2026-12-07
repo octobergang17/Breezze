@@ -3,13 +3,13 @@ import { Capacitor } from "@capacitor/core";
 import { resolveGatewayBase } from "../domain/backendEndpoint.ts";
 import { createRequestCoalescer } from "../domain/requestCoalescer.ts";
 import { GatewayHttpError } from "../domain/gatewayErrors.ts";
-import { archiveIdentifier, isArchiveTrackId } from "../domain/providerTrackId.ts";
+import { archiveIdentifier, isArchiveTrackId, isAddonTrackId } from "../domain/providerTrackId.ts";
 import { recapMetadata, type RecapMetadata } from "../domain/recapMetadata.ts";
 import {parseTimedLyrics,type LyricWord} from "../domain/richLyrics.ts";
 export interface Track extends RecapMetadata {
   id: string;
   /** Only user-imported device files set this; provider IDs are unchanged. */
-  source?: "local" | "internet_archive" | "wikimedia_commons";
+  source?: "local" | "internet_archive" | "wikimedia_commons" | "addon";
   recordingKind?: "song" | "video" | "episode";
   title: string;
   artist: string;
@@ -433,6 +433,36 @@ function parseOpenSearchTracks(raw:unknown):Track[] {
   });
 }
 
+/** BitChord-compatible catalog search; the operator controls the approved server. */
+export async function addonConfigured(signal?:AbortSignal):Promise<boolean>{
+  const status=object(await getJson("/v1/catalog-status",signal));
+  return status?.addonConfigured===true;
+}
+export async function searchAddonTracks(query:string,signal?:AbortSignal):Promise<Track[]>{
+  return (await searchAddonTracksPage(query,1,signal)).items;
+}
+export async function searchAddonTracksPage(query:string,number:number,signal?:AbortSignal):Promise<SearchPage<Track>>{
+  const text=query.trim();
+  if(!text||text.length>120)return {items:[],nextPage:null};
+  const page=readSearchPage(await getJson("/v1/external-tracks/search?q="+encodeURIComponent(text)+"&page="+number+"&pageSize="+SEARCH_PAGE_SIZE,signal),number);
+  const seen=new Set<string>();
+  return {...page,items:page.items.flatMap(value=>{
+    const item=object(value);
+    if(!item||!isAddonTrackId(item.id)||item.source!=="addon"||seen.has(item.id)||
+        typeof item.title!=="string"||!item.title.trim()||typeof item.artist!=="string"||!item.artist.trim())return [];
+    seen.add(item.id);
+    return [{id:item.id,source:"addon" as const,recordingKind:"song" as const,title:item.title.slice(0,200),
+      artist:item.artist.slice(0,200),artwork:null,duration:typeof item.duration==="string"?item.duration:undefined}];
+  })};
+}
+export async function getAddonPlayback(id:string,signal?:AbortSignal):Promise<Playback>{
+  if(!isAddonTrackId(id))throw new Error("Invalid addon recording");
+  const raw=object(await getJson("/v1/external-tracks/"+id,signal));
+  if(raw?.provider!=="addon"||raw.videoId!==id||raw.mode!=="publisher_audio")
+    throw new Error("Invalid addon playback");
+  return parsePlayback(id,{mode:raw.mode,videoId:id,status:raw.status,publisherAudio:raw.publisherAudio,
+    streamVerified:false});
+}
 /** Revalidate open license and file metadata at the moment Play is selected. */
 export async function getOpenTrackPlayback(id: string, signal?: AbortSignal): Promise<Playback> {
   const identifier = archiveIdentifier(id);
