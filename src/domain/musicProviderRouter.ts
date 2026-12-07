@@ -1,3 +1,4 @@
+import {mayTryOpenAudio} from "./gatewayErrors.ts";
 import type { Track } from "../api/ytmusic.ts";
 import { isArchiveTrackId, isCommonsTrackId, isCatalogTrackId } from "./providerTrackId.ts";
 import { transportCandidates, type PlaybackFormats, type TransportCandidate } from "./playbackRecovery.ts";
@@ -66,13 +67,24 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         return {provider:commons?"wikimedia_commons":"internet_archive", mode, options:transportCandidates(info, canDecode, mode), stage:"primary",...expiry(info,startedAt)};
       }
       if (!isCatalogTrackId(id)) throw new Error("Invalid track");
+      // BitChord SourceResolver treats a failed source as a recovery opportunity.
+      // Here only explicit transient upstream failures may enter the existing
+      // independently rights-checked open-audio route, never access or quota errors.
+      const catalogPlayback=async(catalogOnly:boolean)=>{
+        try{return await deps.youtube.playback(id,catalogOnly,signal);}
+        catch(error){
+          signal?.throwIfAborted();
+          if(!mayTryOpenAudio(error))throw error;
+          return {mode:"unavailable"} as CatalogPlayback;
+        }
+      };
       let info = mode === "video" ? await deps.youtube.video(id, signal)
         : stage === "open-audio" ? await deps.youtube.openAudio(id, signal)
-        : await deps.youtube.playback(id, stage === "catalog-only", signal);
+        : await catalogPlayback(stage === "catalog-only");
       signal?.throwIfAborted();
       let options = transportCandidates(info, canDecode, mode);
       if (mode === "audio" && stage === "primary" && info.mode === "publisher_audio" && !options.length) {
-        info = await deps.youtube.playback(id, true, signal);
+        info = await catalogPlayback(true);
         signal?.throwIfAborted();
         options = transportCandidates(info, canDecode, mode);
         stage = "catalog-only";
