@@ -11,7 +11,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "desktop": "tauri dev",
     "test:gateway": "python -m unittest discover -s tests -p 'test_*.py'",
-    "test:domain": "node --experimental-strip-types --test src/domain/*.test.ts src/player/spatialAudio.test.ts",
+    "test:domain": "node --experimental-strip-types --test src/domain/*.test.ts src/player/spatialAudio.test.ts tests/network-media-range.test.mjs",
     "check:source": "node scripts/verify-single-source.mjs",
     "test:brand": "node --test tests/brand-assets.test.mjs",
     "capacitor:copy:after": "node scripts/sync-native-brand.mjs",

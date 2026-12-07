@@ -10,7 +10,7 @@ export interface NetworkEntry {path:string;name:string;directory:boolean;size:nu
 export interface NetworkStorageAdapter {
   readonly protocol:"webdav"|"mounted-share";
   list(folder:string,signal?:AbortSignal):Promise<NetworkEntry[]>;
-  read(path:string,offset:number,length:number,signal?:AbortSignal):Promise<Uint8Array>;
+  read(path:string,offset:number,length:number,signal?:AbortSignal,expectedSize?:number):Promise<Uint8Array>;
   openAudio(path:string,size:number|null,signal?:AbortSignal):Promise<Blob>;
 }
 export const MAX_READ_BYTES=1024*1024;
@@ -143,14 +143,14 @@ export function createWebDavAdapter(address:string,authorization?:string,fetcher
       if(bytes.byteLength!==size)throw new Error("Remote file changed; scan again");
       return new Blob([bytes.slice().buffer],{type:mime});
     },
-    async read(path,offset,length,signal){
+    async read(path,offset,length,signal,expectedSize){
       validateRead(offset,length);
       if(!pathSegments(path).length)throw new Error("Select a remote file");
       const response=await request(path,false,{method:"GET",headers:{Range:"bytes="+offset+"-"+(offset+length-1)}},signal);
       const range=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("Content-Range")??"");
       const start=Number(range?.[1]),end=Number(range?.[2]),total=Number(range?.[3]);
       if(response.status!==206||!range||![start,end,total].every(Number.isSafeInteger)||
-         start!==offset||end<start||end>=total){
+         start!==offset||end<start||end>=total||(expectedSize!==undefined&&total!==expectedSize)){
         await response.body?.cancel();throw new Error("Server did not honor the requested byte range");
       }
       const window=new ReadWindow(offset,length,total);
@@ -209,7 +209,7 @@ export function createMountedShareAdapter(root:MountedDirectory):NetworkStorageA
       if(file.size<=0)throw new Error("Empty audio file");
       return file.slice(0,file.size,mime);
     },
-    async read(path,offset,length,signal){
+    async read(path,offset,length,signal,expectedSize){
       validateRead(offset,length);signal?.throwIfAborted();
       const parts=pathSegments(path),name=parts.pop();
       if(!name)throw new Error("Select a remote file");
@@ -217,6 +217,7 @@ export function createMountedShareAdapter(root:MountedDirectory):NetworkStorageA
       signal?.throwIfAborted();
       const blob=await handle.getFile();
       signal?.throwIfAborted();
+      if(expectedSize!==undefined&&blob.size!==expectedSize)throw new Error("Remote file changed; scan again");
       const window=new ReadWindow(offset,length,blob.size);
       const expected=window.readLength(length);
       if(expected===0)return new Uint8Array(0);

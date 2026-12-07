@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import {createMountedShareAdapter,createWebDavAdapter,MAX_WEBDAV_AUDIO_BYTES,networkAudioMime,type MountedDirectory,type NetworkStorageAdapter} from "../domain/networkStorage";
 import {scanNetworkLibrary,type NetworkLibrary,type NetworkTrack} from "../domain/networkLibrary";
+import {openProgressiveNetworkAudio,supportsNetworkBridge,type NetworkMediaResource} from "../domain/networkMediaBridge";
 import {YTMusicStreamPlayer} from "../player/YTMusicStreamPlayer";
 import type {YouTubePlayerHandle,YouTubePlayerSignal} from "../player/YouTubePlayer";
 
@@ -28,6 +29,7 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
   const adapterRef=useRef<NetworkStorageAdapter|null>(null);
   const audioRef=useRef<YouTubePlayerHandle|null>(null);
   const urlRef=useRef<string|null>(null);
+  const resourceRef=useRef<NetworkMediaResource|null>(null);
   const audioRequest=useRef<AbortController|null>(null);
   const audioGeneration=useRef(0);
   const [audio,setAudio]=useState<{url:string;track:NetworkTrack;mimeType:string}|null>(null);
@@ -36,7 +38,7 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
   function releaseAudio(){
     audioGeneration.current++;audioRequest.current?.abort();audioRequest.current=null;
     audioRef.current?.pause();
-    if(urlRef.current){URL.revokeObjectURL(urlRef.current);urlRef.current=null;}
+    urlRef.current=null;resourceRef.current?.dispose();resourceRef.current=null;
   }
   function clearAudio(){
     releaseAudio();setAudio(null);setAudioBusy(false);setAudioError("");
@@ -53,10 +55,22 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
     try{
       const mime=networkAudioMime(track.path);
       if(!mime||!document.createElement("audio").canPlayType(mime))throw new Error("This device cannot decode this audio format.");
-      const blob=await adapter.openAudio(track.path,track.size,controller.signal);
-      if(ticket!==audioGeneration.current||controller.signal.aborted)return;
-      const url=URL.createObjectURL(blob);urlRef.current=url;
-      setAudio({url,track,mimeType:mime});
+      let resource:NetworkMediaResource|undefined;
+      if(adapter.protocol==="webdav"&&supportsNetworkBridge()){
+        try{resource=await openProgressiveNetworkAudio(adapter,track,controller.signal);}
+        catch(error){
+          controller.signal.throwIfAborted();
+          if(track.size===null||track.size>MAX_WEBDAV_AUDIO_BYTES)throw error;
+        }
+      }
+      if(!resource){
+        const blob=await adapter.openAudio(track.path,track.size,controller.signal);
+        const url=URL.createObjectURL(blob);
+        resource={url,dispose:()=>URL.revokeObjectURL(url)};
+      }
+      if(ticket!==audioGeneration.current||controller.signal.aborted){resource.dispose();return;}
+      resourceRef.current=resource;urlRef.current=resource.url;
+      setAudio({url:resource.url,track,mimeType:mime});
     }catch{
       if(ticket===audioGeneration.current&&!controller.signal.aborted)
         setAudioError("Unable to open this audio file. Check the format, connection and file size.");
@@ -95,7 +109,7 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
       if(!mime)return false;
       if(!support.has(mime))support.set(mime,Boolean(element.canPlayType(mime)));
       return support.get(mime)===true&&(protocol!=="webdav"||
-        (track.size!==null&&track.size>0&&track.size<=MAX_WEBDAV_AUDIO_BYTES));
+        (track.size!==null&&track.size>0&&(supportsNetworkBridge()||track.size<=MAX_WEBDAV_AUDIO_BYTES)));
     });
   },[result]);
   const playableIds=useMemo(()=>new Set(playableTracks.map(track=>track.id)),[playableTracks]);
@@ -154,7 +168,7 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
       <p>This private queue uses Breezze’s shared audio renderer. Press Play after selecting a track. It does not sync history, likes or queue. Closing Network settings ends playback.</p>
     </div>}
     {result&&<><p>File names provide provisional metadata; they do not verify recording identity or playback support.</p>
-      <p>WebDAV playback temporarily buffers files up to 16 MiB in memory. Mounted files use device file handles. No files are saved by Breezze.</p>
+      <p>WebDAV streams bounded byte ranges on supported browsers. Other environments can temporarily buffer files up to 16 MiB. Mounted files use device file handles. No files are saved by Breezze.</p>
       {result.truncated&&<p>Scan stopped at its safety limits.</p>}
       {result.tracks.length>200&&<p>Showing the first 200 results.</p>}
       <ul>{result.tracks.slice(0,200).map(track=><li key={track.id}>

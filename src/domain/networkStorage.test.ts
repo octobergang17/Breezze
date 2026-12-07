@@ -85,3 +85,9 @@ test("mounted audio opens a file-backed Blob with a media MIME",async()=>{
   const controller=new AbortController();controller.abort();
   await assert.rejects(adapter.openAudio("song.flac",null,controller.signal),{name:"AbortError"});
 });
+
+test("progressive ranges reject a changed remote file size",async()=>{
+  const adapter=createWebDavAdapter(root,undefined,async()=>new Response(new Uint8Array([1]),{status:206,headers:{"Content-Range":"bytes 0-0/9"}}));
+  await assert.rejects(adapter.read("song.mp3",0,1,undefined,8));
+  assert.deepEqual([...await adapter.read("song.mp3",0,1,undefined,9)],[1]);
+});
