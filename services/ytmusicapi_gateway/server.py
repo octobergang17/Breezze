@@ -109,7 +109,7 @@ def dispatch(source: YTMusicSource, target: str, *,
                 payload["metadataCache"] = cache_stats
             return 200, payload
         if uri.path == "/v1/publisher-tracks/search":
-            return 200, search_publisher_recordings(recording_grants, one("q"))
+            return 200, {"catalog": "publisher-authorized", "recordings": search_publisher_recordings(recording_grants, one("q"))}
         if uri.path.startswith("/v1/external-tracks/"):
             if external_source is None:
                 return 404, {"error": "External catalog not enabled"}
