@@ -39,6 +39,7 @@ const fakeIFrameAPI=`
 })();
 `;
 async function installHarness(page,paired=false){
+  await page.route("https://commons.wikimedia.org/**",route=>route.fulfill({json:{query:{pages:{}}}}));
   await page.route("https://www.youtube.com/iframe_api",route=>route.fulfill({
     status:200,contentType:"application/javascript",body:fakeIFrameAPI,
   }));
@@ -156,8 +157,11 @@ test("an unreachable publisher master falls back once without mounting YouTube a
   const requests=[];
   await page.route("https://label.example.org/full.mp3",route=>route.abort());
   await page.route("**/api/v1/playback/**",route=>{
-    const catalog=new URL(route.request().url()).searchParams.has("catalog");
-    requests.push(catalog);
+    const params=new URL(route.request().url()).searchParams;
+    const catalog=params.has("catalog");
+    const exact=params.has("open-audio");
+    requests.push(exact?"open-audio":catalog?"catalog-only":"primary");
+    if(exact)return route.fulfill({json:{videoId:SONG_ID,mode:"unavailable",status:"NO_AUDIO"}});
     return route.fulfill({json:catalog?{
       videoId:SONG_ID,mode:"embedded_video",status:"OK",
       embedUrl:"https://www.youtube.com/embed/"+SONG_ID+"?enablejsapi=1"
@@ -176,7 +180,7 @@ test("an unreachable publisher master falls back once without mounting YouTube a
   await expect(page.getByLabel("In-app playback recovery")).toBeVisible();
   await expect(page.locator(".player iframe")).toHaveCount(0);
   await expect(page.locator(".player")).toHaveAttribute("data-mode","audio");
-  expect(requests).toEqual([false,true]);
+  expect(requests).toEqual(["primary","catalog-only","open-audio"]);
 });
 
 test("provider playback events persist Recap time while seek jumps and pauses do not", async ({ page }) => {
