@@ -17,9 +17,13 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   artwork?: string | null;
   /** Opt-in spatial enhancement (Web Audio HRTF). Not Dolby Atmos. */
   spatialEnabled?: boolean;
+  /** Private network playback uses the same decoder and native controls. */
+  nativeAudioControls?: boolean;
+  audioLabel?: string;
+  onAudioStart?: () => void;
   onSignal: (signal: YouTubePlayerSignal) => void;
 }>(function YTMusicStreamPlayer({
-  transition, stream, kind, startSeconds = 0, autoPlay = true, volume = 100, artwork, spatialEnabled = true, onSignal,
+  transition, stream, kind, startSeconds = 0, autoPlay = true, volume = 100, artwork, spatialEnabled = true, nativeAudioControls = false, audioLabel, onAudioStart, onSignal,
 }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const initialAutoPlay=useRef(autoPlay);
@@ -30,6 +34,8 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   const spatialRef = useRef<{ element: HTMLMediaElement; handle: SpatialAudioHandle; lease: object } | null>(null);
   const notifyRef = useRef(onSignal);
   notifyRef.current = onSignal;
+  const audioStartRef=useRef(onAudioStart);
+  audioStartRef.current=onAudioStart;
   useEffect(() => {
     if (mediaRef.current) mediaRef.current.volume = clampPlayerVolume(volume) / 100;
   },[volume]);
@@ -130,6 +136,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       if(element.paused)return;
       // Native controls, PiP, and the user's hardware button can actually play.
       wantsPlayback.current=true;
+      if(kind==="audio")audioStartRef.current?.();
       watchStall();
     };
     const playing = () => {
@@ -210,14 +217,14 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     };
   }, [stream.url, kind, spatialEnabled]);
 
-  return <div className={"breezze-native-surface " + (kind === "audio" ? "audio-only" : "video-mode")}
+  return <div className={nativeAudioControls && kind === "audio" ? "network-audio-surface" : "breezze-native-surface " + (kind === "audio" ? "audio-only" : "video-mode")}
     aria-label={kind === "audio" ? "Song playback" : "Video playback"}>
     {kind === "video"
       ? <video key={stream.url} ref={el => { mediaRef.current = el; }}
           src={stream.url} controls playsInline preload="metadata"/>
       : <audio key={JSON.stringify([stream.url, spatialEnabled])} ref={el => { mediaRef.current = el; }}
-          src={stream.url} preload="metadata"/>}
-    {kind === "audio" && <div className="audio-visualization" aria-hidden="true">
+          src={stream.url} controls={nativeAudioControls} aria-label={audioLabel} preload="metadata"/>}
+    {kind === "audio" && !nativeAudioControls && <div className="audio-visualization" aria-hidden="true">
       <ArtworkImage sizes="(max-width:800px) 86vw, 620px" className={artwork?"now-cover":"now-mark"} src={artwork || "/brand/breezze-symbol-white.svg"} alt="" referrerPolicy="no-referrer"/>
     </div>}
   </div>;

@@ -13,3 +13,7 @@ Tests include injected HTTP/handle contract tests and a Chromium acceptance scen
 - Shared main-player queue, media controls, sleep timer, background playback and explicit privacy-safe history semantics.
 - Physical NAS / device acceptance and live authenticated WebDAV with compatible TLS/CORS.
 - Verified public catalog source associations and commercial recording rights are separate workstreams.
+
+## Shared renderer and private queue
+
+The Network settings panel now uses the same YTMusicStreamPlayer HTML media renderer as Breezze's catalog and local playback. An opt-in native-controls presentation avoids changing the main player layout. The private queue preserves scan order, filters unsupported formats and oversized/unknown WebDAV files, and offers previous/next track selection. Each new selection requires a Play gesture; there is no auto-advance or prefetch. The current private queue never enters the main synced library or Recap. Closing the panel still ends the private session. Browser tests cover the shared renderer, track switching and disposal of both temporary media URLs.

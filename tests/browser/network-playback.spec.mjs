@@ -20,11 +20,13 @@ test("private mounted audio opens, decodes, plays and closes without a library i
     ascii(36,"data");view.setUint32(40,samples*2,true);
     for(let i=0;i<samples;i++)view.setInt16(44+i*2,Math.round(2000*Math.sin(2*Math.PI*440*i/sampleRate)),true);
     const file=new File([buffer],"Tone.wav",{type:"audio/wav"});
+    const second=new File([buffer],"Track Two.wav",{type:"audio/wav"});
     const handle={kind:"file",name:file.name,getFile:async()=>file};
+    const secondHandle={kind:"file",name:second.name,getFile:async()=>second};
     const directory={kind:"directory",name:"Fixture",
-      async *entries(){yield [file.name,handle];},
+      async *entries(){yield [file.name,handle];yield [second.name,secondHandle];},
       async getDirectoryHandle(){throw new Error("No child folder");},
-      async getFileHandle(name){if(name!==file.name)throw new Error("Missing");return handle;}
+      async getFileHandle(name){if(name===file.name)return handle;if(name===second.name)return secondHandle;throw new Error("Missing");}
     };
     Object.defineProperty(window,"showDirectoryPicker",{configurable:true,value:async()=>directory});
   });
@@ -42,7 +44,17 @@ test("private mounted audio opens, decodes, plays and closes without a library i
   await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeGreaterThan(0.1);
   const url=await audio.getAttribute("src");
   expect(url).toMatch(/^blob:/);
+  await expect(page.getByRole("button",{name:"Previous network track"})).toBeDisabled();
+  await page.getByRole("button",{name:"Next network track"}).click();
+  const secondAudio=page.locator('audio[aria-label="Network audio: Track Two"]');
+  await expect(secondAudio).toBeVisible();
+  await expect(page.getByRole("button",{name:"Next network track"})).toBeDisabled();
+  await expect(audio).toHaveCount(0);
+  expect(await page.evaluate(async value=>{try{await fetch(value);return false;}catch{return true;}},url)).toBe(true);
+  const secondUrl=await secondAudio.getAttribute("src");
   await page.getByRole("button",{name:"All settings"}).click();
+  await expect(secondAudio).toHaveCount(0);
+  expect(await page.evaluate(async value=>{try{await fetch(value);return false;}catch{return true;}},secondUrl)).toBe(true);
   await expect(audio).toHaveCount(0);
   expect(await page.evaluate(async value=>{try{await fetch(value);return false;}catch{return true;}},url)).toBe(true);
 });
