@@ -207,8 +207,7 @@ test("configured add-on rows resolve through their own engine, never YouTube",as
   }};
   assert.equal((await router.search("addon","Tone"))[0].id,id);
   const resolved=await router.resolve({...request,id});
-  assert.equal(resolved.provider,"addon");
-  assert.ok(resolved.provider!=="local");
+  assert.ok(resolved.provider==="addon");
   assert.equal(resolved.options[0].stream?.url,mp3.url);
   await assert.rejects(router.resolve({...request,id,mode:"video"}));
   assert.deepEqual(calls,[["addon",id]]);
