@@ -16,7 +16,7 @@ test("Convx rich lyrics follow actual audio and seek backwards",async({page})=>{
     if(path.endsWith("/search"))body=[{videoId:id,title:"Lyric Tone",artists:[{name:"QA"}]}];
     else if(path.endsWith("/playback/"+id))body={videoId:id,mode:"ytmusicapi_direct",status:"OK",audio:{url,mimeType:"audio/wav",bitrate:128000}};
     else if(path.endsWith("/queue/"+id))body={tracks:[],lyrics:"MPLYtFixture123"};
-    else if(path.endsWith("/lyrics/MPLYtFixture123"))body={source:"Original test fixture",lyrics:"[00:00.00]<00:00.00|00:01.00>First <00:01.00|00:03.00>second\n[00:04.00]Next line"};
+    else if(path.endsWith("/lyrics/MPLYtFixture123"))body={source:"Original test fixture",lyrics:"[00:00.00]<00:00.00|00:01.00>First <00:01.00|00:03.00>second\n[00:04.00]Next line\\n[00:06.00]Final line"};
     return route.fulfill({json:body});
   });
   const bytes=tone();
@@ -48,4 +48,14 @@ test("Convx rich lyrics follow actual audio and seek backwards",async({page})=>{
   await expect(line.locator(".lyric-word").nth(0)).toHaveAttribute("data-word-state","active");
   await expect(line.locator(".lyric-word").nth(1)).toHaveAttribute("data-word-state","upcoming");
   await expect(page.getByText("Original test fixture",{exact:true})).toBeVisible();
+  await media.evaluate(el=>{el.currentTime=5;});
+  await expect(page.locator('[data-lyric-index="1"] .lyric-line-progress>span')).toHaveCSS("width", /px$/);
+  await expect.poll(()=>page.locator('[data-lyric-index="1"] .lyric-line-progress>span').evaluate(el=>el.style.width)).toBe("50%");
+  const continuous=page.getByRole("button",{name:"Continuous scroll"});
+  await continuous.click();
+  await expect(continuous).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"Pause auto-scroll"}).click();
+  await expect(page.getByRole("button",{name:"Follow playback"})).toBeVisible();
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await expect(continuous).toBeDisabled();
 });
