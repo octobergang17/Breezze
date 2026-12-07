@@ -11,8 +11,17 @@ export interface NetworkStorageAdapter {
   readonly protocol:"webdav"|"mounted-share";
   list(folder:string,signal?:AbortSignal):Promise<NetworkEntry[]>;
   read(path:string,offset:number,length:number,signal?:AbortSignal):Promise<Uint8Array>;
+  openAudio(path:string,size:number|null,signal?:AbortSignal):Promise<Blob>;
 }
 export const MAX_READ_BYTES=1024*1024;
+/** The web fallback buffers one user-selected file in RAM, never IndexedDB. */
+export const MAX_WEBDAV_AUDIO_BYTES=16*1024*1024;
+const AUDIO_MIME:Readonly<Record<string,string>>={mp3:"audio/mpeg",m4a:"audio/mp4",aac:"audio/aac",flac:"audio/flac",ogg:"audio/ogg",oga:"audio/ogg",opus:"audio/ogg",wav:"audio/wav",aif:"audio/aiff",aiff:"audio/aiff",webm:"audio/webm"};
+export function networkAudioMime(path:string):string|null{
+  const name=pathSegments(path).at(-1);if(!name||!name.includes("."))return null;
+  const extension=name.split(".").at(-1)!.toLowerCase();
+  return Object.hasOwn(AUDIO_MIME,extension)?AUDIO_MIME[extension]:null;
+}
 const MAX_LIST_BYTES=2*1024*1024,MAX_ENTRIES=5000;
 export function pathSegments(path:string):string[]{
   if(typeof path!=="string"||path.length>4096)throw new Error("Invalid remote path");
@@ -124,6 +133,16 @@ export function createWebDavAdapter(address:string,authorization?:string,fetcher
       const body=await boundedBody(response,MAX_LIST_BYTES,signal);
       return parseDavListing(root,folder,new TextDecoder("utf-8",{fatal:true}).decode(body));
     },
+    async openAudio(path,size,signal){
+      const mime=networkAudioMime(path);
+      if(!mime||typeof size!=="number"||!Number.isSafeInteger(size)||size<=0||size>MAX_WEBDAV_AUDIO_BYTES)
+        throw new Error("WebDAV audio requires a supported file with a known size up to 16 MiB");
+      const response=await request(path,false,{method:"GET"},signal);
+      if(response.status!==200){await response.body?.cancel();throw new Error("Remote audio unavailable");}
+      const bytes=await boundedBody(response,size,signal);
+      if(bytes.byteLength!==size)throw new Error("Remote file changed; scan again");
+      return new Blob([bytes.slice().buffer],{type:mime});
+    },
     async read(path,offset,length,signal){
       validateRead(offset,length);
       if(!pathSegments(path).length)throw new Error("Select a remote file");
@@ -177,6 +196,18 @@ export function createMountedShareAdapter(root:MountedDirectory):NetworkStorageA
         rows.push({path,name,directory:entry.kind==="directory",size:null});
       }
       return rows.sort((a,b)=>Number(b.directory)-Number(a.directory)||a.name.localeCompare(b.name));
+    },
+    async openAudio(path,_size,signal){
+      const mime=networkAudioMime(path);
+      if(!mime)throw new Error("Unsupported audio format");
+      signal?.throwIfAborted();
+      const parts=pathSegments(path),name=parts.pop()!;
+      const dir=await directory(parts,signal),handle=await dir.getFileHandle(name);
+      signal?.throwIfAborted();
+      const file=await handle.getFile();
+      signal?.throwIfAborted();
+      if(file.size<=0)throw new Error("Empty audio file");
+      return file.slice(0,file.size,mime);
     },
     async read(path,offset,length,signal){
       validateRead(offset,length);signal?.throwIfAborted();
