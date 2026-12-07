@@ -46,3 +46,19 @@ test("invalid or cancelled requests never reach a provider",async()=>{
   await assert.rejects(gateway.resolve({id:"brz:v1:ytmusic:"+archive,profileId:"p",mode:"audio",canDecode:()=>true}),/Invalid track/);
   assert.deepEqual(calls,[]);
 });
+
+test("gateway matches real Track shapes without fabricating missing evidence or resolving streams",()=>{
+  const {gateway,calls}=setup();
+  const anchor={id:yt,title:"Song",artist:"Artist",artwork:null,duration:"3:30",recordingKind:"song" as const};
+  const candidates=gateway.matchTrackCandidates(anchor,[
+    {...anchor,id:archive,duration:"3:31"},
+    {...anchor,id:commons,duration:"3:60"},
+    {...anchor,id:"commons:13",recordingKind:undefined},
+    {...anchor,id:"commons:14",title:"Song (Live)"},
+    {...anchor,id:"commons:15",duration:undefined}
+  ]);
+  assert.deepEqual(candidates.map(c=>c.source.sourceId),[archive]);
+  assert.equal(candidates[0].basis,"metadata");
+  assert.deepEqual(gateway.matchTrackCandidates({...anchor,recordingKind:undefined},[{...anchor,id:archive}]),[]);
+  assert.deepEqual(calls,[]);
+});
