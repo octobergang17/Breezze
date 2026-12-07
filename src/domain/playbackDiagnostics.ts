@@ -28,6 +28,9 @@ interface Counters {
   bufferTotalMs: number;
   failures: Record<Failure, number>;
   autoplayInterventions: number;
+  retryMediaErrors: number;
+  retryBlocks: number;
+  recoveryStarts: number;
 }
 export interface PlaybackDiagnosticRow extends Counters {
   provider: DiagnosticProvider;
@@ -46,6 +49,7 @@ interface Attempt {
   seeking: boolean;
   canBuffer: boolean;
   bufferingAt: number | null;
+  awaitingRecovery: boolean;
 }
 
 export class PlaybackDiagnostics {
@@ -63,7 +67,8 @@ export class PlaybackDiagnostics {
     let row = this.rows.get(provider);
     if (!row) {
       row = {starts:0, tapSamples:0, tapTotalMs:0, bufferCount:0, bufferTotalMs:0,
-        failures:{resolve:0, media:0, blocked:0}, autoplayInterventions:0};
+        failures:{resolve:0, media:0, blocked:0}, autoplayInterventions:0,
+        retryMediaErrors:0,retryBlocks:0,recoveryStarts:0};
       this.rows.set(provider,row);
     }
     return row;
@@ -85,7 +90,7 @@ export class PlaybackDiagnostics {
     this.cancel();
     this.current = {requestId,provider:diagnosticProvider(provider),
       tappedAt:cause === "tap" ? this.clock() : null,started:false,
-      interrupted:false,seeking:false,canBuffer:false,bufferingAt:null};
+      interrupted:false,seeking:false,canBuffer:false,bufferingAt:null,awaitingRecovery:false};
   }
 
   /** Keep the original startup clock across automatic same-recording retries. */
@@ -109,6 +114,21 @@ export class PlaybackDiagnostics {
     attempt.provider=next;
   }
 
+  /** Record an actual failed transport before automatic same-recording retry.
+   * Attribute failure to the current source; keep the original startup clock.
+   * A recovery is counted only when a later player emits PLAYING. */
+  retry(requestId: number, reason: "media" | "blocked") {
+    const attempt=this.current;
+    if (!attempt || attempt.requestId!==requestId ||
+        (reason!=="media" && reason!=="blocked")) return;
+    this.closeBuffer(attempt);
+    const row=this.counters(attempt.provider);
+    if (reason==="media") row.retryMediaErrors++;
+    else row.retryBlocks++;
+    attempt.awaitingRecovery=true;
+    attempt.canBuffer=false;
+  }
+
   /** An explicit tap after autoplay is blocked, never a programmatic play call. */
   tap(requestId: number) {
     const attempt=this.current;
@@ -124,6 +144,10 @@ export class PlaybackDiagnostics {
       this.closeBuffer(attempt);
       attempt.seeking=false;
       attempt.canBuffer=true;
+      if (attempt.awaitingRecovery) {
+        this.counters(attempt.provider).recoveryStarts++;
+        attempt.awaitingRecovery=false;
+      }
       if (!attempt.started) {
         const row=this.counters(attempt.provider);
         row.starts++;
