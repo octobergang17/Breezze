@@ -1,3 +1,4 @@
+import {PLAYBACK_RATES} from "./domain/playbackRate";
 import { LoadingCards, LoadingDetail, LoadingRows, LoadingShelves } from "./ui/LoadingSkeleton";
 import { PlayerPanel } from "./ui/PlayerPanel";
 import { SyncedLyrics } from "./ui/SyncedLyrics";
@@ -60,7 +61,7 @@ import { type Shelf, type Track, type CatalogCard, type CatalogCategory,
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, recordRecap, saveHomeMix, saveRecapPlaylist, removeLocalProfile, removePlaylistTrack, setPlaylistDescription, reorderPlaylistTrack, duplicatePlaylist, renamePlaylist, saveLibrary,
-  restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, setPlaybackVolume, setPlaybackRepeat, switchLocalProfile, toggleFavorite,
+  restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, setPlaybackVolume, setPlaybackRate, setPlaybackRepeat, switchLocalProfile, toggleFavorite,
   toggleSpeedDialPin, toggleSavedAlbum,
   toggleInterest, GENRES, MOODS, type LocalLibrary, type Mood } from "./domain/localLibrary";
 
@@ -549,7 +550,7 @@ export function App() {
   type Resolved = Awaited<ReturnType<typeof musicProviders.resolve>>;
   const preparedNext = useRef<{id:string; request:number; startedAt:number; result?:Resolved} | null>(null);
   useEffect(()=>()=>transition.stop(),[transition]);
-  useEffect(()=>{if(profile.preferences.crossfade===false)transition.stop();},[transition,profile.preferences.crossfade]);
+  useEffect(()=>{if(profile.preferences.crossfade===false||(profile.preferences.playbackRate??1)!==1)transition.stop();},[transition,profile.preferences.crossfade,profile.preferences.playbackRate]);
   const [resumeAt, setResumeAt] = useState(0);
   const [working, setWorking] = useState(false);
   const [expandedPlayer, setExpandedPlayer] = useState(false);
@@ -558,6 +559,7 @@ export function App() {
   const repeatMode:RepeatMode=profile.preferences.repeatMode??"off";
   const repeatOne=repeatMode==="one";
   const volume=profile.preferences.volume??100;
+  const playbackRate=profile.preferences.playbackRate??1;
   const [sleepOpen,setSleepOpen]=useState(false);
   const [sleepDeadline,setSleepDeadline]=useState<number|null>(null);
   const [sleepRemaining,setSleepRemaining]=useState(0);
@@ -1442,7 +1444,7 @@ export function App() {
       return;
     }
     if (signal.type==="POSITION" && signal.durationSeconds && signal.durationSeconds >= 8 &&
-        !sleepExpired.current && autoMixQueue.current && profile.preferences.crossfade !== false && !network.saveData && network.online && !repeatOne && next && next.id!==queueCursorId &&
+        !sleepExpired.current && autoMixQueue.current && profile.preferences.crossfade !== false && playbackRate===1 && !network.saveData && network.online && !repeatOne && next && next.id!==queueCursorId &&
         activeCandidate?.mode==="audio" && session.phase==="playing" && !isOfflineMediaId(next.id)) {
       const remaining = signal.durationSeconds - signal.seconds;
       if (remaining > 0 && remaining <= 12) {
@@ -2527,8 +2529,9 @@ export function App() {
           }}><Glyph name="sliders"/> Choose my music preferences again</button>
         </section>
         <section id="profile-playback" className="setting-group" hidden={settingsView!=="profile-playback"}><h3>Playback & appearance</h3>
-          <label className="setting-row"><span><strong>Repeat mode</strong><small>Remember your repeat preference for this profile.</small></span><select value={repeatMode} onChange={e=>{const mode=e.target.value;if(mode==="off"||mode==="all"||mode==="one")apply(l=>setPlaybackRepeat(l,mode));}}><option value="off">Off</option><option value="all">Repeat all</option><option value="one">Repeat one</option></select></label>
+          <label className="setting-row"><span><strong>Repeat mode</strong><small>Remember your repeat preference for this profile.</small></span><select aria-label="Repeat mode" value={repeatMode} onChange={e=>{const mode=e.target.value;if(mode==="off"||mode==="all"||mode==="one")apply(l=>setPlaybackRepeat(l,mode));}}><option value="off">Off</option><option value="all">Repeat all</option><option value="one">Repeat one</option></select></label>
           <label className="setting-row"><span><strong>Saved playback volume</strong><small>{volume}% · applies to Breezze playback, not device volume.</small></span><input type="range" min={0} max={100} value={volume} aria-label="Saved playback volume" onChange={e=>apply(l=>setPlaybackVolume(l,Number(e.target.value)))}/></label>
+          <label className="setting-row"><span><strong>Audio playback speed</strong><small>Preserves pitch where supported. Video stays at normal speed; AutoMix overlap is disabled at other speeds.</small></span><select aria-label="Audio playback speed" value={playbackRate} onChange={e=>apply(l=>setPlaybackRate(l,Number(e.target.value)))}>{PLAYBACK_RATES.map(rate=><option key={rate} value={rate}>{rate}×{rate===1?" (Normal)":""}</option>)}</select></label>
           {([
             ["crossfade","Crossfade AutoMix songs","Overlap the last three seconds when both recordings support direct audio"],
             ["ambientEffects","Ambient artwork effects","Adapt the page and Now Playing colors to the current artwork"],
@@ -2549,7 +2552,7 @@ export function App() {
         <div id="profile-cloud" hidden={settingsView!=="profile-cloud"}>{cloudSettingsVisited&&<Suspense fallback={<LoadingRows label="Loading cloud account settings" count={2}/>}>
           <CloudAccountPanel library={library} onRestore={activateLibrary} emailReturnError={emailReturn==="error"}/>
         </Suspense>}</div>
-        <div id="profile-network" hidden={settingsView!=="profile-network"}>{settingsView==="profile-network"&&<><NetworkPreferences value={network}/><NetworkLibraryPanel key={profile.id} mainRequestId={session.requestId} mainPlaying={session.phase==="playing"} onAudioPlay={()=>{transition.stop();mediaControlsRef.current?.pause();}}/></>}</div>
+        <div id="profile-network" hidden={settingsView!=="profile-network"}>{settingsView==="profile-network"&&<><NetworkPreferences value={network}/><NetworkLibraryPanel key={profile.id} playbackRate={playbackRate} mainRequestId={session.requestId} mainPlaying={session.phase==="playing"} onAudioPlay={()=>{transition.stop();mediaControlsRef.current?.pause();}}/></>}</div>
         <div id="profile-diagnostics" hidden={settingsView!=="profile-diagnostics"}>{settingsView==="profile-diagnostics"&&<><GatewayDiagnostics/>
         <PlaybackDiagnosticsPanel diagnostics={diagnostics}/></>}</div>
       </section>}
@@ -2695,7 +2698,7 @@ export function App() {
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
                 stream={activeCandidate.stream} transition={transition} equalizerSettings={equalizer.settings}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} autoPlay={startIntent.current}
-                volume={volume} artwork={active.artwork}
+                volume={volume} playbackRate={playbackRate} artwork={active.artwork}
                 onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex,session.requestId);
                 }}/>

@@ -483,7 +483,9 @@ test("playback preferences persist after reload and remain isolated per listener
   const profile=page.getByRole("button",{name:"Open profile and settings"});
   await profile.click();
   await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Playback & appearance",exact:true}).click();
-  const repeat=page.locator("#profile-playback select");
+  const repeat=page.getByRole("combobox",{name:"Repeat mode"});
+  const speed=page.getByRole("combobox",{name:"Audio playback speed"});
+  await speed.selectOption("1.5");
   await repeat.selectOption("all");
   const volume=page.getByRole("slider",{name:"Saved playback volume"});
   await volume.fill("42");
@@ -492,6 +494,7 @@ test("playback preferences persist after reload and remain isolated per listener
   await profile.click();
   await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Playback & appearance",exact:true}).click();
   await expect(repeat).toHaveValue("all");
+  await expect(speed).toHaveValue("1.5");
   await expect(volume).toHaveValue("42");
   await page.getByRole("button",{name:"All settings",exact:true}).click();
   await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Local profiles",exact:true}).click();
@@ -501,6 +504,7 @@ test("playback preferences persist after reload and remain isolated per listener
   await profile.click();
   await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Playback & appearance",exact:true}).click();
   await expect(repeat).toHaveValue("off");
+  await expect(speed).toHaveValue("1");
   await expect(volume).toHaveValue("100");
 });
 

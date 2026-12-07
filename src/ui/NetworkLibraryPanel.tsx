@@ -17,7 +17,7 @@ function basicAuth(user:string,password:string){
 }
 
 /** Private, read-only metadata scan. No credentials or media are saved. */
-export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onAudioPlay:()=>void;mainRequestId:number;mainPlaying:boolean}){
+export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying,playbackRate}:{onAudioPlay:()=>void;mainRequestId:number;mainPlaying:boolean;playbackRate:number}){
   const [address,setAddress]=useState("");
   const [username,setUsername]=useState("");
   const [password,setPassword]=useState("");
@@ -156,7 +156,7 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
     {audio&&<div className="setting-group">
       <strong>{audio.track.title}</strong>
       <YTMusicStreamPlayer key={audio.url} ref={audioRef} kind="audio" nativeAudioControls
-        audioLabel={"Network audio: "+audio.track.title} autoPlay={false} spatialEnabled={false}
+        audioLabel={"Network audio: "+audio.track.title} autoPlay={false} playbackRate={playbackRate} spatialEnabled={false}
         stream={{url:audio.url,mimeType:audio.mimeType,bitrate:0}}
         onAudioStart={onAudioPlay} onSignal={signal=>onPlaybackSignal(signal,audio.url)}/>
       <div role="group" aria-label="Private network queue">

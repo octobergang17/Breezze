@@ -1,3 +1,4 @@
+import { normalizePlaybackRate } from "../domain/playbackRate";
 import {equalizerActive,normalizeEqualizer,type EqualizerSettings} from "./equalizer";
 import type { AutoMixTransition } from "./autoMixTransition";
 import { ArtworkImage } from "../ui/ArtworkImage";
@@ -16,6 +17,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   startSeconds?: number;
   autoPlay?: boolean;
   volume?: number;
+  playbackRate?: number;
   artwork?: string | null;
   /** Opt-in spatial enhancement (Web Audio HRTF). Not Dolby Atmos. */
   spatialEnabled?: boolean;
@@ -25,7 +27,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   onAudioStart?: () => void;
   onSignal: (signal: YouTubePlayerSignal) => void;
 }>(function YTMusicStreamPlayer({
-  equalizerSettings, transition, stream, kind, startSeconds = 0, autoPlay = true, volume = 100, artwork, spatialEnabled = true, nativeAudioControls = false, audioLabel, onAudioStart, onSignal,
+  equalizerSettings, transition, stream, kind, startSeconds = 0, autoPlay = true, volume = 100, playbackRate = 1, artwork, spatialEnabled = true, nativeAudioControls = false, audioLabel, onAudioStart, onSignal,
 }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const nextEqualizer=useRef(equalizerSettings);
@@ -43,6 +45,15 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   useEffect(() => {
     if (mediaRef.current) mediaRef.current.volume = clampPlayerVolume(volume) / 100;
   },[volume]);
+
+  useEffect(() => {
+    const element=mediaRef.current;
+    if(!element)return;
+    try{
+      element.playbackRate=kind==="audio"?normalizePlaybackRate(playbackRate):1;
+      element.preservesPitch=true;
+    }catch{/* Device may restrict playback speed. */}
+  },[playbackRate,kind,stream.url,spatialEnabled]);
 
   function playFailure(error: unknown): YouTubePlayerSignal {
     const type = error instanceof DOMException && error.name === "NotAllowedError"
@@ -171,7 +182,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       message: "This media file could not play on this device. Check the format or try another file.",
     });
     const handlers: [string, EventListener][] = [
-      ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["playing", playing],
+      ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["ratechange",timeUpdate], ["playing", playing],
       ["seeking",()=>signal({type:"SEEKING"})], ["seeked",timeUpdate], ["play",started],
       ["pause",paused], ["waiting",waiting], ["ended",ended], ["error",error],
     ];
