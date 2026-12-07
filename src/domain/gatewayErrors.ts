@@ -14,3 +14,23 @@ export function gatewayErrorMessage(status:number, error:unknown):string {
     return "This music is unavailable with your current access.";
   return "Music couldn’t load. Try again.";
 }
+
+/** Typed, sanitized transport errors. Only an explicitly transient upstream
+ * failure may trigger the independent, rights-checked same-recording route. */
+export class GatewayRequestError extends Error {
+  readonly retryIndependentAudio:boolean;
+  constructor(message:string,retryIndependentAudio=false){
+    super(message);
+    this.name="GatewayRequestError";
+    this.retryIndependentAudio=retryIndependentAudio;
+  }
+}
+export function gatewayResponseError(status:number,error:unknown):GatewayRequestError{
+  const independent=status===502||status===504||
+    (status===503&&(error==="Music provider circuit open. Retry shortly."||
+      error==="Music provider is temporarily unavailable."));
+  return new GatewayRequestError(gatewayErrorMessage(status,error),independent);
+}
+export function canRecoverIndependentAudio(error:unknown):boolean{
+  return error instanceof GatewayRequestError&&error.retryIndependentAudio;
+}
