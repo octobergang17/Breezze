@@ -2,6 +2,10 @@
 
 **Status:** development foundation; release freeze remains active.
 
+## License
+
+Breezze is distributed as a combined application under [GNU GPL-3.0-only](LICENSE). Previously published MIT-covered code retains its original copyright and permission notice in [LICENSES/MIT.txt](LICENSES/MIT.txt). Third-party components retain their own license terms and attribution; see [NOTICE](NOTICE).
+
 ## Architecture
 
 Flutter is no longer the active application framework. Breezze shares one **React + TypeScript + Vite** interface across:
