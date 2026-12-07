@@ -9,7 +9,14 @@ test("authenticated WebDAV audio above 16 MiB uses bounded ranges via the privat
   header.writeUInt16LE(2,32);header.writeUInt16LE(16,34);header.write("data",36);
   header.writeUInt32LE(size-44,40);
   const ranges=[];let fullGets=0;
-  await page.route("**/api/**",route=>route.fulfill({json:{}}));
+  await page.route("**/*",route=>{
+    const url=new URL(route.request().url());
+    if(url.origin==="http://127.0.0.1:5173"){
+      if(url.pathname.startsWith("/api/"))return route.fulfill({json:{}});
+      return route.continue();
+    }
+    return route.abort();
+  });
   await page.route("https://nas.example/**",async route=>{
     const request=route.request();
     const cors={"Access-Control-Allow-Origin":"http://127.0.0.1:5173",
@@ -33,7 +40,7 @@ test("authenticated WebDAV audio above 16 MiB uses bounded ranges via the privat
   });
   await page.goto("/");
   const onboarding=page.getByRole("button",{name:"Explore everything"});
-  if(await onboarding.isVisible())await onboarding.click();
+  await onboarding.click();
   await page.getByRole("button",{name:"Open profile and settings"}).click();
   await page.getByRole("button",{name:"Network",exact:true}).click();
   await page.getByRole("textbox",{name:"WebDAV folder (HTTPS)"}).fill("https://nas.example/music/");
