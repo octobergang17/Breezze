@@ -1,0 +1,52 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {createWebDavAdapter,createMountedShareAdapter,remoteUrl,listingChild,pathSegments,validateRead,MAX_READ_BYTES,type MountedDirectory,type MountedFile} from "./networkStorage.ts";
+const root="https://nas.example/music/";
+test("remote paths preserve Unicode and reject traversal, credentials and foreign listing entries",()=>{
+  assert.equal(remoteUrl(root,"A/B é.mp3").href,root+"A/B%20%C3%A9.mp3");
+  for(const path of ["../private","a/../b","/a","a//b","a\\b",".","a/\u0000"])assert.throws(()=>pathSegments(path));
+  assert.throws(()=>remoteUrl("http://nas.example/music/","a"));
+  assert.throws(()=>remoteUrl("https://user:pass@nas.example/music/","a"));
+  assert.equal(listingChild(root,"A","/music/A/B%20%C3%A9.mp3"),"A/B é.mp3");
+  for(const href of ["/music/A/","/music/A/sub/file","/music/other","https://else.example/music/A/x","/music/A/%2F","/music/A/%5C","/music/A/x?q=secret"])assert.equal(listingChild(root,"A",href),null,href);
+});
+test("bounded reads require an exact byte range and avoid redirecting credentials",async()=>{
+  let options:RequestInit|undefined;
+  const adapter=createWebDavAdapter(root,"Basic test",async(url,init)=>{
+    assert.equal(String(url),root+"sample.mp3");options=init;
+    return new Response(new Uint8Array([3,4,5]),{status:206,headers:{"Content-Range":"bytes 2-4/5","Content-Length":"3"}});
+  });
+  assert.deepEqual([...await adapter.read("sample.mp3",2,8)],[3,4,5]);
+  assert.equal(new Headers(options?.headers).get("Range"),"bytes=2-9");
+  assert.equal(new Headers(options?.headers).get("Authorization"),"Basic test");
+  assert.equal(options?.redirect,"error");assert.equal(options?.credentials,"omit");
+});
+test("range failures, ignored ranges and oversized bodies fail closed",async()=>{
+  for(const [status,range,body] of [[200,"",new Uint8Array(3)],[206,"bytes 0-2/10",new Uint8Array(3)],[206,"bytes 2-4/10",new Uint8Array(4)],[206,"bytes 2-4/10",new Uint8Array(2)]] as const){
+    const adapter=createWebDavAdapter(root,undefined,async()=>new Response(body,{status,headers:{"Content-Range":range}}));
+    await assert.rejects(adapter.read("x.mp3",2,3));
+  }
+  assert.throws(()=>validateRead(0,MAX_READ_BYTES+1));
+  assert.throws(()=>validateRead(Number.MAX_SAFE_INTEGER,1));
+});
+test("pre-aborted requests do not contact WebDAV",async()=>{
+  const controller=new AbortController();controller.abort();
+  let calls=0;
+  const adapter=createWebDavAdapter(root,undefined,async()=>{calls++;return new Response()});
+  await assert.rejects(adapter.read("x.mp3",0,1,controller.signal),{name:"AbortError"});
+  assert.equal(calls,0);
+});
+test("mounted share reads only through the selected directory and bounded file slices",async()=>{
+  const file:MountedFile={kind:"file",name:"track.mp3",getFile:async()=>new Blob([new Uint8Array([1,2,3,4])])};
+  const directory:MountedDirectory={kind:"directory",name:"Music",
+    async *entries(){yield ["track.mp3",file];},
+    async getDirectoryHandle(){throw new Error("Missing folder");},
+    async getFileHandle(name){assert.equal(name,file.name);return file;}
+  };
+  const adapter=createMountedShareAdapter(directory);
+  assert.deepEqual(await adapter.list(""),[{path:"track.mp3",name:"track.mp3",directory:false,size:null}]);
+  assert.deepEqual([...await adapter.read("track.mp3",1,2)],[2,3]);
+  assert.deepEqual([...await adapter.read("track.mp3",3,5)],[4]);
+  await assert.rejects(adapter.read("../track.mp3",0,1));
+  await assert.rejects(adapter.read("track.mp3",5,1));
+});
