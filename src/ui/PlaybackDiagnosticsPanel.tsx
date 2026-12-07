@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { DiagnosticProvider, PlaybackDiagnostics } from "../domain/playbackDiagnostics.ts";
 
 const LABELS: Record<DiagnosticProvider,string> = {
-  ytmusic:"YouTube Music",publisher:"Publisher audio",local:"Device file",
+  addon:"Connected music source",ytmusic:"YouTube Music",publisher:"Publisher audio",local:"Device file",
   internet_archive:"Internet Archive",wikimedia_commons:"Wikimedia Commons",unknown:"Other source",
 };
 
