@@ -52,8 +52,7 @@ import { YouTubePlayer, warmYouTubePlayer, type YouTubePlayerHandle } from "./pl
 import { loadSpatialMode, saveSpatialMode, spatialAudioSupported } from "./player/spatialAudio";
 import { AutoMixTransition } from "./player/autoMixTransition";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
-import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
-  searchCatalog, getSearchSuggestions, searchCatalogPage, searchTasteSeed, type Shelf, type Track, type CatalogCard, type CatalogCategory,
+import { type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
@@ -668,7 +667,7 @@ export function App() {
     const id=active.id;
     setRecoverySearch({forId:id,loading:true,results:[]});
     const filter = session.mode==="audio" ? "songs" : "videos";
-    void searchCatalog((active.title+" "+active.artist).slice(0,150),
+    void musicProviders.metadata.searchCatalog((active.title+" "+active.artist).slice(0,150),
       filter,controller.signal).then(cards=>{
       if(controller.signal.aborted)return;
       setRecoverySearch({forId:id,loading:false,
@@ -811,7 +810,7 @@ export function App() {
     const cancel=new AbortController();
     const {signal}=cancel;
     setHomeLoading(true);setHomeIssue(false);
-    homeStarted.current=getHome(signal).then(feed=>{
+    homeStarted.current=musicProviders.metadata.getHome(signal).then(feed=>{
       if(!signal.aborted)setShelves(feed);
     }).catch(()=>{
       if(!signal.aborted)setHomeIssue(true);
@@ -833,10 +832,10 @@ export function App() {
     void secondary.then(async()=>{
       if(signal.aborted)return;
       const results=await Promise.allSettled([
-        getExploreFeed(signal).then(feed=>{
+        musicProviders.metadata.getExploreFeed(signal).then(feed=>{
           if(!signal.aborted){setNewMusic(feed.songs);setNewAlbums(feed.albums);setNewVideos(feed.videos);}
         }),
-        getChartFeed("ZZ",signal).then(feed=>{
+        musicProviders.metadata.getChartFeed("ZZ",signal).then(feed=>{
           if(!signal.aborted){
             setCharts(feed.tracks.filter(t=>t.recordingKind!=="video"));
             setChartVideos(feed.tracks.filter(t=>t.recordingKind==="video"));
@@ -874,7 +873,7 @@ export function App() {
     setTasteState(state=>state.profileId===profile.id&&tasteKey?state:{profileId:profile.id, tracks:[]});
     setPersonalArtistsState(state=>state.profileId===profile.id&&tasteKey?state:{profileId:profile.id, cards:[]});
     if(!tasteKey||!network.online||network.saveData)return ()=>controller.abort();
-    void Promise.allSettled(tasteSeeds.map(seed=>searchTasteSeed(seed,controller.signal))).then(results=>{
+    void Promise.allSettled(tasteSeeds.map(seed=>musicProviders.metadata.searchTasteSeed(seed,controller.signal))).then(results=>{
       if(controller.signal.aborted)return;
       const tracks=new Map<string,Track>();
       const cards=new Map<string,CatalogCard>();
@@ -904,7 +903,7 @@ export function App() {
     setProviderMoodError(null);
     if(!selectedProviderMood){
       setProviderMoodLoading(true);
-      void getMoodCategories(controller.signal).then(categories=>{
+      void musicProviders.metadata.getMoodCategories(controller.signal).then(categories=>{
         if(!controller.signal.aborted)setProviderMoods(categories);
       }).catch(error=>{
         if(!controller.signal.aborted)setProviderMoodError(safeError(error));
@@ -915,7 +914,7 @@ export function App() {
       setProviderMoodLoading(true);setProviderMoodShelves([]);
       const params=selectedProviderMood.params;
       const cached=publicMoodCache.current.get(params);
-      void (cached?Promise.resolve(cached):getMoodShelves(params,controller.signal)).then(shelves=>{
+      void (cached?Promise.resolve(cached):musicProviders.metadata.getMoodShelves(params,controller.signal)).then(shelves=>{
         if(!controller.signal.aborted){publicMoodCache.current.set(params,shelves);setProviderMoodShelves(shelves);}
       }).catch(error=>{
         if(!controller.signal.aborted)setProviderMoodError(safeError(error));
@@ -933,7 +932,7 @@ export function App() {
     const controller=new AbortController();
     setSampleLoading(true);setSampleError(null);
     const seed=(profile.following[0] || profile.interests[0] || "new music").slice(0,70);
-    void searchCatalog(seed+" music video","videos",controller.signal)
+    void musicProviders.metadata.searchCatalog(seed+" music video","videos",controller.signal)
       .then(cards=>{
         if(!controller.signal.aborted) setSampleCards(
           cards.filter(card=>card.category==="videos"&&card.playable));
@@ -955,7 +954,7 @@ export function App() {
     }
     const controller=new AbortController();
     const timer=window.setTimeout(()=>{
-      void getSearchSuggestions(searchQuery,controller.signal).then(items=>{
+      void musicProviders.metadata.getSearchSuggestions(searchQuery,controller.signal).then(items=>{
         if(!controller.signal.aborted)setSuggestions({query:searchQuery,items});
       }).catch(()=>{/* Autocomplete must never block full results. */});
     },180);
@@ -988,7 +987,7 @@ export function App() {
         setSearchResults(previous=>appendDistinct(number===1?[]:previous,result.items));
         nextPage=result.nextPage;
       }else{
-        const result=await searchCatalogPage(searchQuery,category,number,signal);
+        const result=await musicProviders.metadata.searchCatalogPage(searchQuery,category,number,signal);
         if(signal.aborted)return;
         setCatalogResults(previous=>appendDistinct(number===1?[]:previous,result.items));
         nextPage=result.nextPage;
@@ -1041,7 +1040,7 @@ export function App() {
         // Artist suggestions are independently useful, but not on the
         // critical path for primary results or their loading indicator.
         if(!signal.aborted&&category!=="artists"&&youtubeSearch)
-          void searchCatalog(searchQuery,"artists",signal).then(items=>{
+          void musicProviders.metadata.searchCatalog(searchQuery,"artists",signal).then(items=>{
             if(!signal.aborted)setArtistResults(items);
           }).catch(()=>{/* Supplementary only. */});
       }).catch(error=>{
@@ -1195,7 +1194,7 @@ export function App() {
     radioAbortRef.current=controller;
     setRadioLoading(true);setRadioError(null);
     try{
-      const tracks=await getSongRadio(currentId,controller.signal);
+      const tracks=await musicProviders.metadata.getSongRadio(currentId,controller.signal);
       if(requestId!==requestSeq.current)return;
       const seen=new Set<string>([currentId]);
       const upcoming=tracks.filter(track=>{
@@ -1350,7 +1349,7 @@ export function App() {
       // Never hold transport controls in a busy state while those HTTP calls
       // are pending: browser autoplay may need a manual Play tap immediately.
       // Guard every late result against song/profile changes.
-      if (resolved.provider === "ytmusic") void getQueueContext(track.id).then((context: QueueContext) => {
+      if (resolved.provider === "ytmusic") void musicProviders.metadata.getQueueContext(track.id).then((context: QueueContext) => {
         if (requestId !== requestSeq.current) return;
         if (!preserveQueue && !curatedQueue?.length && !radioQueueOverrideRef.current) {
           setQueue(restoreQueue(track, context.tracks, allTracks));
@@ -1358,12 +1357,12 @@ export function App() {
         setAlternate(context.counterpart);
         setAlternateType(context.counterpartType);
         if (context.lyricsBrowseId) {
-          void getLyrics(context.lyricsBrowseId).then(value => {
+          void musicProviders.metadata.getLyrics(context.lyricsBrowseId).then(value => {
             if (requestId === requestSeq.current) setLyrics(value);
           }).catch(() => { /* no lyrics for this source */ });
         }
         if (context.relatedBrowseId) {
-          void getRelated(context.relatedBrowseId).then(value => {
+          void musicProviders.metadata.getRelated(context.relatedBrowseId).then(value => {
             if (requestId === requestSeq.current) setRelatedShelves(value);
           }).catch(() => { /* no related rails for this source */ });
         }
@@ -1623,14 +1622,14 @@ export function App() {
     setArtistMore(null);setArtistMoreLoading(null);setArtistMoreError(null);
     beginDetail(card,remember);
     setPage("artist");setArtistDetail(null);
-    detailRequests.current.run(signal=>getArtistDetail(card.id,signal),
+    detailRequests.current.run(signal=>musicProviders.metadata.getArtistDetail(card.id,signal),
       setArtistDetail,error=>setDetailError(safeError(error)));
   }
   function loadArtistMore(kind:ArtistMoreKind) {
     if(!artistDetail)return;
     setArtistMoreLoading(kind);setArtistMore(null);setArtistMoreError(null);
     artistMoreRequests.current.run(
-      signal=>getArtistMore(artistDetail.id,kind,signal),
+      signal=>musicProviders.metadata.getArtistMore(artistDetail.id,kind,signal),
       result=>{setArtistMore(result);setArtistMoreLoading(null);},
       error=>{setArtistMoreError(safeError(error));setArtistMoreLoading(null);}
     );
@@ -1639,14 +1638,14 @@ export function App() {
     if (card.category !== "albums") return;
     beginDetail(card,remember);
     setPage("album");setAlbumDetail(null);
-    detailRequests.current.run(signal=>getAlbumDetail(card.id,signal),
+    detailRequests.current.run(signal=>musicProviders.metadata.getAlbumDetail(card.id,signal),
       setAlbumDetail,error=>setDetailError(safeError(error)));
   }
   function openProviderPlaylist(card: CatalogCard,remember=true) {
     if(card.category!=="playlists") return;
     beginDetail(card,remember);
     setPage("providerPlaylist");setProviderPlaylistDetail(null);
-    detailRequests.current.run(signal=>getProviderPlaylistDetail(card.id,signal),
+    detailRequests.current.run(signal=>musicProviders.metadata.getProviderPlaylistDetail(card.id,signal),
       setProviderPlaylistDetail,error=>setDetailError(safeError(error)));
   }
   function retryDetail() {

@@ -27,3 +27,9 @@ Favorites, history, saved playlist tracks, and Recap metadata now dual-write can
 ## Phase 2 — candidate matching foundation
 
 The new `recordingMatching.ts` compares distinct public provider identities using strict normalized title and artist, explicit version qualifiers, bounded duration agreement and optional validated ISRC. Conflicting or invalid ISRCs, private local files, video/episode records, and missing duration are rejected. At most 500 inputs and 20 unique ranked hints are considered. These are discovery candidates, not verified source associations: existing library keys, search deduplication and playback remain unchanged. Provider-supplied evidence ingestion, verified cross-source association and authorized failover are still required.
+
+## Metadata gateway follow-up
+
+The application now uses `musicProviders.metadata` for Home, Explore, charts, taste seeds, moods, catalog search/pagination/suggestions, radio, queue context, lyrics, related items, artist details and pagination, albums and provider playlists. These 17 operations (19 application call sites) remain backed by the existing provider; this is a boundary migration, not multi-provider metadata parity. Existing return types, cancellation parameters, caching and request ordering are retained. A source-level regression test guards the application boundary.
+
+Full source equivalence verification, canonical ID replacement, per-recording entitlements, provider health and network storage remain separate work. No new media access or deployment configuration is introduced.
