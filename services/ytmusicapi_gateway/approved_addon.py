@@ -141,7 +141,7 @@ class ApprovedAddon:
         if (answer.get("error") or answer.get("encrypted",False) not in (False,0,"0","false") or
             answer.get("manifest","none") not in (None,"","none") or
             answer.get("mediaType","none") not in (None,"","none","audio") or
-            answer.get("audioMode","").lower() in ("dolby_atmos","sony_360ra")):
+            str(answer.get("audioMode","")).lower() in ("dolby_atmos","sony_360ra")):
             return None
         try:
             url = public_https(answer.get("url"))
@@ -150,7 +150,7 @@ class ApprovedAddon:
         if urlsplit(url).hostname not in self.hosts:
             return None
         mime = answer.get("mimeType") or _MIME.get(str(answer.get("format","")).lower())
-        if mime not in _MIMES:
+        if not isinstance(mime,str) or mime not in _MIMES:
             return None
         return {"provider":"addon","videoId":identifier,"mode":"publisher_audio",
                 "status":"APPROVED_ADDON_STREAM_ATTEMPT","streamVerified":False,
