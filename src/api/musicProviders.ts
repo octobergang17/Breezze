@@ -5,6 +5,8 @@ import { isOfflineMediaId, openLocalMedia } from "../offline/offlineMedia";
 import {
   getOpenAudioPlayback, getOpenTrackPlayback, getPlayback,
   getPlaybackOrGuest, searchOpenTracks, searchSongs, searchSongsPage, searchOpenTracksPage,
+  getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail,
+  getSongRadio, getMoodCategories, getMoodShelves, getArtistMore, searchCatalog, getSearchSuggestions, searchCatalogPage, searchTasteSeed,
 } from "./ytmusic";
 
 const providerRouter = createMusicProviderRouter({
@@ -15,6 +17,16 @@ const providerRouter = createMusicProviderRouter({
   archive:{search:searchOpenTracks, playback:getOpenTrackPlayback},
 });
 
-export const musicProviders = createUniversalCatalogGateway(providerRouter,{
+const gateway = createUniversalCatalogGateway(providerRouter,{
   ytmusic:searchSongsPage,internet_archive:searchOpenTracksPage,wikimedia_commons:searchCommonsTracksPage,
 });
+
+/** Provider-specific metadata is behind the same application gateway boundary.
+ * Keep existing response types and request cancellation; no new network requests. */
+export const musicProviders = {
+  ...gateway,
+  metadata: {
+    getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail,
+    getSongRadio, getMoodCategories, getMoodShelves, getArtistMore, searchCatalog, getSearchSuggestions, searchCatalogPage, searchTasteSeed,
+  },
+};
