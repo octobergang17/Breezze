@@ -35,10 +35,9 @@ type ResolvedPlayback = {
 } | { provider: "local"; mode: Kind; recording: LocalRecording; stage: "primary" };
 
 /** Conservative expiry from the beginning of resolution, not receipt time. */
-function expiry(info:CatalogPlayback,startedAt:number):{expiresAt?:number}{
+function expiry(info:CatalogPlayback,startedAt:number,options:readonly TransportCandidate[]):{expiresAt?:number}{
   const ttl=info.expiresInSeconds;
-  const times=[info.publisherAudio,...(info.publisherAudioOptions??[])]
-    .flatMap(source=>typeof source?.expiresAt==="number"&&Number.isSafeInteger(source.expiresAt)?[source.expiresAt]:[]);
+  const times=options.flatMap(source=>typeof source.expiresAt==="number"&&Number.isSafeInteger(source.expiresAt)?[source.expiresAt]:[]);
   if(typeof ttl==="number"&&Number.isFinite(ttl)&&ttl>0)times.push(startedAt+Math.min(ttl,86400)*1000);
   return times.length?{expiresAt:Math.min(...times)}:{};
 }
@@ -66,7 +65,8 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         const commons=isCommonsTrackId(id);
         const info = await (commons?deps.commons:deps.archive).playback(id, signal);
         signal?.throwIfAborted();
-        return {provider:commons?"wikimedia_commons":"internet_archive", mode, options:transportCandidates(info, canDecode, mode), stage:"primary",...expiry(info,startedAt)};
+        const options=transportCandidates(info,canDecode,mode);
+        return {provider:commons?"wikimedia_commons":"internet_archive", mode, options, stage:"primary",...expiry(info,startedAt,options)};
       }
       if (!isCatalogTrackId(id)) throw new Error("Invalid track");
       // BitChord SourceResolver treats a failed source as a recovery opportunity.
@@ -100,7 +100,7 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         options = transportCandidates(info, canDecode, mode);
         stage = "open-audio";
       }
-      return {provider:"ytmusic", mode, options, stage,...expiry(info,startedAt)};
+      return {provider:"ytmusic", mode, options, stage,...expiry(info,startedAt,options)};
     },
   };
 }
