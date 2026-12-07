@@ -1,7 +1,7 @@
 import {recordingMatchCandidates,type RecordingEvidence} from "./recordingMatching.ts";
 import type {Track} from "../api/ytmusic.ts";
 import type {CommonsCursor} from "../api/commons.ts";
-import type {TransportCandidate} from "./playbackRecovery.ts";
+import {rankAudioCandidates,type TransportCandidate} from "./playbackRecovery.ts";
 import type {createMusicProviderRouter,PlaybackProvider,SearchMusicProvider} from "./musicProviderRouter.ts";
 import {sourceLink,recordingIdForLegacy,sourceForRecording,type RecordingId,type SourceLink} from "./recordingIdentity.ts";
 export {sourceLink,recordingIdForLegacy,sourceForRecording,type RecordingId,type SourceLink} from "./recordingIdentity.ts";
@@ -82,13 +82,16 @@ export function createUniversalCatalogGateway(router:Router,pages:SearchAdapters
       signal?.throwIfAborted();const result=await pages.wikimedia_commons(query,cursor,signal);
       signal?.throwIfAborted();return result;
     },
-    async resolve(input:ResolveInput):Promise<Resolved>{
+    async resolve(input:ResolveInput & {codecConfidence?:(mime:string)=>""|"maybe"|"probably"}):Promise<Resolved>{
       input.signal?.throwIfAborted();
       const source=sourceForRecording(input.id)??sourceLink(input.id);
       if(!source)throw new Error("Invalid track");
       const adapter=adapters.get(source.provider);
       if(!adapter)throw new Error("Provider not configured");
-      return adapter.resolve({...input,id:source.sourceId});
+      const {codecConfidence,...request}=input;
+      const result=await adapter.resolve({...request,id:source.sourceId});
+      if(result.provider==="local"||result.mode!=="audio"||!codecConfidence)return result;
+      return {...result,options:rankAudioCandidates(result.options,codecConfidence)};
     },
   };
 }
