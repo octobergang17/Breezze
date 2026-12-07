@@ -23,6 +23,10 @@ See tools/third_party/convx/NOTICE for upstream third-party credits.
 
 When conveying compiled application builds, include applicable notices and satisfy GPL-3.0 corresponding-source obligations for the exact build, including relevant build scripts and installation information where required. Distribution-platform terms must not impose incompatible restrictions. The existing release freeze remains active pending acceptance and distribution compliance review. No music rights, service credentials or media redistribution rights are granted by these software licenses.
 
+## BitChord playback speed reference
+
+Upstream GPL-3.0: https://github.com/kushagrasinghx/BitChord/tree/06b658585891248bb7dafa117000b22540a96673 . The audio speed preference follows its AppSettings.kt playbackSpeed design; independently implemented for Breezze's profile store and HTML media renderer.
+
 ## Convx rich-sync lyrics
 
 - src/domain/richLyrics.ts: TypeScript adaptation of feature/lyrics/domain/src/commonMain/kotlin/com/convx/music/lyrics/TimedLyricsParser.kt at revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, modified 2026-12-07 for bounded parsing, validation, and source-provided word progress. Tests adapted from TimedLyricsParserTest.kt.
