@@ -16,7 +16,7 @@ function setup(){
   const calls:string[]=[];
   const router=createMusicProviderRouter({
     isLocalId:id=>id===local,openLocal:async(id,profile)=>{calls.push(profile);return {entry:{id,kind:"audio",mimeType:"audio/mpeg"},blob:new Blob([])}},
-    youtube:{search:async()=>[],playback:async()=>{calls.push("yt");return {mode:"audio",audio:{url:"https://example.org/song",mimeType:"audio/mpeg",bitrate:128}}},video:async()=>({mode:"unavailable"}),openAudio:async()=>({mode:"unavailable"})},
+    youtube:{search:async()=>[],playback:async()=>{calls.push("yt");return {mode:"audio",audioOptions:[{url:"https://example.org/high",mimeType:"audio/mpeg",bitrate:320000},{url:"https://example.org/low",mimeType:"audio/mpeg",bitrate:96000}]}},video:async()=>({mode:"unavailable"}),openAudio:async()=>({mode:"unavailable"})},
     archive:{search:async()=>[],playback:async()=>{calls.push("archive");return {mode:"unavailable"}}},
     commons:{search:async()=>[],playback:async()=>({mode:"unavailable"})}
   });
@@ -61,4 +61,15 @@ test("gateway matches real Track shapes without fabricating missing evidence or 
   assert.equal(candidates[0].basis,"metadata");
   assert.deepEqual(gateway.matchTrackCandidates({...anchor,recordingKind:undefined},[{...anchor,id:archive}]),[]);
   assert.deepEqual(calls,[]);
+});
+
+test("gateway applies one quality request before returning playable transport options",async()=>{
+  const {gateway}=setup();
+  const input={id:yt,profileId:"profile",mode:"audio" as const,canDecode:()=>true};
+  const standard=await gateway.resolve(input);
+  const constrained=await gateway.resolve({...input,quality:{kind:"capped",maxBps:128000}});
+  assert.ok(standard.provider!=="local"&&constrained.provider!=="local");
+  assert.equal(standard.options[0].stream?.bitrate,320000);
+  assert.equal(constrained.options[0].stream?.bitrate,96000);
+  assert.equal(constrained.options[1].stream?.bitrate,320000);
 });
