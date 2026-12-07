@@ -255,3 +255,30 @@ test("sleep timer pauses a real local recording on deadline and permits manual r
   await page.getByRole("button",{name:"Cancel timer",exact:true}).click();
   await expect(timer).toHaveAttribute("aria-pressed","false");
 });
+
+test("BitChord-inspired Data Saver chooses lower bitrate for the actual player",async({page})=>{
+  const id="dQw4w9WgXcQ",high="https://qa.googlevideo.com/high-tone.wav",low="https://qa.googlevideo.com/low-tone.wav";
+  const served=[];
+  await page.addInitScript(()=>localStorage.setItem("breezze.v8.data-saver","on"));
+  await page.route("https://qa.googlevideo.com/*-tone.wav",route=>{
+    served.push(route.request().url());
+    return route.fulfill({contentType:"audio/wav",body:ownToneWav()});
+  });
+  await page.route("**/api/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    const payload=path.endsWith("/search")?[{videoId:id,title:"Quality Tone",artists:[{name:"QA"}]}]:
+      path.endsWith("/playback/"+id)?{videoId:id,mode:"ytmusicapi_direct",status:"OK",
+        audio:{url:high,mimeType:"audio/wav",bitrate:320000},
+        audioOptions:[{url:high,mimeType:"audio/wav",bitrate:320000},{url:low,mimeType:"audio/wav",bitrate:96000}]}:[];
+    return route.fulfill({json:payload});
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.locator("#music-search").fill("Quality Tone");
+  await page.getByRole("button",{name:"Play Quality Tone by QA"}).first().click();
+  await expect.poll(()=>page.locator(".player audio").evaluate(el=>el.currentTime)).toBeGreaterThan(0.5);
+  expect(served[0]).toBe(low);
+  expect(served).not.toContain(high);
+});
