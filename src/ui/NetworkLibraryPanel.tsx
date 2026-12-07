@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState} from "react";
 import {createMountedShareAdapter,createWebDavAdapter,MAX_WEBDAV_AUDIO_BYTES,networkAudioMime,type MountedDirectory,type NetworkStorageAdapter} from "../domain/networkStorage";
 import {scanNetworkLibrary,type NetworkLibrary,type NetworkTrack} from "../domain/networkLibrary";
+import {YTMusicStreamPlayer} from "../player/YTMusicStreamPlayer";
+import type {YouTubePlayerHandle,YouTubePlayerSignal} from "../player/YouTubePlayer";
 
 type DirectoryPicker=()=>Promise<MountedDirectory>;
 function picker():DirectoryPicker|undefined{
@@ -24,11 +26,11 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
   const current=useRef<AbortController|null>(null);
   const generation=useRef(0);
   const adapterRef=useRef<NetworkStorageAdapter|null>(null);
-  const audioRef=useRef<HTMLAudioElement|null>(null);
+  const audioRef=useRef<YouTubePlayerHandle|null>(null);
   const urlRef=useRef<string|null>(null);
   const audioRequest=useRef<AbortController|null>(null);
   const audioGeneration=useRef(0);
-  const [audio,setAudio]=useState<{url:string;title:string}|null>(null);
+  const [audio,setAudio]=useState<{url:string;track:NetworkTrack;mimeType:string}|null>(null);
   const [audioBusy,setAudioBusy]=useState(false);
   const [audioError,setAudioError]=useState("");
   function releaseAudio(){
@@ -54,7 +56,7 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
       const blob=await adapter.openAudio(track.path,track.size,controller.signal);
       if(ticket!==audioGeneration.current||controller.signal.aborted)return;
       const url=URL.createObjectURL(blob);urlRef.current=url;
-      setAudio({url,title:track.title});
+      setAudio({url,track,mimeType:mime});
     }catch{
       if(ticket===audioGeneration.current&&!controller.signal.aborted)
         setAudioError("Unable to open this audio file. Check the format, connection and file size.");
@@ -81,6 +83,20 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
     }finally{
       if(ticket===generation.current){current.current=null;setBusy(false);}
     }
+  }
+  function eligible(track:NetworkTrack){
+    const mime=networkAudioMime(track.path);
+    return Boolean(mime&&document.createElement("audio").canPlayType(mime)&&adapterRef.current&&
+      (adapterRef.current.protocol!=="webdav"||(track.size!==null&&track.size>0&&track.size<=MAX_WEBDAV_AUDIO_BYTES)));
+  }
+  const playableTracks=result?.tracks.filter(eligible)??[];
+  const cursor=playableTracks.findIndex(track=>track.id===audio?.track.id);
+  const previous=cursor>0?playableTracks[cursor-1]:null;
+  const next=cursor>=0&&cursor+1<playableTracks.length?playableTracks[cursor+1]:null;
+  function onPlaybackSignal(signal:YouTubePlayerSignal,url:string){
+    if(urlRef.current!==url)return;
+    if(signal.type==="ERROR"||signal.type==="BLOCKED"||signal.type==="AUTOPLAY_BLOCKED")setAudioError(signal.message);
+    else if(signal.type==="PLAYING")setAudioError("");
   }
   function cancel(){
     generation.current++;current.current?.abort();current.current=null;setBusy(false);setPassword("");
@@ -115,12 +131,18 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
     {audioBusy&&<p role="status">Opening audio… <button type="button" className="action" onClick={clearAudio}>Cancel audio</button></p>}
     {audioError&&<p role="alert">{audioError}</p>}
     {audio&&<div className="setting-group">
-      <strong>{audio.title}</strong>
-      <audio key={audio.url} ref={audioRef} src={audio.url} controls preload="metadata"
-        aria-label={"Network audio: "+audio.title} onPlay={onAudioPlay}
-        onError={()=>setAudioError("The device could not decode this audio file.")}/>
+      <strong>{audio.track.title}</strong>
+      <YTMusicStreamPlayer key={audio.url} ref={audioRef} kind="audio" nativeAudioControls
+        audioLabel={"Network audio: "+audio.track.title} autoPlay={false} spatialEnabled={false}
+        stream={{url:audio.url,mimeType:audio.mimeType,bitrate:0}}
+        onAudioStart={onAudioPlay} onSignal={signal=>onPlaybackSignal(signal,audio.url)}/>
+      <div role="group" aria-label="Private network queue">
+        <button type="button" className="action" disabled={!previous||audioBusy} onClick={()=>{if(previous)void openAudio(previous);}}>Previous network track</button>
+        <span>{cursor+1} / {playableTracks.length}</span>
+        <button type="button" className="action" disabled={!next||audioBusy} onClick={()=>{if(next)void openAudio(next);}}>Next network track</button>
+      </div>
       <button type="button" className="action" onClick={clearAudio}>Close audio</button>
-      <p>This private player does not sync history, likes or queue. Closing Network settings ends playback.</p>
+      <p>This private queue uses Breezze’s shared audio renderer. Press Play after selecting a track. It does not sync history, likes or queue. Closing Network settings ends playback.</p>
     </div>}
     {result&&<><p>File names provide provisional metadata; they do not verify recording identity or playback support.</p>
       <p>WebDAV playback temporarily buffers files up to 16 MiB in memory. Mounted files use device file handles. No files are saved by Breezze.</p>
@@ -129,7 +151,7 @@ export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onA
       <ul>{result.tracks.slice(0,200).map(track=><li key={track.id}>
         <strong>{track.title}</strong>{track.artist?" — "+track.artist:""}{track.album?" · "+track.album:""}
         <button type="button" className="action" aria-label={"Open "+track.title+" in network player"}
-          disabled={audioBusy||!networkAudioMime(track.path)||(adapterRef.current?.protocol==="webdav"&&(track.size===null||track.size<=0||track.size>MAX_WEBDAV_AUDIO_BYTES))}
+          disabled={audioBusy||!eligible(track)}
           onClick={()=>void openAudio(track)}>Open audio</button>
       </li>)}</ul>
       <button type="button" className="action" onClick={()=>{clearAudio();adapterRef.current=null;setResult(null);}}>Clear results</button></>}
