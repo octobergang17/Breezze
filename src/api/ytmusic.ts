@@ -434,6 +434,10 @@ function parseOpenSearchTracks(raw:unknown):Track[] {
 }
 
 /** BitChord-compatible catalog search; the operator controls the approved server. */
+export async function addonConfigured(signal?:AbortSignal):Promise<boolean>{
+  const status=object(await getJson("/v1/catalog-status",signal));
+  return status?.addonConfigured===true;
+}
 export async function searchAddonTracks(query:string,signal?:AbortSignal):Promise<Track[]>{
   const text=query.trim();
   if(!text||text.length>120)return [];
@@ -450,7 +454,7 @@ export async function searchAddonTracks(query:string,signal?:AbortSignal):Promis
 }
 export async function getAddonPlayback(id:string,signal?:AbortSignal):Promise<Playback>{
   if(!isAddonTrackId(id))throw new Error("Invalid addon recording");
-  const raw=object(await getJson("/v1/external-tracks/"+encodeURIComponent(id),signal));
+  const raw=object(await getJson("/v1/external-tracks/"+id,signal));
   if(raw?.provider!=="addon"||raw.videoId!==id||raw.mode!=="publisher_audio")
     throw new Error("Invalid addon playback");
   return parsePlayback(id,{mode:raw.mode,videoId:id,status:raw.status,publisherAudio:raw.publisherAudio,
