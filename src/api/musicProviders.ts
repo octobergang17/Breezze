@@ -4,7 +4,7 @@ import { createUniversalCatalogGateway } from "../domain/universalCatalogGateway
 import { isOfflineMediaId, openLocalMedia } from "../offline/offlineMedia";
 import {
   getOpenAudioPlayback, getOpenTrackPlayback, getPlayback,
-  getPlaybackOrGuest, searchOpenTracks, searchSongs, searchSongsPage, searchOpenTracksPage, searchPublisherTracks, searchAddonTracks, getAddonPlayback,
+  getPlaybackOrGuest, searchOpenTracks, searchSongs, searchSongsPage, searchOpenTracksPage, searchPublisherTracks, searchAddonTracks, getAddonPlayback, addonConfigured,
   getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail,
   getSongRadio, getMoodCategories, getMoodShelves, getArtistMore, searchCatalog, getSearchSuggestions, searchCatalogPage, searchTasteSeed,
 } from "./ytmusic";
@@ -27,7 +27,7 @@ const gateway = createUniversalCatalogGateway(providerRouter,{
 export const musicProviders = {
   ...gateway,
   metadata: {
-    searchPublisherTracks,
+    searchPublisherTracks,addonConfigured,
     getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail,
     getSongRadio, getMoodCategories, getMoodShelves, getArtistMore, searchCatalog, getSearchSuggestions, searchCatalogPage, searchTasteSeed,
   },
