@@ -1214,3 +1214,7 @@
 }
 .lyric-lines .background-vocal{font-size:.78em;font-style:italic}
 @media(forced-colors:active){.lyric-lines .current-line .lyric-word[data-word-state="active"]{background:none;color:Highlight;-webkit-text-fill-color:Highlight}}
+
+/* Line-only lyrics show source-bounded progress without fabricating word timing. */
+.breezze-experience .lyric-line-progress{display:block;height:3px;max-width:10rem;background:rgba(255,255,255,.18);border-radius:2px;margin-top:8px;overflow:hidden}
+.breezze-experience .lyric-line-progress>span{display:block;height:100%;background:currentColor;border-radius:2px}
