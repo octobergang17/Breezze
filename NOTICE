@@ -1,0 +1,20 @@
+# Third-party notices and licensing
+
+Breezze's combined application is distributed under GNU GPL version 3 only (see LICENSE). Previously MIT-covered Breezze code retains its original copyright and license notice in LICENSES/MIT.txt. This does not revoke MIT permissions already granted. Independently licensed third-party dependencies and assets retain their respective terms; this notice does not replace their licenses.
+
+## Convx
+
+Upstream: https://github.com/cosmictaserdev-creator/Convx
+Revision: 00377fe3b6ff63dfaa8abb385c6035eb137a596f
+License: GPL-3.0
+Copyright: Convx contributors
+
+- tools/third_party/convx/network_storage_fixture.py: unmodified development-only fixture from tools/network_storage_fixture.py. Original upstream LICENSE and NOTICE included alongside it.
+- src/domain/networkReadWindow.ts: TypeScript adaptation of feature/network-storage/domain/src/commonMain/kotlin/com/convx/storage/playback/ReadWindow.kt; modified 2026-12-07 to enforce JavaScript safe-integer bounds.
+- src/domain/networkReadWindow.test.ts: adapted test scenarios from feature/network-storage/domain/src/commonTest/kotlin/com/convx/storage/NetworkReadWindowTest.kt; modified 2026-12-07 for Node/TypeScript and additional validation.
+
+See tools/third_party/convx/NOTICE for upstream third-party credits.
+
+## Distribution
+
+When conveying compiled application builds, include applicable notices and satisfy GPL-3.0 corresponding-source obligations for the exact build, including relevant build scripts and installation information where required. Distribution-platform terms must not impose incompatible restrictions. The existing release freeze remains active pending acceptance and distribution compliance review. No music rights, service credentials or media redistribution rights are granted by these software licenses.
