@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextCandidate, restoreQueue, transportCandidates } from "./playbackRecovery.ts";
+import { nextCandidate, restoreQueue, transportCandidates, rankAudioCandidates } from "./playbackRecovery.ts";
 
 const mp4={url:"https://media.example/audio.mp4",mimeType:"audio/mp4",bitrate:128000};
 const opus={url:"https://media.example/audio.webm",mimeType:"audio/webm; codecs=opus",bitrate:160000};
@@ -88,4 +88,17 @@ test("same-recording mirrors keep credit, play in order and are only tried once"
   assert.notEqual(candidates[0].key,candidates[1].key);
   assert.equal(nextCandidate(candidates,new Set([0]),0),1);
   assert.equal(nextCandidate(candidates,new Set([0,1]),1),null);
+});
+
+test("audio ranking preserves credited-source priority and prefers probable codecs within each group",()=>{
+  const creditedOpus={...opus,credit:"Artist",sourceUrl:"https://label.example/work",licenseUrl:"https://label.example/license"};
+  const creditedMp4={...mp4,url:"https://label.example/audio.mp4",credit:"Artist",sourceUrl:"https://label.example/work",licenseUrl:"https://label.example/license"};
+  const options=transportCandidates({publisherAudio:creditedOpus,publisherAudioOptions:[creditedMp4],audioOptions:[opus,mp4]},()=>true,"audio");
+  const ranked=rankAudioCandidates(options,mime=>mime.includes("mp4")?"probably":"maybe");
+  assert.deepEqual(ranked.map(c=>c.stream?.url),[creditedMp4.url,creditedOpus.url,mp4.url]);
+  assert.deepEqual(options.map(c=>c.stream?.url),[creditedOpus.url,creditedMp4.url,mp4.url]);
+  assert.equal(ranked[0].credits?.credit,"Artist");
+  assert.deepEqual(rankAudioCandidates(options,()=>"maybe"),options);
+  assert.equal(nextCandidate(ranked,new Set([0,1]),1),2);
+  assert.equal(nextCandidate(ranked,new Set([0,1,2]),2),null);
 });
