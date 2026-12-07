@@ -27,3 +27,7 @@ The archived `breezze-ytmusicapi-integration.zip` was inspected on
 bridge, tests and a LICENSE, **not Flutter source or official Breezze images**.
 It also contains obsolete Radio Browser and YouTube Data API adapters. The ZIP
 is retained for source provenance, not used by the active build.
+
+## Convx Listen Together service
+
+The standalone [services/listen-together](services/listen-together/README.md) service is copied from [Convx at 00377fe3b6ff63dfaa8abb385c6035eb137a596f](https://github.com/cosmictaserdev-creator/Convx/tree/00377fe3b6ff63dfaa8abb385c6035eb137a596f/listen-together-server), copyright Convx contributors, under [GPL-3.0](services/listen-together/LICENSE). The worker configuration and local integration documentation are modified for Breezze. The service is not bundled into the MIT React application or deployed. Its GPL license is retained separately.
