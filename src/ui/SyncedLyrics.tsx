@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { LyricSheet } from "../api/ytmusic";
 import { currentLyricIndex } from "../domain/lyricTiming";
+import {wordProgress} from "../domain/richLyrics";
 
 export function SyncedLyrics({sheet,position,canSeek,onSeek,reduceMotion}:{
   sheet:LyricSheet;position:number;canSeek:boolean;onSeek:(seconds:number)=>void;reduceMotion:boolean;
@@ -26,11 +27,16 @@ export function SyncedLyrics({sheet,position,canSeek,onSeek,reduceMotion}:{
       tabIndex={0} aria-label="Song lyrics">
       {sheet.lines.map((line,i)=>{
         const current=i===active;
-        const className="lyric-line"+(current?" current-line":"");
+        const className="lyric-line"+(current?" current-line":"")+(line.isBackground?" background-vocal":"");
+        const content=current&&line.words?.length?line.words.map((word,j)=>{
+          const progress=wordProgress(word,position*1000);
+          return <span key={j} className="lyric-word" data-word-state={progress===0?"upcoming":progress===1?"complete":"active"}
+            style={{"--lyric-word-progress":(progress*100)+"%"} as CSSProperties}>{word.text}</span>;
+        }):line.text||" ";
         const seekable=sheet.synchronized&&canSeek&&typeof line.startMs==="number";
         return seekable?<button key={i} type="button" className={className} data-lyric-index={i}
-          aria-current={current?"true":undefined} onClick={()=>{onSeek(line.startMs!/1000);setFollow(true);}}>{line.text||" "}</button>:
-          <p key={i} className={className} data-lyric-index={i} aria-current={current?"true":undefined}>{line.text||" "}</p>;
+          aria-current={current?"true":undefined} onClick={()=>{onSeek(line.startMs!/1000);setFollow(true);}}>{content}</button>:
+          <p key={i} className={className} data-lyric-index={i} aria-current={current?"true":undefined}>{content}</p>;
       })}
     </div>
   </>;
