@@ -18,3 +18,7 @@ node test-protocol.mjs http://127.0.0.1:8787
 ```
 
 The copied smoke test covers room creation, host approval, owner-only controls, shared controls, playback metadata and synchronization. The service shares state and track identifiers, not media bytes. Breezze clients must resolve their own permitted audio sources. This import does not yet wire the React client, enable room discovery, or establish production readiness.
+
+### Breezze hardening changes
+
+The room implementation now rejects oversized or malformed frames, bounds usernames and outstanding join requests, cleans up disconnected pending guests, prevents duplicate socket identities and includes full room identity/membership in sync snapshots. The local protocol smoke test exercises these changes. The modified server remains GPL-3.0. Public exposure is still prohibited pending full security review.

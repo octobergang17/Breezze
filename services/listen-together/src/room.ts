@@ -72,6 +72,16 @@ const HOST_GRACE_MS = 90_000;
 const BUFFER_TIMEOUT_MS = 10_000;
 
 const EXPIRY_WARNING_MS = 10 * 60_000;
+const MAX_FRAME_BYTES = 64 * 1024;
+const MAX_USERNAME_LENGTH = 80;
+const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function validUsername(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= MAX_USERNAME_LENGTH && !!value.trim();
+}
+function validMemberId(value: unknown): value is string {
+  return typeof value === 'string' && MEMBER_ID.test(value);
+}
+
 
 export class Room {
   private state: DurableObjectState;
@@ -237,16 +247,27 @@ export class Room {
   // Message handling.
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
-    if (!this.room) return;
+    if (!this.room || this.room.expires_at <= Date.now()) return;
+    const bytes = typeof raw === 'string' ? new TextEncoder().encode(raw).byteLength : raw.byteLength;
+    if (bytes > MAX_FRAME_BYTES) return this.err(ws, 'bad_message', 'message too large');
     let msg: { type: string; payload?: any };
     try {
       msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg) ||
+          typeof msg.type !== 'string' || msg.type.length > 64 ||
+          (msg.payload != null && (typeof msg.payload !== 'object' || Array.isArray(msg.payload)))) {
+        return this.err(ws, 'bad_message', 'invalid message');
+      }
     } catch {
       return this.err(ws, 'bad_message', 'malformed json');
     }
 
-    const att = (ws.deserializeAttachment() ?? {}) as { user_id: string | null };
+    const att = (ws.deserializeAttachment() ?? {}) as { user_id: string | null; pending_id?: string };
     const p = msg.payload ?? {};
+    if ((msg.type === C2S.CREATE_ROOM || msg.type === C2S.JOIN_ROOM || msg.type === C2S.RECONNECT) &&
+        (att.user_id || att.pending_id)) {
+      return this.err(ws, 'already_joined', 'socket already has an identity or pending request');
+    }
 
     // Unauthenticated verbs
     switch (msg.type) {
@@ -313,7 +334,7 @@ export class Room {
 
       case C2S.TRANSFER_HOST: {
         if (!this.isHost(me)) return this.err(ws, 'forbidden', 'not host');
-        const target = this.members[p.new_host_id];
+        const target = validMemberId(p.new_host_id) ? this.members[p.new_host_id] : undefined;
         // Transferring to someone who already left leaves the room with a
         // phantom host and nobody able to control it.
         if (!target || !target.connected) return this.err(ws, 'bad_target', 'user not connected');
@@ -361,21 +382,12 @@ export class Room {
   }
 
   private syncPayload() {
-    const r = this.room!;
-    return {
-      current_track: r.current_track,
-      is_playing: r.is_playing,
-      position: r.position,
-      last_update: r.last_update,
-      queue: r.queue,
-      volume: r.volume,
-      control_mode: r.control_mode,
-      expires_at: r.expires_at,
-    };
+    // Include membership and room identity for clients validating full snapshots.
+    return this.snapshot();
   }
 
   private async handleCreate(ws: WebSocket, username: string) {
-    if (!username?.trim()) return this.err(ws, 'bad_username', 'username required');
+    if (!validUsername(username)) return this.err(ws, 'bad_username', 'username must be 1–80 characters');
     if (this.room!.host_id) return this.err(ws, 'room_taken', 'room already has a host');
     const user_id = crypto.randomUUID();
     const session_token = crypto.randomUUID();
@@ -403,9 +415,10 @@ export class Room {
   }
 
   private async handleJoin(ws: WebSocket, username: string) {
-    if (!username?.trim()) return this.err(ws, 'bad_username', 'username required');
-    const max = Number(this.env.MAX_MEMBERS ?? '20');
-    if (Object.keys(this.members).length >= max) {
+    if (!validUsername(username)) return this.err(ws, 'bad_username', 'username must be 1–80 characters');
+    const max = Math.min(20, Math.max(1, Number(this.env.MAX_MEMBERS ?? '20') || 20));
+    if (!this.room!.host_id) return this.err(ws, 'room_not_ready', 'host has not joined');
+    if (Object.keys(this.members).length + Object.keys(this.pending).length >= max) {
       return this.send(ws, S2C.JOIN_REJECTED, { reason: 'Room is full' });
     }
     const user_id = crypto.randomUUID();
@@ -425,6 +438,7 @@ export class Room {
   }
 
   private async approveJoin(userId: string) {
+    if (!validMemberId(userId)) return;
     const req = this.pending[userId];
     if (!req) return;
     delete this.pending[userId];
@@ -454,18 +468,22 @@ export class Room {
   }
 
   private async rejectJoin(userId: string, reason: string) {
+    if (!validMemberId(userId)) return;
     const req = this.pending[userId];
     if (!req) return;
     delete this.pending[userId];
     await this.persist();
     for (const ws of this.state.getWebSockets()) {
       const att = ws.deserializeAttachment() as { pending_id?: string } | null;
-      if (att?.pending_id === userId) this.send(ws, S2C.JOIN_REJECTED, { reason });
+      if (att?.pending_id === userId) {
+        ws.serializeAttachment({ user_id: null });
+        this.send(ws, S2C.JOIN_REJECTED, { reason });
+      }
     }
   }
 
   private async handleReconnect(ws: WebSocket, token: string) {
-    const userId = token ? this.tokens[token] : undefined;
+    const userId = validMemberId(token) ? this.tokens[token] : undefined;
     const member = userId ? this.members[userId] : undefined;
     // A kicked user's token is deleted, so this is also what makes a kick
     // outlast the app staying open.
@@ -618,6 +636,7 @@ export class Room {
   }
 
   private async resolveSuggestion(id: string, approved: boolean, reason: string | null) {
+    if (!validMemberId(id)) return;
     const s = this.suggestions[id];
     if (!s) return;
     delete this.suggestions[id];
@@ -648,6 +667,7 @@ export class Room {
   }
 
   private async kick(userId: string, reason: string) {
+    if (!validMemberId(userId)) return;
     const m = this.members[userId];
     if (!m) return;
     for (const ws of this.socketsFor(userId)) {
@@ -708,7 +728,11 @@ export class Room {
 
   private async onSocketGone(ws: WebSocket) {
     if (!this.room) return;
-    const att = ws.deserializeAttachment() as { user_id: string | null } | null;
+    const att = ws.deserializeAttachment() as { user_id: string | null; pending_id?: string } | null;
+    if (att?.pending_id && validMemberId(att.pending_id) && this.pending[att.pending_id]) {
+      delete this.pending[att.pending_id];
+      await this.persist();
+    }
     const userId = att?.user_id;
     if (!userId) return;
     // Another socket may already hold this identity after a reconnect race.

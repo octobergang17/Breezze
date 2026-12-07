@@ -57,9 +57,18 @@ check(!!pong, 'ping -> pong');
 check(Math.abs((pong?.payload?.server_time ?? 0) - Date.now()) < 60_000, 'pong carries server_time');
 
 const guest = await open(`${wsBase}/room/${room.room_code}`);
+guest.send('null');
+check((await waitFor(guest, 'error'))?.payload?.code === 'bad_message', 'null frame rejected');
+guest.inbox.length = 0;
+send(guest, 'join_room', { username: 'x'.repeat(81) });
+check((await waitFor(guest, 'error'))?.payload?.code === 'bad_username', 'oversized username rejected');
+guest.inbox.length = 0;
 send(guest, 'join_room', { username: 'guest-user' });
 const req = await waitFor(host, 'join_request');
 check(req?.payload?.username === 'guest-user', 'host receives join_request');
+send(guest, 'join_room', { username: 'duplicate' });
+check((await waitFor(guest, 'error'))?.payload?.code === 'already_joined', 'duplicate pending join rejected');
+guest.inbox.length = 0;
 
 send(host, 'approve_join', { user_id: req?.payload?.user_id });
 const approved = await waitFor(guest, 'join_approved');
@@ -129,6 +138,8 @@ guest.inbox.length = 0;
 send(guest, 'request_sync');
 const state = await waitFor(guest, 'sync_state');
 check(state?.payload?.current_track?.id === 'yt-abc123', 'current_track persisted in room state');
+check(state?.payload?.room_code === room.room_code, 'sync_state includes room identity');
+check(state?.payload?.host_id === hostId && state?.payload?.users?.length === 2, 'sync_state includes membership');
 check(state?.payload?.is_playing === true, 'is_playing persisted in room state');
 
 host.close();
