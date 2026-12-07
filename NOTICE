@@ -13,6 +13,8 @@ Copyright: Convx contributors
 - src/domain/networkReadWindow.ts: TypeScript adaptation of feature/network-storage/domain/src/commonMain/kotlin/com/convx/storage/playback/ReadWindow.kt; modified 2026-12-07 to enforce JavaScript safe-integer bounds.
 - src/domain/networkReadWindow.test.ts: adapted test scenarios from feature/network-storage/domain/src/commonTest/kotlin/com/convx/storage/NetworkReadWindowTest.kt; modified 2026-12-07 for Node/TypeScript and additional validation.
 
+- src/domain/networkLibrary.ts: adapted traversal and media metadata rules from feature/network-storage/domain/src/commonMain/kotlin/com/convx/storage/domain/NetworkLibraryScanner.kt and NetworkMedia.kt; modified 2026-12-07 for TypeScript, strict path validation and bounded queues.
+
 See tools/third_party/convx/NOTICE for upstream third-party credits.
 
 ## Distribution
