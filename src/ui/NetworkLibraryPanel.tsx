@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
-import {createMountedShareAdapter,createWebDavAdapter,type MountedDirectory,type NetworkStorageAdapter} from "../domain/networkStorage";
-import {scanNetworkLibrary,type NetworkLibrary} from "../domain/networkLibrary";
+import {createMountedShareAdapter,createWebDavAdapter,MAX_WEBDAV_AUDIO_BYTES,networkAudioMime,type MountedDirectory,type NetworkStorageAdapter} from "../domain/networkStorage";
+import {scanNetworkLibrary,type NetworkLibrary,type NetworkTrack} from "../domain/networkLibrary";
 
 type DirectoryPicker=()=>Promise<MountedDirectory>;
 function picker():DirectoryPicker|undefined{
@@ -14,7 +14,7 @@ function basicAuth(user:string,password:string){
 }
 
 /** Private, read-only metadata scan. No credentials or media are saved. */
-export function NetworkLibraryPanel(){
+export function NetworkLibraryPanel({onAudioPlay,mainRequestId,mainPlaying}:{onAudioPlay:()=>void;mainRequestId:number;mainPlaying:boolean}){
   const [address,setAddress]=useState("");
   const [username,setUsername]=useState("");
   const [password,setPassword]=useState("");
@@ -23,19 +23,58 @@ export function NetworkLibraryPanel(){
   const [error,setError]=useState("");
   const current=useRef<AbortController|null>(null);
   const generation=useRef(0);
-  useEffect(()=>()=>{generation.current++;current.current?.abort();},[]);
+  const adapterRef=useRef<NetworkStorageAdapter|null>(null);
+  const audioRef=useRef<HTMLAudioElement|null>(null);
+  const urlRef=useRef<string|null>(null);
+  const audioRequest=useRef<AbortController|null>(null);
+  const audioGeneration=useRef(0);
+  const [audio,setAudio]=useState<{url:string;title:string}|null>(null);
+  const [audioBusy,setAudioBusy]=useState(false);
+  const [audioError,setAudioError]=useState("");
+  function releaseAudio(){
+    audioGeneration.current++;audioRequest.current?.abort();audioRequest.current=null;
+    audioRef.current?.pause();
+    if(urlRef.current){URL.revokeObjectURL(urlRef.current);urlRef.current=null;}
+  }
+  function clearAudio(){
+    releaseAudio();setAudio(null);setAudioBusy(false);setAudioError("");
+  }
+  useEffect(()=>()=>{generation.current++;current.current?.abort();adapterRef.current=null;releaseAudio();},[]);
+  useEffect(()=>{audioRef.current?.pause();},[mainRequestId]);
+  useEffect(()=>{if(mainPlaying)audioRef.current?.pause();},[mainPlaying]);
+  async function openAudio(track:NetworkTrack){
+    const adapter=adapterRef.current;
+    if(!adapter)return;
+    clearAudio();
+    const ticket=++audioGeneration.current,controller=new AbortController();
+    audioRequest.current=controller;setAudioBusy(true);
+    try{
+      const mime=networkAudioMime(track.path);
+      if(!mime||!document.createElement("audio").canPlayType(mime))throw new Error("This device cannot decode this audio format.");
+      const blob=await adapter.openAudio(track.path,track.size,controller.signal);
+      if(ticket!==audioGeneration.current||controller.signal.aborted)return;
+      const url=URL.createObjectURL(blob);urlRef.current=url;
+      setAudio({url,title:track.title});
+    }catch{
+      if(ticket===audioGeneration.current&&!controller.signal.aborted)
+        setAudioError("Unable to open this audio file. Check the format, connection and file size.");
+    }finally{
+      if(ticket===audioGeneration.current){audioRequest.current=null;setAudioBusy(false);}
+    }
+  }
   const canPick=typeof window!=="undefined"&&Boolean(picker());
   async function start(make:()=>Promise<NetworkStorageAdapter>){
     const ticket=++generation.current;
     current.current?.abort();
     const controller=new AbortController();
     current.current=controller;
+    clearAudio();adapterRef.current=null;
     setBusy(true);setError("");setResult(null);
     try{
       const adapter=await make();
       if(ticket!==generation.current)return;
       const library=await scanNetworkLibrary(crypto.randomUUID(),adapter,controller.signal);
-      if(ticket===generation.current&&!controller.signal.aborted)setResult(library);
+      if(ticket===generation.current&&!controller.signal.aborted){adapterRef.current=adapter;setResult(library);}
     }catch(failure){
       if(ticket===generation.current&&!controller.signal.aborted&&!(failure instanceof DOMException&&failure.name==="AbortError"))
         setError("Unable to scan this source. Check the address, credentials, permissions and network access.");
@@ -48,7 +87,7 @@ export function NetworkLibraryPanel(){
   }
   return <section className="setting-group" aria-label="Network music sources">
     <h3>Network music sources</h3>
-    <p>Scan your own remote music folders. Connections and results are session-only. Playback from network sources is not enabled yet.</p>
+    <p>Scan your own remote music folders. Connections and results are session-only. Open an audio file in this panel without importing it into your library.</p>
     <form onSubmit={event=>{
       event.preventDefault();
       const authUser=username,authPassword=password;
@@ -73,12 +112,26 @@ export function NetworkLibraryPanel(){
     {!canPick&&<p>Folder selection is unavailable on this device. Native SMB connections are not enabled.</p>}
     {busy&&<button type="button" className="action" onClick={cancel}>Cancel scan</button>}
     <div aria-live="polite">{busy?"Scanning remote folders…":error|| (result?result.tracks.length+" audio files found across "+result.foldersScanned+" folders.":"")}</div>
+    {audioBusy&&<p role="status">Opening audio… <button type="button" className="action" onClick={clearAudio}>Cancel audio</button></p>}
+    {audioError&&<p role="alert">{audioError}</p>}
+    {audio&&<div className="setting-group">
+      <strong>{audio.title}</strong>
+      <audio key={audio.url} ref={audioRef} src={audio.url} controls preload="metadata"
+        aria-label={"Network audio: "+audio.title} onPlay={onAudioPlay}
+        onError={()=>setAudioError("The device could not decode this audio file.")}/>
+      <button type="button" className="action" onClick={clearAudio}>Close audio</button>
+      <p>This private player does not sync history, likes or queue. Closing Network settings ends playback.</p>
+    </div>}
     {result&&<><p>File names provide provisional metadata; they do not verify recording identity or playback support.</p>
+      <p>WebDAV playback temporarily buffers files up to 16 MiB in memory. Mounted files use device file handles. No files are saved by Breezze.</p>
       {result.truncated&&<p>Scan stopped at its safety limits.</p>}
       {result.tracks.length>200&&<p>Showing the first 200 results.</p>}
       <ul>{result.tracks.slice(0,200).map(track=><li key={track.id}>
         <strong>{track.title}</strong>{track.artist?" — "+track.artist:""}{track.album?" · "+track.album:""}
+        <button type="button" className="action" aria-label={"Open "+track.title+" in network player"}
+          disabled={audioBusy||!networkAudioMime(track.path)||(adapterRef.current?.protocol==="webdav"&&(track.size===null||track.size<=0||track.size>MAX_WEBDAV_AUDIO_BYTES))}
+          onClick={()=>void openAudio(track)}>Open audio</button>
       </li>)}</ul>
-      <button type="button" className="action" onClick={()=>setResult(null)}>Clear results</button></>}
+      <button type="button" className="action" onClick={()=>{clearAudio();adapterRef.current=null;setResult(null);}}>Clear results</button></>}
   </section>;
 }

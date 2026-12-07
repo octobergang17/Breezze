@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createWebDavAdapter,createMountedShareAdapter,remoteUrl,listingChild,pathSegments,validateRead,MAX_READ_BYTES,type MountedDirectory,type MountedFile} from "./networkStorage.ts";
+import {createWebDavAdapter,createMountedShareAdapter,remoteUrl,listingChild,pathSegments,validateRead,MAX_READ_BYTES,MAX_WEBDAV_AUDIO_BYTES,networkAudioMime,type MountedDirectory,type MountedFile} from "./networkStorage.ts";
 const root="https://nas.example/music/";
 test("remote paths preserve Unicode and reject traversal, credentials and foreign listing entries",()=>{
   assert.equal(remoteUrl(root,"A/B é.mp3").href,root+"A/B%20%C3%A9.mp3");
@@ -50,4 +50,38 @@ test("mounted share reads only through the selected directory and bounded file s
   assert.deepEqual([...await adapter.read("track.mp3",4,5)],[]);
   await assert.rejects(adapter.read("../track.mp3",0,1));
   await assert.rejects(adapter.read("track.mp3",5,1));
+});
+
+test("WebDAV audio is authenticated, size-bound and returns only a session Blob",async()=>{
+  let calls=0;
+  const adapter=createWebDavAdapter(root,"Basic test",async(url,init)=>{
+    calls++;assert.equal(String(url),root+"track.mp3");
+    assert.equal(init?.method,"GET");
+    assert.equal(init?.redirect,"error");
+    assert.equal(new Headers(init?.headers).get("Authorization"),"Basic test");
+    return new Response(new Uint8Array([1,2,3]),{status:200,headers:{"Content-Length":"3"}});
+  });
+  const blob=await adapter.openAudio("track.mp3",3);
+  assert.equal(blob.type,"audio/mpeg");
+  assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())],[1,2,3]);
+  for(const size of [null,0,MAX_WEBDAV_AUDIO_BYTES+1])await assert.rejects(adapter.openAudio("track.mp3",size));
+  await assert.rejects(adapter.openAudio("track.html",3));
+  assert.equal(calls,1);
+  await assert.rejects(adapter.openAudio("track.mp3",2));
+  await assert.rejects(adapter.openAudio("track.mp3",4));
+  assert.equal(networkAudioMime("file.constructor"),null);
+});
+test("mounted audio opens a file-backed Blob with a media MIME",async()=>{
+  const file:MountedFile={name:"song.flac",kind:"file",getFile:async()=>new Blob([new Uint8Array([1,2,3])])};
+  const directory:MountedDirectory={name:"Music",kind:"directory",
+    async *entries(){yield ["song.flac",file];},
+    async getDirectoryHandle(){throw new Error("No child");},
+    async getFileHandle(name){assert.equal(name,"song.flac");return file;}
+  };
+  const adapter=createMountedShareAdapter(directory);
+  const blob=await adapter.openAudio("song.flac",null);
+  assert.equal(blob.type,"audio/flac");assert.equal(blob.size,3);
+  await assert.rejects(adapter.openAudio("../song.flac",null));
+  const controller=new AbortController();controller.abort();
+  await assert.rejects(adapter.openAudio("song.flac",null,controller.signal),{name:"AbortError"});
 });

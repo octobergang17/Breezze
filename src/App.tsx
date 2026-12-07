@@ -2546,7 +2546,7 @@ export function App() {
         <div id="profile-cloud" hidden={settingsView!=="profile-cloud"}>{cloudSettingsVisited&&<Suspense fallback={<LoadingRows label="Loading cloud account settings" count={2}/>}>
           <CloudAccountPanel library={library} onRestore={activateLibrary} emailReturnError={emailReturn==="error"}/>
         </Suspense>}</div>
-        <div id="profile-network" hidden={settingsView!=="profile-network"}>{settingsView==="profile-network"&&<><NetworkPreferences value={network}/><NetworkLibraryPanel key={profile.id}/></>}</div>
+        <div id="profile-network" hidden={settingsView!=="profile-network"}>{settingsView==="profile-network"&&<><NetworkPreferences value={network}/><NetworkLibraryPanel key={profile.id} mainRequestId={session.requestId} mainPlaying={session.phase==="playing"} onAudioPlay={()=>{transition.stop();mediaControlsRef.current?.pause();}}/></>}</div>
         <div id="profile-diagnostics" hidden={settingsView!=="profile-diagnostics"}>{settingsView==="profile-diagnostics"&&<><GatewayDiagnostics/>
         <PlaybackDiagnosticsPanel diagnostics={diagnostics}/></>}</div>
       </section>}
