@@ -1,3 +1,4 @@
+import {normalizePlaybackRate,type PlaybackRate} from "./playbackRate.ts";
 import { isCatalogTrackId } from "./providerTrackId.ts";
 import { withRecordingIdentity,recordingIdForLegacy,sourceForRecording,type RecordingId } from "./recordingIdentity.ts";
 /** Breezze local-first user metadata. No audio/video/catalog media is stored. */
@@ -45,6 +46,7 @@ export const GENRES = ["Afrobeats","Bongo Flava","Amapiano","Hip-Hop","Pop",
 export type Genre = typeof GENRES[number];
 export interface UserPreferences {
   volume?: number;
+  playbackRate?: PlaybackRate;
   repeatMode?: "off"|"all"|"one";
   crossfade?: boolean;
   historyEnabled: boolean;
@@ -151,7 +153,7 @@ export function toggleInterest(library: LocalLibrary, genre: Genre): LocalLibrar
       : p.interests.length >= 4 ? p.interests : [...p.interests, genre],
   }));
 }
-export function setPreference(library: LocalLibrary, key: Exclude<keyof UserPreferences,"volume"|"repeatMode">, enabled: boolean): LocalLibrary {
+export function setPreference(library: LocalLibrary, key: Exclude<keyof UserPreferences,"volume"|"repeatMode"|"playbackRate">, enabled: boolean): LocalLibrary {
   return updateActive(library, p => ({ ...p,
     preferences: { ...p.preferences, [key]: Boolean(enabled) },
     ...(key === "historyEnabled" && !enabled ? { history: [], signals: [], recap: [] } : {}),
@@ -162,6 +164,11 @@ export function setPlaybackVolume(library:LocalLibrary,value:number):LocalLibrar
   const volume=Math.round(Math.max(0,Math.min(100,value)));
   if((currentProfile(library).preferences.volume??100)===volume)return library;
   return updateActive(library,p=>({...p,preferences:{...p.preferences,volume}}));
+}
+export function setPlaybackRate(library:LocalLibrary,value:number):LocalLibrary {
+  const rate=normalizePlaybackRate(value);
+  if(rate!==value||(currentProfile(library).preferences.playbackRate??1)===rate)return library;
+  return updateActive(library,p=>({...p,preferences:{...p.preferences,playbackRate:rate}}));
 }
 export function setPlaybackRepeat(library:LocalLibrary,mode:"off"|"all"|"one"):LocalLibrary {
   if(!["off","all","one"].includes(mode)||(currentProfile(library).preferences.repeatMode??"off")===mode)return library;
@@ -473,6 +480,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
     preferences: {
       ...(typeof p.preferences?.volume==="number"&&Number.isFinite(p.preferences.volume)?{volume:Math.round(Math.max(0,Math.min(100,p.preferences.volume)))}:{}),
       ...(["off","all","one"].includes(p.preferences?.repeatMode??"")?{repeatMode:p.preferences.repeatMode}:{}),
+      playbackRate: normalizePlaybackRate(p.preferences?.playbackRate),
       crossfade: p.preferences?.crossfade !== false,
       historyEnabled: p.preferences?.historyEnabled !== false,
       ambientEffects: p.preferences?.ambientEffects !== false,
