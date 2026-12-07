@@ -103,15 +103,29 @@ export function restoreQueue<T extends { id: string }>(
 /** Prefer formats the device confidently decodes, without changing source
  * authorization precedence or inventing a new transport. Stable ties retain
  * the provider's order, including its quality/bitrate preference. */
+// Quality request policy adapted from BitChord SourceResolver.kt (GPL-3.0),
+// revision 06b658585891248bb7dafa117000b22540a96673, copyright BitChord contributors.
+// Modified 2026-12-07 for existing authorized candidates and soft data ceilings.
+export type AudioQualityRequest={kind:"provider-order"}|{kind:"capped";maxBps:number};
+export function audioQualityRequest(saveData:boolean):AudioQualityRequest{
+  return saveData?{kind:"capped",maxBps:128000}:{kind:"provider-order"};
+}
 export function rankAudioCandidates(
   candidates:readonly TransportCandidate[],
   confidence:(mime:string)=>""|"maybe"|"probably",
+  quality:AudioQualityRequest={kind:"provider-order"},
 ):TransportCandidate[]{
-  return candidates.map((candidate,index)=>({
-    candidate,index,priority:candidate.credits?0:1,
-    confidence:candidate.mode==="audio"&&candidate.stream
-      ? (confidence(candidate.stream.mimeType)==="probably"?1:0):0
-  })).sort((a,b)=>a.priority-b.priority||b.confidence-a.confidence||a.index-b.index)
+  const cap=quality.kind==="capped"&&Number.isFinite(quality.maxBps)&&quality.maxBps>0?quality.maxBps:null;
+  return candidates.map((candidate,index)=>{
+    const rate=candidate.stream?.bitrate;
+    const known=typeof rate==="number"&&Number.isFinite(rate)&&rate>0;
+    const group=cap===null||candidate.mode!=="audio"?0:known?(rate<=cap?0:2):1;
+    // Unknown rates remain playable but are never represented as low bitrate.
+    const qualityOrder=cap!==null&&known?(group===0?-rate:rate):0;
+    return {candidate,index,priority:candidate.credits?0:1,group,qualityOrder,
+      confidence:candidate.mode==="audio"&&candidate.stream
+        ? (confidence(candidate.stream.mimeType)==="probably"?1:0):0};
+  }).sort((a,b)=>a.priority-b.priority||a.group-b.group||b.confidence-a.confidence||a.qualityOrder-b.qualityOrder||a.index-b.index)
     .map(row=>row.candidate);
 }
 

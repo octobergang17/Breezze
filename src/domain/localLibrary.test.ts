@@ -318,9 +318,7 @@ test("audio playback speed is validated, saved and isolated by profile",()=>{
   const initial=emptyLibrary(),id=initial.activeId;
   const changed=setPlaybackRate(initial,1.5);
   assert.equal(currentProfile(changed).preferences.playbackRate,1.5);
-  assert.equal(setPlaybackRate(changed,NaN),changed);
-  assert.equal(setPlaybackRate(changed,3),changed);
-  assert.equal(setPlaybackRate(changed,1.3),changed);
+  for(const bad of [NaN,3,1.3])assert.equal(setPlaybackRate(changed,bad),changed);
   const restored=sanitizeLibrary(JSON.parse(JSON.stringify(changed)));
   assert.equal(currentProfile(restored).preferences.playbackRate,1.5);
   const second=addLocalProfile(restored,"Second listener");

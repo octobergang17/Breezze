@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextCandidate, restoreQueue, transportCandidates, rankAudioCandidates, preparedAudioFresh } from "./playbackRecovery.ts";
+import { nextCandidate, restoreQueue, transportCandidates, rankAudioCandidates, audioQualityRequest, preparedAudioFresh } from "./playbackRecovery.ts";
 
 const mp4={url:"https://media.example/audio.mp4",mimeType:"audio/mp4",bitrate:128000};
 const opus={url:"https://media.example/audio.webm",mimeType:"audio/webm; codecs=opus",bitrate:160000};
@@ -110,4 +110,24 @@ test("prepared audio never outlives its bounded reuse window or known expiry",()
   assert.equal(preparedAudioFresh(1000,10000,13001),true);
   assert.equal(preparedAudioFresh(1000,999),false);
   assert.equal(preparedAudioFresh(1000,2000,NaN),false);
+});
+
+test("BitChord-derived connection ceiling prefers compatible lower bitrate without losing fallback",()=>{
+  const high={...mp4,url:"https://media.example/high",bitrate:320000};
+  const low={...mp4,url:"https://media.example/low",bitrate:96000};
+  const best={...mp4,url:"https://media.example/best",bitrate:128000};
+  const unknown={...mp4,url:"https://media.example/unknown",bitrate:0};
+  const over={...mp4,url:"https://media.example/over",bitrate:160000};
+  const candidates=transportCandidates({audioOptions:[high,unknown,low,over,best]},()=>true,"audio");
+  assert.deepEqual(rankAudioCandidates(candidates,()=>"probably",audioQualityRequest(true)).map(c=>c.stream?.url),
+    [best.url,low.url,unknown.url,over.url,high.url]);
+  assert.deepEqual(rankAudioCandidates(candidates,()=>"probably",audioQualityRequest(false)),candidates);
+  assert.equal(nextCandidate(rankAudioCandidates(candidates,()=>"probably",audioQualityRequest(true)),new Set([0]),0),1);
+});
+test("quality preference never overrides authorized credited-source precedence",()=>{
+  const credited={...mp4,bitrate:320000,credit:"Artist",sourceUrl:"https://artist.example/song",licenseUrl:"https://artist.example/license"};
+  const cheap={...mp4,url:"https://media.example/low",bitrate:64000};
+  const candidates=transportCandidates({publisherAudio:credited,audio:cheap},()=>true,"audio");
+  assert.equal(rankAudioCandidates(candidates,()=>"probably",audioQualityRequest(true))[0].credits?.credit,"Artist");
+  assert.deepEqual(rankAudioCandidates(candidates,()=>"probably",{kind:"capped",maxBps:NaN}),candidates);
 });

@@ -48,7 +48,7 @@ export function NetworkPreferences({ value }: { value: ReturnType<typeof useNetw
   const labelId = useId();
   const detailsId = useId();
   return <label className="setting-row">
-    <span><strong id={labelId}>Data Saver</strong><small id={detailsId}>Uses smaller artwork and skips background requests. Doesn’t change audio quality.</small></span>
+    <span><strong id={labelId}>Data Saver</strong><small id={detailsId}>Uses smaller artwork, skips background requests and prefers audio at or below 128 kbps when available. Higher or unknown rates may still play when necessary.</small></span>
     <select value={value.mode} aria-labelledby={labelId} aria-describedby={detailsId}
       onChange={event=>value.setMode(parseDataSaverMode(event.currentTarget.value))}>
       <option value="auto">Automatic</option><option value="on">On</option><option value="off">Off</option>

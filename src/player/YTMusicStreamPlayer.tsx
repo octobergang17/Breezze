@@ -1,15 +1,17 @@
+import { normalizePlaybackRate } from "../domain/playbackRate";
+import {equalizerActive,normalizeEqualizer,type EqualizerSettings} from "./equalizer";
 import type { AutoMixTransition } from "./autoMixTransition";
 import { ArtworkImage } from "../ui/ArtworkImage";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { MediaDescriptor } from "../api/ytmusic";
 import type { YouTubePlayerHandle, YouTubePlayerSignal } from "./YouTubePlayer";
-import { normalizePlaybackRate } from "../domain/playbackRate";
 import { clampPlayerVolume } from "../domain/playerVolume";
 import { attachSpatialAudio, isLocalSpatialAudioSource, loadSpatialMode, type SpatialAudioHandle } from "./spatialAudio";
 
 /** Shared HTML media renderer for catalog audio, publisher masters, and local media. */
 export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   stream: MediaDescriptor;
+  equalizerSettings?: EqualizerSettings;
   transition?: AutoMixTransition;
   kind: "audio" | "video";
   startSeconds?: number;
@@ -25,9 +27,11 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   onAudioStart?: () => void;
   onSignal: (signal: YouTubePlayerSignal) => void;
 }>(function YTMusicStreamPlayer({
-  transition, stream, kind, startSeconds = 0, autoPlay = true, volume = 100, playbackRate = 1, artwork, spatialEnabled = true, nativeAudioControls = false, audioLabel, onAudioStart, onSignal,
+  equalizerSettings, transition, stream, kind, startSeconds = 0, autoPlay = true, volume = 100, playbackRate = 1, artwork, spatialEnabled = true, nativeAudioControls = false, audioLabel, onAudioStart, onSignal,
 }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const nextEqualizer=useRef(equalizerSettings);
+  nextEqualizer.current=equalizerSettings;
   const initialAutoPlay=useRef(autoPlay);
   initialAutoPlay.current=autoPlay;
   const wantsPlayback=useRef(autoPlay);
@@ -205,12 +209,13 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     if (kind !== "audio" || !spatialEnabled || !element
         || !isLocalSpatialAudioSource(stream.url, window.location.origin)) return;
     const mode = loadSpatialMode();
-    if (mode === "off") return;
+    const equalizer=normalizeEqualizer(nextEqualizer.current);
+    if (mode === "off" && !equalizerActive(equalizer)) return;
     const lease = {};
     let graph = spatialRef.current;
     if (graph?.element !== element) {
       graph?.handle.dispose();
-      graph = { element, handle: attachSpatialAudio(element, mode), lease };
+      graph = { element, handle: attachSpatialAudio(element, mode,equalizer), lease };
       spatialRef.current = graph;
     } else {
       graph.lease = lease;

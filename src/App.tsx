@@ -49,9 +49,10 @@ import { clampPlayerVolume } from "./domain/playerVolume";
 import { bindMediaSessionActions, getMediaSession, updateMediaSessionMetadata,
   updateMediaSessionPosition, type MediaTransportControls } from "./domain/mediaSession";
 import { nextCandidate, restoreQueue, preparedAudioFresh,
-  type TransportCandidate } from "./domain/playbackRecovery";
+  audioQualityRequest, type TransportCandidate } from "./domain/playbackRecovery";
 import { YouTubePlayer, warmYouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { loadSpatialMode, saveSpatialMode, spatialAudioSupported } from "./player/spatialAudio";
+import {EqualizerPreferences,useEqualizerPreferences} from "./ui/EqualizerPreferences";
 import { AutoMixTransition } from "./player/autoMixTransition";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
 import { type Shelf, type Track, type CatalogCard, type CatalogCategory,
@@ -247,6 +248,7 @@ export function App() {
   const network = useNetworkPreferences();
   const [library, setLibrary] = useState<LocalLibrary>(loadLibrary);
   const profile = currentProfile(library);
+  const equalizer=useEqualizerPreferences(profile.id);
   const [availability, setAvailability] = useState<Map<string, Availability>>(() => new Map());
   const [checkingAudio, setCheckingAudio] = useState<string | null>(null);
   const [checkMessage, setCheckMessage] = useState("");
@@ -283,7 +285,7 @@ export function App() {
     try {
       const result = await musicProviders.resolve({id:track.id, profileId:profile.id, mode:"audio",
         signal:controller.signal, canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime),
-        codecConfidence:mime=>document.createElement("audio").canPlayType(mime)});
+        quality:audioQualityRequest(network.saveData), codecConfidence:mime=>document.createElement("audio").canPlayType(mime)});
       if (controller.signal.aborted) return;
       const found = result.provider === "local" ? result.mode === "audio" : result.options.some(option=>option.mode === "audio");
       rememberAvailability(track.id, {audio:found ? "source" : "missing"});
@@ -1321,7 +1323,7 @@ export function App() {
       const resolved = crossfade ?? await musicProviders.resolve({
         id:track.id, profileId:profile.id, mode, stage, signal:resolveController.signal,
         canDecode:(kind,mime)=>document.createElement(kind).canPlayType(mime)!=="",
-        codecConfidence:mime=>document.createElement("audio").canPlayType(mime),
+        quality:audioQualityRequest(network.saveData), codecConfidence:mime=>document.createElement("audio").canPlayType(mime),
       });
       if(requestId!==requestSeq.current || resolveController.signal.aborted)return;
       playbackRoute.current = {provider:resolved.provider, stage:resolved.stage};
@@ -1453,7 +1455,7 @@ export function App() {
           void musicProviders.resolve({id:next.id,profileId:profile.id,mode:"audio",
             signal:playbackAbort.current?.signal,
             canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime),
-            codecConfidence:mime=>document.createElement("audio").canPlayType(mime),
+            quality:audioQualityRequest(network.saveData), codecConfidence:mime=>document.createElement("audio").canPlayType(mime),
           }).then(result=>{if(preparedNext.current===pending)pending.result=result;}).catch(()=>{});
         } else if (remaining<=3 && entry.result && entry.result.provider!=="local" &&
                    entry.result.options[0]?.mode==="audio" &&
@@ -2511,6 +2513,7 @@ export function App() {
               if(mode==="off"||mode==="wide"||mode==="orbit"){saveSpatialMode(mode);setSpatialMode(mode);}
             }}><option value="off">Off</option><option value="wide">Wide stereo</option>
               <option value="orbit">Orbit</option></select></label>}
+          {spatialAudioSupported()&&<EqualizerPreferences {...equalizer}/>}
           <div className="interests-settings">
             <h3>Favorite genres</h3>
             <p>Choose up to four genres for your recommendations.</p>
@@ -2528,7 +2531,7 @@ export function App() {
         <section id="profile-playback" className="setting-group" hidden={settingsView!=="profile-playback"}><h3>Playback & appearance</h3>
           <label className="setting-row"><span><strong>Repeat mode</strong><small>Remember your repeat preference for this profile.</small></span><select aria-label="Repeat mode" value={repeatMode} onChange={e=>{const mode=e.target.value;if(mode==="off"||mode==="all"||mode==="one")apply(l=>setPlaybackRepeat(l,mode));}}><option value="off">Off</option><option value="all">Repeat all</option><option value="one">Repeat one</option></select></label>
           <label className="setting-row"><span><strong>Saved playback volume</strong><small>{volume}% · applies to Breezze playback, not device volume.</small></span><input type="range" min={0} max={100} value={volume} aria-label="Saved playback volume" onChange={e=>apply(l=>setPlaybackVolume(l,Number(e.target.value)))}/></label>
-          <label className="setting-row"><span><strong>Audio playback speed</strong><small>Changes audio speed while preserving pitch where supported. Video stays at normal speed; AutoMix overlap is disabled at other speeds.</small></span><select aria-label="Audio playback speed" value={playbackRate} onChange={e=>apply(l=>setPlaybackRate(l,Number(e.target.value)))}>{PLAYBACK_RATES.map(rate=><option key={rate} value={rate}>{rate}×{rate===1?" (Normal)":""}</option>)}</select></label>
+          <label className="setting-row"><span><strong>Audio playback speed</strong><small>Preserves pitch where supported. Video stays at normal speed; AutoMix overlap is disabled at other speeds.</small></span><select aria-label="Audio playback speed" value={playbackRate} onChange={e=>apply(l=>setPlaybackRate(l,Number(e.target.value)))}>{PLAYBACK_RATES.map(rate=><option key={rate} value={rate}>{rate}×{rate===1?" (Normal)":""}</option>)}</select></label>
           {([
             ["crossfade","Crossfade AutoMix songs","Overlap the last three seconds when both recordings support direct audio"],
             ["ambientEffects","Ambient artwork effects","Adapt the page and Now Playing colors to the current artwork"],
@@ -2693,7 +2696,7 @@ export function App() {
               }}/>
           : playerId && activeCandidate?.stream
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
-                stream={activeCandidate.stream} transition={transition}
+                stream={activeCandidate.stream} transition={transition} equalizerSettings={equalizer.settings}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} autoPlay={startIntent.current}
                 volume={volume} playbackRate={playbackRate} artwork={active.artwork}
                 onSignal={signal=>{
