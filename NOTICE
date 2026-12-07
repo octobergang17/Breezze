@@ -44,3 +44,7 @@ When conveying compiled application builds, include applicable notices and satis
 ## BitChord playback speed reference
 
 Upstream GPL-3.0: https://github.com/kushagrasinghx/BitChord/tree/06b658585891248bb7dafa117000b22540a96673 . The audio speed preference follows its AppSettings.kt playbackSpeed design; independently implemented for Breezze's profile store and HTML media renderer.
+
+## BitChord backend request sharing
+
+- services/ytmusicapi_gateway/shared_calls.py: adaptation of app/src/main/java/com/music/bitchord/data/sources/module/SharedCalls.kt at revision 06b658585891248bb7dafa117000b22540a96673, GPL-3.0. Copyright BitChord contributors; modified 2026-12-07 for Python HTTP threads, bounded waiters and public metadata only. Completed TTL cache remains separate.
