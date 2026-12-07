@@ -37,7 +37,7 @@ import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
 import { selectPlatformShell } from "./domain/platformShell";
 import { bindPlaybackCheckpointLifecycle, loadPlaybackCheckpoint, PlaybackCheckpointWriter } from "./domain/playbackResume";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
-import { isOpenRecording,isCommonsTrackId } from "./domain/providerTrackId";
+import { isIndependentAudioRecording,isAddonTrackId,isCommonsTrackId } from "./domain/providerTrackId";
 import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
 import { musicProviders } from "./api/musicProviders";
 import type {CommonsCursor} from "./api/commons";
@@ -427,6 +427,9 @@ export function App() {
   const [openMatches,setOpenMatches]=useState<{
     key:string; sources:Partial<Record<OpenSearchSource,{status:"loading"|"ready"|"unavailable";tracks:Track[];nextPage?:number|null;hasMore?:boolean;moreLoading?:boolean;moreError?:boolean}>>;
   }>({key:"",sources:{}});
+  const [addonEnabled,setAddonEnabled]=useState(false);
+  const [addonMatches,setAddonMatches]=useState<{key:string;tracks:Track[];pending:boolean}>({key:"",tracks:[],pending:false});
+  useEffect(()=>{const controller=new AbortController();void musicProviders.metadata.addonConfigured(controller.signal).then(value=>{if(!controller.signal.aborted)setAddonEnabled(value);}).catch(()=>{});return ()=>controller.abort();},[]);
   const [publisherMatches,setPublisherMatches]=useState<{key:string;status:"loading"|"ready"|"unavailable";tracks:Track[]}>({key:"",status:"loading",tracks:[]});
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
@@ -490,7 +493,7 @@ export function App() {
   const searchListId=useId();
   const [searchError,setSearchError] = useState<string|null>(null);
   const [searchRevision,setSearchRevision] = useState(0);
-  const searchKey=JSON.stringify([searchQuery,category,searchProvider,publicDomainOnly,searchRevision]);
+  const searchKey=JSON.stringify([searchQuery,category,searchProvider,publicDomainOnly,searchRevision,addonEnabled]);
   const hasSearch=page==="search"&&!soundCloudUrl&&!!searchQuery;
   const searchReady=settledSearchKey===searchKey;
   const allSongSearch=searchProvider==="all"&&category==="songs";
@@ -498,12 +501,13 @@ export function App() {
     openMatches.key===searchKey?openMatches.sources:{},[openMatches,searchKey]);
   const publisherTracks=useMemo(()=>allSongSearch&&publisherMatches.key===searchKey?publisherMatches.tracks:[],[allSongSearch,publisherMatches,searchKey]);
   const publisherIds=useMemo(()=>new Set(publisherTracks.map(track=>track.id)),[publisherTracks]);
-  const openSearchPending=allSongSearch&&(publisherMatches.key!==searchKey||publisherMatches.status==="loading"||OPEN_SEARCH_SOURCES.some(source=>
+  const addonTracks=useMemo(()=>allSongSearch&&addonMatches.key===searchKey?addonMatches.tracks:[],[allSongSearch,addonMatches,searchKey]);
+  const openSearchPending=allSongSearch&&((addonEnabled&&(addonMatches.key!==searchKey||addonMatches.pending))||publisherMatches.key!==searchKey||publisherMatches.status==="loading"||OPEN_SEARCH_SOURCES.some(source=>
     !currentOpenSources[source]||currentOpenSources[source]?.status==="loading"));
   const visibleSongs=useMemo(()=>allSongSearch
-    ? unifiedCatalogTracks(appendDistinct(publisherTracks,searchReady?searchResults:[]),
-      currentOpenSources.internet_archive?.tracks??[],currentOpenSources.wikimedia_commons?.tracks??[])
-    : searchResults,[allSongSearch,searchReady,searchResults,currentOpenSources,publisherTracks]);
+    ? appendDistinct(addonTracks,unifiedCatalogTracks(appendDistinct(publisherTracks,searchReady?searchResults:[]),
+      currentOpenSources.internet_archive?.tracks??[],currentOpenSources.wikimedia_commons?.tracks??[]))
+    : searchResults,[allSongSearch,searchReady,searchResults,currentOpenSources,publisherTracks,addonTracks]);
   const showSearchLoading=hasSearch&&(!searchReady||searching)&&
     !(allSongSearch&&visibleSongs.length);
   const visibleSuggestions=searchFocused&&dismissedSuggestions!==searchQuery&&
@@ -667,7 +671,7 @@ export function App() {
   // failure. Search stays inside Breezze and never declares a result playable.
   useEffect(()=>{
     const failed=active&&["blocked","error"].includes(session.phase);
-    if(!failed || !active || isOfflineMediaId(active.id) || isOpenRecording(active.id)) {
+    if(!failed || !active || isOfflineMediaId(active.id) || isIndependentAudioRecording(active.id)) {
       setRecoverySearch({forId:"",loading:false,results:[]});
       return;
     }
@@ -978,6 +982,7 @@ export function App() {
     setSearchMoreLoading(false);
     setOpenMatches({key:"",sources:{}});
     setPublisherMatches({key:"",status:"loading",tracks:[]});
+    setAddonMatches({key:"",tracks:[],pending:false});
     if(!hasSearch){setSearching(false);return;}
     const controller=new AbortController();
     const {signal}=controller;
@@ -1048,6 +1053,8 @@ export function App() {
         }).catch(()=>{
           if(!signal.aborted)setPublisherMatches({key:searchKey,status:"unavailable",tracks:[]});
         });
+        if(addonEnabled){setAddonMatches({key:searchKey,tracks:[],pending:true});
+          void musicProviders.search("addon",searchQuery,signal).then(tracks=>{if(!signal.aborted)setAddonMatches({key:searchKey,tracks,pending:false});}).catch(()=>{if(!signal.aborted)setAddonMatches({key:searchKey,tracks:[],pending:false});});}
         loadArchiveNext();
         loadCommonsNext();
       }
@@ -1084,7 +1091,7 @@ export function App() {
       window.clearTimeout(timer);controller.abort();
       if(searchWork.current?.key===searchKey)searchWork.current=null;
     };
-  },[hasSearch,searchKey,searchQuery,category,searchProvider,publicDomainOnly,youtubeSearch]);
+  },[hasSearch,searchKey,searchQuery,category,searchProvider,publicDomainOnly,youtubeSearch,addonEnabled]);
 
   function submitSearch(value=searchText){
     const query=value.trim();
@@ -1201,7 +1208,7 @@ export function App() {
     }finally{setOfflineBusy(false)}
   }
   async function startSongRadio() {
-    if(!active||isOfflineMediaId(active.id)||isOpenRecording(active.id)||radioLoading)return;
+    if(!active||isOfflineMediaId(active.id)||isIndependentAudioRecording(active.id)||radioLoading)return;
     const currentId=active.id;
     const requestId=requestSeq.current;
     radioAbortRef.current?.abort();
@@ -1280,7 +1287,7 @@ export function App() {
     const requestId = ++requestSeq.current;
     if(stage!=="primary"&&active?.id===track.id)diagnostics.continueAttempt(previousRequestId,requestId);
     else diagnostics.begin(requestId,isOfflineMediaId(track.id)?"local":isCommonsTrackId(track.id)
-      ?"wikimedia_commons":isOpenRecording(track.id)?"internet_archive":"ytmusic",intent==="tap"?"tap":"automatic");
+      ?"wikimedia_commons":isAddonTrackId(track.id)?"addon":isIndependentAudioRecording(track.id)?"internet_archive":"ytmusic",intent==="tap"?"tap":"automatic");
     playbackAbort.current?.abort();
     const resolveController = new AbortController();
     playbackAbort.current = resolveController;
@@ -1418,7 +1425,7 @@ export function App() {
   }
   const pairedModes = useRef<{audio:Track;video:Track} | null>(null);
   function switchRecordingMode(mode:"audio"|"video") {
-    if (!active || isOpenRecording(active.id) || mode === session.mode) return;
+    if (!active || isIndependentAudioRecording(active.id) || mode === session.mode) return;
     const pair = pairedModes.current;
     let target = active;
     if (pair && pair[session.mode].id === active.id) {
@@ -2076,6 +2083,7 @@ export function App() {
           <button type="button" aria-pressed={searchProvider==="internet_archive"}
             onClick={()=>{setSearchProvider("internet_archive");setCategory("songs");}}>
             Open music · no login</button>
+          {addonEnabled&&<button type="button" aria-pressed={searchProvider==="addon"} onClick={()=>{setSearchProvider("addon");setCategory("songs");}}>Connected music source</button>}
           <button type="button" aria-pressed={searchProvider==="wikimedia_commons"}
             onClick={()=>{setSearchProvider("wikimedia_commons");setCategory("songs");}}>Commons · open license</button>
         </div>
@@ -2130,7 +2138,7 @@ export function App() {
           : <LoadingCards label="Searching live music results" circular={category==="artists"}/>):<>
           {category==="songs"?<div className="vertical-results">
             {publisherTracks.length>0&&<section aria-label="Publisher-authorized recordings"><h2>Publisher-authorized recordings</h2><p className="search-source-note">Independent licensed sources. Playback depends on the media host and your device.</p>{publisherTracks.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id} onPlay={song=>void play(song,0,false,visibleSongs)} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)} onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}</section>}
-            <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"Songs · All sources":"Songs"}</h2>{visibleSongs.filter(track=>!publisherIds.has(track.id)).map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
+            <h2>{searchProvider==="addon"?"Connected music source":searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"Songs · All sources":"Songs"}</h2>{visibleSongs.filter(track=>!publisherIds.has(track.id)).map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
               onPlay={song=>void play(song,0,false,visibleSongs)} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
               onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}
             <p className="audio-check-message" role="status">{checkMessage}</p>
@@ -2668,14 +2676,14 @@ export function App() {
       <div className="video">
         <div className="media-mode-toolbar">
           {isOfflineMediaId(active.id)&&<span className="local-mode-label"><Glyph name="downloads"/> Local file</span>}
-          {isOpenRecording(active.id)&&<span className="local-mode-label">{isCommonsTrackId(active.id)?"Wikimedia Commons · open license":"Internet Archive · open license"}</span>}
+          {isIndependentAudioRecording(active.id)&&<span className="local-mode-label">{isAddonTrackId(active.id)?"Connected music source":isCommonsTrackId(active.id)?"Wikimedia Commons · open license":"Internet Archive · open license"}</span>}
           <div className="stream-mode-options" role="group" aria-label="Available playback modes">
-            {!isOfflineMediaId(active.id)&&!isOpenRecording(active.id)&&<div className="recording-modes" role="group" aria-label="Recording format">
+            {!isOfflineMediaId(active.id)&&!isIndependentAudioRecording(active.id)&&<div className="recording-modes" role="group" aria-label="Recording format">
               {(["audio","video"] as const).map(mode=><button key={mode} type="button"
                 aria-pressed={session.mode===mode} onClick={()=>switchRecordingMode(mode)}>
                 <Glyph name={mode}/>{mode==="audio"?"Song":"Video"}</button>)}
             </div>}
-            {!isOfflineMediaId(active.id)&&!isOpenRecording(active.id)&&<button type="button"
+            {!isOfflineMediaId(active.id)&&!isIndependentAudioRecording(active.id)&&<button type="button"
               className="mode-switch" disabled={radioLoading}
               onClick={()=>void startSongRadio()}>
               <Glyph name="radio"/> {radioLoading?"Loading radio…":"Start song radio"}
