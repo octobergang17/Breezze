@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextCandidate, restoreQueue, transportCandidates, rankAudioCandidates } from "./playbackRecovery.ts";
+import { nextCandidate, restoreQueue, transportCandidates, rankAudioCandidates, preparedAudioFresh } from "./playbackRecovery.ts";
 
 const mp4={url:"https://media.example/audio.mp4",mimeType:"audio/mp4",bitrate:128000};
 const opus={url:"https://media.example/audio.webm",mimeType:"audio/webm; codecs=opus",bitrate:160000};
@@ -101,4 +101,13 @@ test("audio ranking preserves credited-source priority and prefers probable code
   assert.deepEqual(rankAudioCandidates(options,()=>"maybe"),options);
   assert.equal(nextCandidate(ranked,new Set([0,1]),1),2);
   assert.equal(nextCandidate(ranked,new Set([0,1,2]),2),null);
+});
+
+test("prepared audio never outlives its bounded reuse window or known expiry",()=>{
+  assert.equal(preparedAudioFresh(1000,10000),true);
+  assert.equal(preparedAudioFresh(1000,16001),false);
+  assert.equal(preparedAudioFresh(1000,10000,13000),false);
+  assert.equal(preparedAudioFresh(1000,10000,13001),true);
+  assert.equal(preparedAudioFresh(1000,999),false);
+  assert.equal(preparedAudioFresh(1000,2000,NaN),false);
 });
