@@ -114,3 +114,11 @@ export function rankAudioCandidates(
   })).sort((a,b)=>a.priority-b.priority||b.confidence-a.confidence||a.index-b.index)
     .map(row=>row.candidate);
 }
+
+/** Prefetch is an optimization, not a durable stream cache. Require a small
+ * expiry margin for the crossfade; unknown lifetimes use a bounded age. */
+export function preparedAudioFresh(startedAt:number,now:number,expiresAt?:number):boolean{
+  return Number.isFinite(startedAt)&&Number.isFinite(now)&&now>=startedAt&&
+    now-startedAt<=15000&&(expiresAt===undefined||
+      Number.isFinite(expiresAt)&&expiresAt-now>3000);
+}
