@@ -4,6 +4,8 @@ Breezze's combined application is distributed under GNU GPL version 3 only (see 
 
 ## BitChord
 
+- src/domain/crossfadeGains.ts: adapted equal-power gain and crossfadeHeadroom from app/src/main/java/com/music/bitchord/playback/CrossfadeController.kt at the pinned revision below; modified for JavaScript bounds. Regression scenarios from CrossfadeHeadroomTest.kt.
+
 Upstream: https://github.com/kushagrasinghx/BitChord
 Revision: 06b658585891248bb7dafa117000b22540a96673
 License: GPL-3.0. Copyright BitChord contributors.
