@@ -217,7 +217,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     };
   }, [stream.url, kind, spatialEnabled]);
 
-  return <div className={"breezze-native-surface " + (kind === "audio" ? "audio-only" : "video-mode")}
+  return <div className={nativeAudioControls && kind === "audio" ? "network-audio-surface" : "breezze-native-surface " + (kind === "audio" ? "audio-only" : "video-mode")}
     aria-label={kind === "audio" ? "Song playback" : "Video playback"}>
     {kind === "video"
       ? <video key={stream.url} ref={el => { mediaRef.current = el; }}
