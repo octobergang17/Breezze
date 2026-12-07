@@ -14,3 +14,7 @@ Convx (GPL-3.0) provides the architecture reference: separate transport and play
 - Profile-bound logical IDs, explicit directory picker/connection UI, capability reporting and stream bridge to player. No transport is exposed through the application UI yet.
 - Real WebDAV XML listing in browser, live NAS and range/seek tests on physical targets, including iOS, Android and desktop. Current automated tests use injected HTTP/handle fixtures and do not prove actual playback.
 - No cross-provider recording associations are asserted by these transports. Verified matching and playback rights are independent requirements.
+
+## GPL transition and Convx runtime reuse
+
+The initial transport implementation was developed under MIT. The combined application subsequently adopts GPL-3.0-only while retaining the original MIT notice. `networkReadWindow.ts` ports Convx's `ReadWindow` into the WebDAV and mounted-share read paths. See root NOTICE for the exact upstream revision and modification notice. This remains a transport-level integration, not a native SMB or player implementation.
