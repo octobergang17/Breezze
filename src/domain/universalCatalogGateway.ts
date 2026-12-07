@@ -1,3 +1,4 @@
+import {recordingMatchCandidates,type RecordingEvidence} from "./recordingMatching.ts";
 import type {Track} from "../api/ytmusic.ts";
 import type {CommonsCursor} from "../api/commons.ts";
 import type {TransportCandidate} from "./playbackRecovery.ts";
@@ -32,6 +33,18 @@ export function normalizeRecording(track:Track):BreezzeRecording|null{
   if(!source||!id||!track.title.trim()||!track.artist.trim())return null;
   return {id,title:track.title,artist:track.artist,duration:track.duration,artwork:track.artwork,sources:[source]};
 }
+/** Convert actual catalog Track metadata into matching evidence. Do not infer
+ * absent durations, recording kinds or ISRCs from titles or provider IDs. */
+export function recordingEvidenceForTrack(track:Track):RecordingEvidence {
+  const value=track.duration;
+  let durationMs:number|undefined;
+  if(typeof value==="string"&&/^\d{1,3}:\d{2}(?::\d{2})?$/.test(value)){
+    const parts=value.split(":").map(Number);
+    const seconds=parts.reduce((total,part)=>total*60+part,0);
+    if(parts.slice(1).every(part=>part<60)&&seconds>0&&seconds<=86400)durationMs=seconds*1000;
+  }
+  return {id:track.id,title:track.title,artist:track.artist,kind:track.recordingKind,durationMs};
+}
 const capabilities=(id:PlaybackProvider):CapabilityFlags=>({
   discovery:id!=="local",audio:"resolve-per-recording",
   video:id==="ytmusic"||id==="local"?"resolve-per-recording":"unsupported",
@@ -52,6 +65,11 @@ export function createUniversalCatalogGateway(router:Router,pages:SearchAdapters
     }
   }]));
   return {
+    matchTrackCandidates(anchor:Track,items:readonly Track[]){
+      if(anchor.recordingKind!=="song")return [];
+      return recordingMatchCandidates(recordingEvidenceForTrack(anchor),
+        items.slice(0,500).filter(t=>t.recordingKind==="song").map(recordingEvidenceForTrack));
+    },
     capabilities:(provider:PlaybackProvider)=>adapters.get(provider)?.capabilities,
     search:(provider:SearchMusicProvider,query:string,signal?:AbortSignal,publicDomainOnly=false)=>router.search(provider,query,signal,publicDomainOnly),
     async searchNumberPage(provider:"ytmusic"|"internet_archive",query:string,page:number,signal?:AbortSignal,publicDomainOnly=false){
