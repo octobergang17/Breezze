@@ -1,4 +1,7 @@
 import {PLAYBACK_RATES} from "./domain/playbackRate";
+import {useListenTogether} from "./ui/useListenTogether";
+import {ListenTogetherPanel} from "./ui/ListenTogetherPanel";
+import {shareableTrack} from "./domain/listenTogether";
 import { LoadingCards, LoadingDetail, LoadingRows, LoadingShelves } from "./ui/LoadingSkeleton";
 import { PlayerPanel } from "./ui/PlayerPanel";
 import { SyncedLyrics } from "./ui/SyncedLyrics";
@@ -79,6 +82,7 @@ const SETTINGS_SECTIONS = [
   ["profile-privacy","lock","Privacy & activity","Listening history and notifications"],
   ["profile-cloud","globe","Cloud account","Sign in and manage library backups"],
   ["profile-network","wifi","Network","Data usage and connection preferences"],
+  ["profile-listen-together","audio","Listen Together","Private listening rooms (local preview)"],
   ["profile-diagnostics","info","Diagnostics","Gateway and playback health"],
 ] as const;
 type SettingsView = "overview"|typeof SETTINGS_SECTIONS[number][0];
@@ -560,6 +564,17 @@ export function App() {
   const repeatOne=repeatMode==="one";
   const volume=profile.preferences.volume??100;
   const playbackRate=profile.preferences.playbackRate??1;
+  const room=useListenTogether(profile.id,active,session,playbackRate,target=>{
+    if(playbackRate!==1){apply(l=>setPlaybackRate(l,1));}
+    if(active?.id!==target.track.id||session.mode!=="audio"||["idle","error","blocked","ended"].includes(session.phase)){
+      void play(target.track,target.seconds,false,[target.track],false,"audio","primary",undefined,undefined,target.playing?"automatic":"paused");
+      return;
+    }
+    if(session.phase==="resolving")return;
+    if(Math.abs(session.positionSeconds-target.seconds)>1.5)player.current?.seek(target.seconds);
+    if(!target.playing){startIntent.current=false;player.current?.pause();}
+    else if(session.phase==="paused"||session.phase==="ready"){startIntent.current=true;player.current?.play();}
+  });
   const [sleepOpen,setSleepOpen]=useState(false);
   const [sleepDeadline,setSleepDeadline]=useState<number|null>(null);
   const [sleepRemaining,setSleepRemaining]=useState(0);
@@ -1444,7 +1459,7 @@ export function App() {
       return;
     }
     if (signal.type==="POSITION" && signal.durationSeconds && signal.durationSeconds >= 8 &&
-        !sleepExpired.current && autoMixQueue.current && profile.preferences.crossfade !== false && playbackRate===1 && !network.saveData && network.online && !repeatOne && next && next.id!==queueCursorId &&
+        !room.following && !sleepExpired.current && autoMixQueue.current && profile.preferences.crossfade !== false && playbackRate===1 && !network.saveData && network.online && !repeatOne && next && next.id!==queueCursorId &&
         activeCandidate?.mode==="audio" && session.phase==="playing" && !isOfflineMediaId(next.id)) {
       const remaining = signal.durationSeconds - signal.seconds;
       if (remaining > 0 && remaining <= 12) {
@@ -1507,7 +1522,7 @@ export function App() {
       }
     }
     if(signal.type==="ENDED") {
-      if(sleepExpired.current)return;
+      if(sleepExpired.current||room.following)return;
       if (playRecordedRef.current !== requestId) return;
       if (active && signal.completeAudioSeconds && confirmsFullRecording(active, signal.completeAudioSeconds))
         rememberAvailability(active.id, {audio:"full"});
@@ -2553,6 +2568,7 @@ export function App() {
           <CloudAccountPanel library={library} onRestore={activateLibrary} emailReturnError={emailReturn==="error"}/>
         </Suspense>}</div>
         <div id="profile-network" hidden={settingsView!=="profile-network"}>{settingsView==="profile-network"&&<><NetworkPreferences value={network}/><NetworkLibraryPanel key={profile.id} playbackRate={playbackRate} mainRequestId={session.requestId} mainPlaying={session.phase==="playing"} onAudioPlay={()=>{transition.stop();mediaControlsRef.current?.pause();}}/></>}</div>
+        <div id="profile-listen-together" hidden={settingsView!=="profile-listen-together"}>{settingsView==="profile-listen-together"&&<ListenTogetherPanel key={profile.id} room={room} name={profile.name} canShare={playbackRate===1&&!!shareableTrack(active,session)}/>}</div>
         <div id="profile-diagnostics" hidden={settingsView!=="profile-diagnostics"}>{settingsView==="profile-diagnostics"&&<><GatewayDiagnostics/>
         <PlaybackDiagnosticsPanel diagnostics={diagnostics}/></>}</div>
       </section>}
