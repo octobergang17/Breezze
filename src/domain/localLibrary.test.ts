@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { addLocalProfile, addPlaylistTrack, clearHistory, completeOnboarding,
   createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, emptyLibrary, followArtist, markActivityRead,
   recordPlay, recordListeningSignal, removePlaylistTrack, setPlaylistDescription, reorderPlaylistTrack, duplicatePlaylist, sanitizeLibrary, setPlaylistCover,
-  setPreference, setPlaybackVolume, setPlaybackRepeat, setProfileName, setProfileAvatar, switchLocalProfile, toggleFavorite, toggleInterest,
+  setPreference, setPlaybackVolume, setPlaybackRate, setPlaybackRepeat, setProfileName, setProfileAvatar, switchLocalProfile, toggleFavorite, toggleInterest,
   toggleSpeedDialPin, recordingReferences, legacyRecordingInProfile, recordRecap } from "./localLibrary.ts";
 import { recordingIdForLegacy } from "./recordingIdentity.ts";
 const song = { id: "dQw4w9WgXcQ", title: "From provider", artist: "Real artist", artwork: null };
@@ -312,4 +312,20 @@ test("recap identity is backfilled without changing totals and clearing history 
   assert.equal(currentProfile(saved).recap?.reduce((sum,row)=>sum+row.plays,0),1);
   assert.equal(recordingReferences(currentProfile(saved)).get(canonical),song.id);
   assert.equal(recordingReferences(currentProfile(clearHistory(saved))).size,0);
+});
+
+test("audio playback speed is validated, saved and isolated by profile",()=>{
+  const initial=emptyLibrary(),id=initial.activeId;
+  const changed=setPlaybackRate(initial,1.5);
+  assert.equal(currentProfile(changed).preferences.playbackRate,1.5);
+  assert.equal(setPlaybackRate(changed,NaN),changed);
+  assert.equal(setPlaybackRate(changed,3),changed);
+  assert.equal(setPlaybackRate(changed,1.3),changed);
+  const restored=sanitizeLibrary(JSON.parse(JSON.stringify(changed)));
+  assert.equal(currentProfile(restored).preferences.playbackRate,1.5);
+  const second=addLocalProfile(restored,"Second listener");
+  assert.equal(currentProfile(second).preferences.playbackRate??1,1);
+  assert.equal(currentProfile(switchLocalProfile(second,id)).preferences.playbackRate,1.5);
+  const bad=JSON.parse(JSON.stringify(changed));bad.profiles[0].preferences.playbackRate=99;
+  assert.equal(currentProfile(sanitizeLibrary(bad)).preferences.playbackRate,1);
 });
