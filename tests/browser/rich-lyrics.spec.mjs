@@ -16,7 +16,7 @@ test("Convx rich lyrics follow actual audio and seek backwards",async({page})=>{
     if(path.endsWith("/search"))body=[{videoId:id,title:"Lyric Tone",artists:[{name:"QA"}]}];
     else if(path.endsWith("/playback/"+id))body={videoId:id,mode:"ytmusicapi_direct",status:"OK",audio:{url,mimeType:"audio/wav",bitrate:128000}};
     else if(path.endsWith("/queue/"+id))body={tracks:[],lyrics:"MPLYtFixture123"};
-    else if(path.endsWith("/lyrics/MPLYtFixture123"))body={source:"Original test fixture",lyrics:"[00:00.00]<00:00.00|00:01.00>First <00:01.00|00:03.00>second\n[00:04.00]Next line\\n[00:06.00]Final line"};
+    else if(path.endsWith("/lyrics/MPLYtFixture123"))body={source:"Original test fixture",lyrics:"[00:00.00]<00:00.00|00:01.00>First <00:01.00|00:03.00>second\n[00:04.00]Next line\n[00:06.00]Final line"};
     return route.fulfill({json:body});
   });
   const bytes=tone();
