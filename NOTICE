@@ -12,6 +12,8 @@ License: GPL-3.0. Copyright BitChord contributors.
 
 - src/domain/playbackRecovery.ts: connection quality request adapted from app/src/main/java/com/music/bitchord/data/sources/SourceResolver.kt, modified 2026-12-07 for Breezze's authorized formats and soft bitrate preference.
 
+- src/domain/audioFormatQuality.ts: conservative adaptation of BitChord web/app/src/addons/format.ts at revision 06b658585891248bb7dafa117000b22540a96673; modified 2026-12-07 to classify only declared codec/MIME evidence and preserve unknowns. GPL-3.0 attribution applies.
+
 ## Convx
 
 Upstream: https://github.com/cosmictaserdev-creator/Convx
