@@ -28,7 +28,12 @@ function acceptedLicense(value:unknown):string|null {
 }
 const audioFormats = new Set(["audio/ogg", "audio/mpeg", "audio/flac", "audio/wav"]);
 
-async function recordings(selector: Record<string, string>, signal?: AbortSignal): Promise<Recording[]> {
+type PageCursor = {offset:number;token:string};
+const licenseCategories = ["Q6938433","Q20007257"] as const;
+type LicenseCategory = typeof licenseCategories[number];
+export type CommonsCursor = Record<LicenseCategory,PageCursor|null>;
+
+async function recordingPage(selector: Record<string, string>, signal?: AbortSignal): Promise<{rows:Recording[];nextCursor:PageCursor|null}> {
   const params = new URLSearchParams({
     ...selector, action: "query", prop: "imageinfo", iiprop: "url|mime|mediatype|size|extmetadata",
     iiextmetadatafilter: "LicenseUrl|Artist", origin: "*", format: "json",
@@ -57,7 +62,16 @@ async function recordings(selector: Record<string, string>, signal?: AbortSignal
     if(license===byLicense&&!artist)continue;
     result.push({ id, artist: artist || "Unknown artist", title: page.title.slice(5), url: info.url, mime, size: info.size, licenseUrl:license });
   }
-  return result;
+  const offset=data.continue?.gsroffset,token=data.continue?.continue;
+  const previous=Number(selector.gsroffset??0);
+  const nextCursor=Number.isSafeInteger(offset)&&offset>previous&&offset<=10000&&
+    typeof token==="string"&&token.length>0&&token.length<=200
+    ? {offset:Number(offset),token} : null;
+  return {rows:result,nextCursor};
+}
+
+async function recordings(selector:Record<string,string>,signal?:AbortSignal):Promise<Recording[]> {
+  return (await recordingPage(selector,signal)).rows;
 }
 
 export async function searchCommonsRecordings(query: string, signal?: AbortSignal) {
@@ -71,6 +85,44 @@ export async function searchCommonsRecordings(query: string, signal?: AbortSigna
   const successful=results.filter(row=>row.status==="fulfilled");
   if(!successful.length)throw new Error("Wikimedia Commons could not load recordings.");
   return [...new Map(successful.flatMap(row=>row.value).map(row=>[row.id,row])).values()];
+}
+
+export async function searchCommonsTracksPage(query:string,cursor:CommonsCursor|null,signal?:AbortSignal):
+  Promise<{items:Track[];nextCursor:CommonsCursor|null;retryPending:boolean}> {
+  const term=query.trim();
+  if(!term||term.length>120)return {items:[],nextCursor:null,retryPending:false};
+  const initial={offset:0,token:""};
+  const state:CommonsCursor=cursor??{Q6938433:initial,Q20007257:initial};
+  const active=licenseCategories.filter(license=>state[license]!==null);
+  if(!active.length)return {items:[],nextCursor:null,retryPending:false};
+  const results=await Promise.allSettled(active.map(async license=>{
+    const position=state[license]!;
+    if(!Number.isSafeInteger(position.offset)||position.offset<0||position.offset>10000||
+      typeof position.token!=="string"||position.token.length>200||
+      (position.offset===0?position.token!=="":position.token.length===0))
+      throw new Error("Invalid catalog continuation.");
+    const selector:Record<string,string>={generator:"search",gsrnamespace:"6",
+      gsrsearch:term+" filetype:audio haswbstatement:P275="+license,gsrlimit:"25"};
+    if(position.offset){selector.gsroffset=String(position.offset);selector.continue=position.token;}
+    return recordingPage(selector,signal);
+  }));
+  signal?.throwIfAborted();
+  const next={...state};
+  const rows:Recording[]=[];
+  let succeeded=0;
+  results.forEach((result,index)=>{
+    if(result.status==="fulfilled"){
+      succeeded++;
+      next[active[index]]=result.value.nextCursor;
+      rows.push(...result.value.rows);
+    }
+  });
+  if(!succeeded)throw new Error("Wikimedia Commons could not load recordings.");
+  const items:Track[]=[...new Map(rows.map(row=>[row.id,row])).values()].map(({id,title,artist})=>({
+    id,title,artist,artwork:null,source:"wikimedia_commons",
+  }));
+  return {items,nextCursor:licenseCategories.some(license=>next[license]!==null)?next:null,
+    retryPending:succeeded<active.length};
 }
 
 export async function searchCommonsTracks(query: string, signal?: AbortSignal): Promise<Track[]> {

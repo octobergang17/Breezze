@@ -121,3 +121,39 @@ test("Archive pages remain available during a primary outage and preserve previo
   await expect(page.getByRole("button",{name:"Load more open recordings"})).toHaveCount(0);
   expect(calls).toEqual([1,2,2]);
 });
+
+
+test("Commons pages and failed license branches retry independently during a primary outage",async({page})=>{
+  const calls=[];
+  const cc0="Q6938433",by="Q20007257";
+  const file=(id,title,license)=>({title:"File:"+title,imageinfo:[{url:"https://upload.wikimedia.org/example/"+id+".ogg",mime:"audio/ogg",mediatype:"AUDIO",size:123456,extmetadata:{LicenseUrl:{value:license},Artist:{value:"Fixture artist"}}}]});
+  await page.setViewportSize({width:390,height:844});
+  await page.route("https://commons.wikimedia.org/**",route=>{
+    const params=new URL(route.request().url()).searchParams;
+    const category=params.get("gsrsearch")?.split("=").at(-1);
+    const offset=params.get("gsroffset");
+    calls.push([category,offset]);
+    if(category===by&&calls.filter(([c])=>c===by).length===1)return route.fulfill({status:503});
+    if(category===by)return route.fulfill({json:{query:{pages:{"103":file(103,"BY recording","https://creativecommons.org/licenses/by/4.0/")}}}});
+    if(offset)return route.fulfill({json:{query:{pages:{"102":file(102,"Second Commons","https://creativecommons.org/publicdomain/zero/1.0/")}}}});
+    return route.fulfill({json:{continue:{gsroffset:25,continue:"-||"},query:{pages:{"101":file(101,"First Commons","https://creativecommons.org/publicdomain/zero/1.0/")}}}});
+  });
+  await page.route("**/api/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith("/v1/search"))return route.fulfill({status:503});
+    if(path.endsWith("/v1/open-tracks/search"))return route.fulfill({json:{page:1,pageSize:12,nextPage:null,results:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.getByLabel("Search music",{exact:true}).fill("recording");
+  await expect(page.getByRole("button",{name:"Play First Commons by Fixture artist"})).toBeVisible();
+  await page.getByRole("button",{name:"Retry Commons recordings page"}).click();
+  await expect(page.getByRole("button",{name:"Play Second Commons by Fixture artist"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Play BY recording by Fixture artist"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Play First Commons by Fixture artist"})).toHaveCount(1);
+  await expect(page.getByRole("button",{name:"Load more Commons recordings"})).toHaveCount(0);
+  expect(calls.filter(([c])=>c===cc0).map(([,o])=>o)).toEqual([null,"25"]);
+  expect(calls.filter(([c])=>c===by).map(([,o])=>o)).toEqual([null,null]);
+});

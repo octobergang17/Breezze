@@ -38,6 +38,7 @@ import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { isOpenRecording,isCommonsTrackId } from "./domain/providerTrackId";
 import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
 import { musicProviders } from "./api/musicProviders";
+import {searchCommonsTracksPage,type CommonsCursor} from "./api/commons";
 import { OPEN_SEARCH_SOURCES, unifiedCatalogTracks, type OpenSearchSource } from "./domain/federatedSearch";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
@@ -420,7 +421,7 @@ export function App() {
   const [searchProvider,setSearchProvider] = useState<SearchMusicProvider|"all">("all");
   const youtubeSearch=searchProvider==="ytmusic"||searchProvider==="all";
   const [openMatches,setOpenMatches]=useState<{
-    key:string; sources:Partial<Record<OpenSearchSource,{status:"loading"|"ready"|"unavailable";tracks:Track[];nextPage?:number|null;moreLoading?:boolean;moreError?:boolean}>>;
+    key:string; sources:Partial<Record<OpenSearchSource,{status:"loading"|"ready"|"unavailable";tracks:Track[];nextPage?:number|null;hasMore?:boolean;moreLoading?:boolean;moreError?:boolean}>>;
   }>({key:"",sources:{}});
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
@@ -479,7 +480,7 @@ export function App() {
   const [activeSuggestion,setActiveSuggestion] = useState(-1);
   const immediateSearch=useRef("");
   const searchWork=useRef<{
-    key:string;start:()=>void;loadNext:(nextPage:number)=>void;loadArchiveNext:()=>void;
+    key:string;start:()=>void;loadNext:(nextPage:number)=>void;loadArchiveNext:()=>void;loadCommonsNext:()=>void;
   }|null>(null);
   const searchListId=useId();
   const [searchError,setSearchError] = useState<string|null>(null);
@@ -972,7 +973,8 @@ export function App() {
     const controller=new AbortController();
     const {signal}=controller;
     let started=false,paging=false,nextPage:number|null=null;
-    let archivePaging=false,archiveNext:number|null=null;
+    let archivePaging=false,archiveNext:number|null=1;
+    let commonsPaging=false,commonsStarted=false,commonsNext:CommonsCursor|null=null;
     setSearching(true);
     const requestPage=async(number:number)=>{
       if(category==="songs"){
@@ -992,23 +994,34 @@ export function App() {
       }
       setSearchNextPage(nextPage);
     };
-    type ArchiveRow=NonNullable<typeof openMatches.sources.internet_archive>;
-    const updateArchive=(change:(row:ArchiveRow)=>ArchiveRow)=>{
+    type OpenRow=NonNullable<typeof openMatches.sources[OpenSearchSource]>;
+    const updateOpen=(source:OpenSearchSource,change:(row:OpenRow)=>OpenRow)=>{
       if(!signal.aborted)setOpenMatches(previous=>{
-        const row=previous.sources.internet_archive;
-        return previous.key===searchKey&&row?{key:searchKey,sources:{...previous.sources,internet_archive:change(row)}}:previous;
+        const row=previous.sources[source];
+        return previous.key===searchKey&&row?{key:searchKey,sources:{...previous.sources,[source]:change(row)}}:previous;
       });
     };
     const loadArchiveNext=()=>{
       if(signal.aborted||archivePaging||archiveNext===null)return;
       const number=archiveNext;
-      archivePaging=true;updateArchive(row=>({...row,moreLoading:true,moreError:false}));
+      archivePaging=true;updateOpen("internet_archive",row=>({...row,moreLoading:true,moreError:false}));
       void searchOpenTracksPage(searchQuery,number,signal).then(page=>{
         if(signal.aborted)return;
         archiveNext=page.nextPage;
-        updateArchive(row=>({...row,tracks:appendDistinct(row.tracks,unifiedCatalogTracks([],page.items,[])),nextPage:archiveNext,moreLoading:false}));
-      }).catch(()=>updateArchive(row=>({...row,moreLoading:false,moreError:true})))
+        updateOpen("internet_archive",row=>({...row,status:"ready",tracks:appendDistinct(row.tracks,unifiedCatalogTracks([],page.items,[])),nextPage:archiveNext,moreLoading:false}));
+      }).catch(()=>updateOpen("internet_archive",row=>({...row,status:row.status==="loading"?"unavailable":row.status,moreLoading:false,moreError:true})))
         .finally(()=>{archivePaging=false;});
+    };
+    const loadCommonsNext=()=>{
+      if(signal.aborted||commonsPaging||(commonsStarted&&commonsNext===null))return;
+      commonsPaging=true;updateOpen("wikimedia_commons",row=>({...row,moreLoading:true,moreError:false}));
+      void searchCommonsTracksPage(searchQuery,commonsNext,signal).then(page=>{
+        if(signal.aborted)return;
+        commonsStarted=true;commonsNext=page.nextCursor;
+        updateOpen("wikimedia_commons",row=>({...row,status:"ready",tracks:appendDistinct(row.tracks,unifiedCatalogTracks([],[],page.items)),
+          hasMore:commonsNext!==null,moreLoading:false,moreError:page.retryPending}));
+      }).catch(()=>updateOpen("wikimedia_commons",row=>({...row,status:row.status==="loading"?"unavailable":row.status,moreLoading:false,moreError:true})))
+        .finally(()=>{commonsPaging=false;});
     };
     const start=()=>{
       if(started||signal.aborted)return;
@@ -1020,23 +1033,8 @@ export function App() {
         setOpenMatches({key:searchKey,sources:{
           internet_archive:{status:"loading",tracks:[]},wikimedia_commons:{status:"loading",tracks:[]},
         }});
-        for(const source of OPEN_SEARCH_SOURCES){
-          const update=(status:"ready"|"unavailable",tracks:Track[]=[])=>{
-            if(!signal.aborted)setOpenMatches(previous=>previous.key===searchKey
-              ? {key:searchKey,sources:{...previous.sources,[source]:{status,tracks}}} : previous);
-          };
-          if(source==="internet_archive"){
-            void searchOpenTracksPage(searchQuery,1,signal).then(page=>{
-              if(signal.aborted)return;
-              archiveNext=page.nextPage;
-              updateArchive(row=>({...row,status:"ready",tracks:unifiedCatalogTracks([],page.items,[]),nextPage:archiveNext}));
-            }).catch(()=>update("unavailable"));
-          }else{
-            void musicProviders.search(source,searchQuery,signal)
-              .then(rows=>update("ready",unifiedCatalogTracks([],[],rows)))
-              .catch(()=>update("unavailable"));
-          }
-        }
+        loadArchiveNext();
+        loadCommonsNext();
       }
       void requestPage(1).then(()=>{
         // Artist suggestions are independently useful, but not on the
@@ -1062,7 +1060,7 @@ export function App() {
       });
     };
     const timer=window.setTimeout(start,350);
-    searchWork.current={key:searchKey,start,loadNext,loadArchiveNext};
+    searchWork.current={key:searchKey,start,loadNext,loadArchiveNext,loadCommonsNext};
     if(immediateSearch.current===searchQuery){
       immediateSearch.current="";
       start();
@@ -2089,12 +2087,15 @@ export function App() {
                 {result.status==="loading"?<span role="status">Searching {label}…</span>:
                   result.status==="unavailable"?<span>{label} couldn’t be reached. Other results are still available.</span>:
                   <span>{label}: {result.tracks.length} recordings</span>}
-                {result.status!=="loading"&&<button className="action" type="button" onClick={()=>{
+                {result.status==="ready"&&<button className="action" type="button" onClick={()=>{
                   setSearchProvider(source);setCategory("songs");
-                }}>{result.status==="unavailable"?"Retry "+label:"Browse "+label}</button>}
-                {source==="internet_archive"&&result.nextPage!=null&&<button className="action" type="button" disabled={result.moreLoading} onClick={()=>{
+                }}>Browse {label}</button>}
+                {source==="internet_archive"&&(result.nextPage!=null||result.moreError)&&<button className="action" type="button" disabled={result.moreLoading} onClick={()=>{
                   if(searchWork.current?.key===searchKey)searchWork.current.loadArchiveNext();
                 }}>{result.moreLoading?"Loading more open recordings…":result.moreError?"Retry open recordings page":"Load more open recordings"}</button>}
+                {source==="wikimedia_commons"&&(result.hasMore||result.moreError)&&<button className="action" type="button" disabled={result.moreLoading} onClick={()=>{
+                  if(searchWork.current?.key===searchKey)searchWork.current.loadCommonsNext();
+                }}>{result.moreLoading?"Loading more Commons recordings…":result.moreError?"Retry Commons recordings page":"Load more Commons recordings"}</button>}
               </div>;
             })}
           </section>}
