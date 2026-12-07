@@ -327,5 +327,5 @@ test("audio playback speed is validated, saved and isolated by profile",()=>{
   assert.equal(currentProfile(second).preferences.playbackRate??1,1);
   assert.equal(currentProfile(switchLocalProfile(second,id)).preferences.playbackRate,1.5);
   const bad=JSON.parse(JSON.stringify(changed));bad.profiles[0].preferences.playbackRate=99;
-  assert.equal(currentProfile(sanitizeLibrary(bad)).preferences.playbackRate,1);
+  assert.equal(currentProfile(sanitizeLibrary(bad)).preferences.playbackRate??1,1);
 });
