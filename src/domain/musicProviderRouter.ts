@@ -37,8 +37,10 @@ type ResolvedPlayback = {
 /** Conservative expiry from the beginning of resolution, not receipt time. */
 function expiry(info:CatalogPlayback,startedAt:number):{expiresAt?:number}{
   const ttl=info.expiresInSeconds;
-  if(typeof ttl!=="number"||!Number.isFinite(ttl)||ttl<=0)return {};
-  return {expiresAt:startedAt+Math.min(ttl,86400)*1000};
+  const times=[info.publisherAudio,...(info.publisherAudioOptions??[])]
+    .flatMap(source=>typeof source?.expiresAt==="number"&&Number.isSafeInteger(source.expiresAt)?[source.expiresAt]:[]);
+  if(typeof ttl==="number"&&Number.isFinite(ttl)&&ttl>0)times.push(startedAt+Math.min(ttl,86400)*1000);
+  return times.length?{expiresAt:Math.min(...times)}:{};
 }
 
 /** Route by provider-owned ID; never send Archive or local IDs to YouTube. */
