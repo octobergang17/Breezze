@@ -138,3 +138,49 @@ export function createWebDavAdapter(address:string,authorization?:string,fetcher
     }
   };
 }
+
+/** An OS-mounted SMB share is exposed through a user-selected directory.
+ * The OS owns SMB negotiation, credentials and session recovery. This is not
+ * an SMB wire-protocol implementation and must not accept arbitrary OS paths. */
+export interface MountedFile {name:string;kind:"file";getFile():Promise<Blob>}
+export interface MountedDirectory {
+  name:string;kind:"directory";
+  entries():AsyncIterableIterator<[string,MountedFile|MountedDirectory]>;
+  getDirectoryHandle(name:string):Promise<MountedDirectory>;
+  getFileHandle(name:string):Promise<MountedFile>;
+}
+export function createMountedShareAdapter(root:MountedDirectory):NetworkStorageAdapter{
+  async function directory(parts:string[],signal?:AbortSignal){
+    let current=root;
+    for(const part of parts){signal?.throwIfAborted();current=await current.getDirectoryHandle(part);}
+    signal?.throwIfAborted();return current;
+  }
+  return {
+    protocol:"mounted-share",
+    async list(folder,signal){
+      signal?.throwIfAborted();
+      const dir=await directory(pathSegments(folder),signal);
+      const rows:NetworkEntry[]=[];
+      for await(const [name,entry] of dir.entries()){
+        signal?.throwIfAborted();
+        if(rows.length>=MAX_ENTRIES)throw new Error("Too many remote entries");
+        if(pathSegments(name).length!==1)throw new Error("Invalid remote entry");
+        const path=folder?folder+"/"+name:name;
+        rows.push({path,name,directory:entry.kind==="directory",size:null});
+      }
+      return rows.sort((a,b)=>Number(b.directory)-Number(a.directory)||a.name.localeCompare(b.name));
+    },
+    async read(path,offset,length,signal){
+      validateRead(offset,length);signal?.throwIfAborted();
+      const parts=pathSegments(path),name=parts.pop();
+      if(!name)throw new Error("Select a remote file");
+      const dir=await directory(parts,signal),handle=await dir.getFileHandle(name);
+      signal?.throwIfAborted();
+      const blob=await handle.getFile();
+      signal?.throwIfAborted();
+      if(offset>blob.size)throw new Error("Read beyond end of file");
+      const bytes=new Uint8Array(await blob.slice(offset,offset+length).arrayBuffer());
+      signal?.throwIfAborted();return bytes;
+    }
+  };
+}
