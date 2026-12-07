@@ -99,3 +99,18 @@ export function restoreQueue<T extends { id: string }>(
     : 0;
   return result.slice(start, start + limit);
 }
+
+/** Prefer formats the device confidently decodes, without changing source
+ * authorization precedence or inventing a new transport. Stable ties retain
+ * the provider's order, including its quality/bitrate preference. */
+export function rankAudioCandidates(
+  candidates:readonly TransportCandidate[],
+  confidence:(mime:string)=>""|"maybe"|"probably",
+):TransportCandidate[]{
+  return candidates.map((candidate,index)=>({
+    candidate,index,priority:candidate.credits?0:1,
+    confidence:candidate.mode==="audio"&&candidate.stream
+      ? (confidence(candidate.stream.mimeType)==="probably"?1:0):0
+  })).sort((a,b)=>a.priority-b.priority||b.confidence-a.confidence||a.index-b.index)
+    .map(row=>row.candidate);
+}
