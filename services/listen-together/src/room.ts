@@ -30,6 +30,7 @@ interface Member {
 interface RoomData {
   room_code: string;
   host_id: string | null;
+  creation_token: string | null;
   current_track: TrackInfo | null;
   is_playing: boolean;
   position: number;
@@ -74,6 +75,22 @@ const BUFFER_TIMEOUT_MS = 10_000;
 const EXPIRY_WARNING_MS = 10 * 60_000;
 const MAX_FRAME_BYTES = 64 * 1024;
 const MAX_USERNAME_LENGTH = 80;
+const MAX_SOCKETS = 32;
+const MAX_QUEUE = 50;
+const MAX_POSITION = 86400000;
+const MAX_MESSAGES = 60;
+const MESSAGE_WINDOW = 10000;
+const TRACK_ID = /^(?:[A-Za-z0-9_-]{11}|archive:[A-Za-z0-9][A-Za-z0-9._-]{0,99}|commons:[1-9][0-9]{0,11})$/;
+function validTrackId(v: unknown): v is string { return typeof v === 'string' && TRACK_ID.test(v) && !v.includes('..'); }
+function validPosition(v: unknown): v is number { return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_POSITION; }
+function cleanTrack(v: unknown): TrackInfo | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const t = v as Record<string, unknown>;
+  if (!validTrackId(t.id) || typeof t.title !== 'string' || !t.title.trim() || t.title.length > 200 ||
+      typeof t.artist !== 'string' || !t.artist.trim() || t.artist.length > 200 || !validPosition(t.duration)) return null;
+  return { id:t.id, title:t.title, artist:t.artist, duration:t.duration };
+}
+
 const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function validUsername(value: unknown): value is string {
   return typeof value === 'string' && value.length <= MAX_USERNAME_LENGTH && !!value.trim();
@@ -140,6 +157,7 @@ export class Room {
       this.room = {
         room_code: code,
         host_id: null,
+        creation_token: crypto.randomUUID(),
         current_track: null,
         is_playing: false,
         position: 0,
@@ -160,13 +178,14 @@ export class Room {
       this.hostGraceDeadline = 0;
       await this.persist();
       await this.rescheduleAlarm();
-      return new Response('ok');
+      return Response.json({ creation_token: this.room.creation_token }, {headers:{'cache-control':'no-store'}});
     }
 
     if (!this.room || this.room.expires_at <= Date.now()) {
       return new Response('room not found', { status: 404 });
     }
 
+    if (this.state.getWebSockets().length >= MAX_SOCKETS) return new Response('room socket limit', {status:429});
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     // acceptWebSocket, NOT server.accept() — the latter pins this object in
@@ -248,6 +267,14 @@ export class Room {
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (!this.room || this.room.expires_at <= Date.now()) return;
+    const budget = (ws.deserializeAttachment() ?? {}) as {user_id?:string|null; pending_id?:string; window_start?:number; count?:number};
+    const now = Date.now();
+    if (typeof budget.window_start !== 'number' || now - budget.window_start >= MESSAGE_WINDOW) {
+      budget.window_start = now; budget.count = 0;
+    }
+    budget.count = (budget.count ?? 0) + 1;
+    if (budget.count > MAX_MESSAGES) { ws.close(1008, 'message rate exceeded'); return; }
+    ws.serializeAttachment(budget);
     const bytes = typeof raw === 'string' ? new TextEncoder().encode(raw).byteLength : raw.byteLength;
     if (bytes > MAX_FRAME_BYTES) return this.err(ws, 'bad_message', 'message too large');
     let msg: { type: string; payload?: any };
@@ -276,7 +303,7 @@ export class Room {
         // arrives, so a guest joining a playing room lands where the room is.
         return this.send(ws, S2C.PONG, { server_time: Date.now() });
       case C2S.CREATE_ROOM:
-        return this.handleCreate(ws, p.username);
+        return this.handleCreate(ws, p.username, p.creation_token);
       case C2S.JOIN_ROOM:
         return this.handleJoin(ws, p.username);
       case C2S.RECONNECT:
@@ -302,7 +329,7 @@ export class Room {
 
       case C2S.PLAYBACK_ACTION:
         if (!this.canControl(me)) return this.err(ws, 'forbidden', 'control is owner-only');
-        return this.playback(me, p);
+        return this.playback(ws, me, p);
 
       case C2S.SET_CONTROL_MODE: {
         if (!this.isHost(me)) return this.err(ws, 'forbidden', 'not host');
@@ -386,9 +413,10 @@ export class Room {
     return this.snapshot();
   }
 
-  private async handleCreate(ws: WebSocket, username: string) {
+  private async handleCreate(ws: WebSocket, username: string, creationToken: unknown) {
     if (!validUsername(username)) return this.err(ws, 'bad_username', 'username must be 1–80 characters');
-    if (this.room!.host_id) return this.err(ws, 'room_taken', 'room already has a host');
+    if (this.room!.host_id || !this.room!.creation_token || creationToken !== this.room!.creation_token) return this.err(ws, 'forbidden', 'valid unused allocation token required');
+    this.room!.creation_token = null;
     const user_id = crypto.randomUUID();
     const session_token = crypto.randomUUID();
     this.members[user_id] = {
@@ -503,6 +531,7 @@ export class Room {
     }
     member.connected = true;
     ws.serializeAttachment({ user_id: userId });
+    if (!this.room!.host_id) this.room!.host_id = userId;
     if (this.room!.host_id === userId) this.hostGraceDeadline = 0;
     await this.persist();
     this.send(ws, S2C.RECONNECTED, {
@@ -514,7 +543,35 @@ export class Room {
     this.broadcast(S2C.USER_RECONNECTED, { user_id: userId, username: member.username }, userId);
   }
 
-  private async playback(fromUserId: string, p: any) {
+  private async playback(ws: WebSocket, fromUserId: string, input: any) {
+    const p: Record<string, any> = {action:input.action};
+    const actions = ['play','pause','seek','set_volume','change_track','skip_next','skip_prev','queue_add','queue_remove','queue_clear','sync_queue'];
+    if (!actions.includes(input.action)) return this.err(ws,'bad_action','unknown playback action');
+    if (input.position !== undefined) {
+      if (!validPosition(input.position)) return this.err(ws,'bad_action','invalid position');
+      p.position=input.position;
+    }
+    if (p.action === 'seek' && p.position === undefined) return this.err(ws,'bad_action','position required');
+    if (p.action === 'set_volume') {
+      if (typeof input.volume !== 'number' || !Number.isFinite(input.volume) || input.volume < 0 || input.volume > 1) return this.err(ws,'bad_action','invalid volume');
+      p.volume=input.volume;
+    }
+    if (['change_track','skip_next','skip_prev','queue_add'].includes(p.action)) {
+      const track=cleanTrack(input.track_info);
+      if (!track) return this.err(ws,'bad_action','invalid track metadata');
+      p.track_info=track; p.track_id=track.id;
+    }
+    if (p.action === 'queue_remove') {
+      if (!validTrackId(input.track_id)) return this.err(ws,'bad_action','invalid track ID');
+      p.track_id=input.track_id;
+    }
+    if (p.action === 'queue_add' && this.room!.queue.length >= MAX_QUEUE) return this.err(ws,'bad_action','queue full');
+    if (p.action === 'sync_queue') {
+      if (!Array.isArray(input.queue) || input.queue.length > MAX_QUEUE) return this.err(ws,'bad_action','queue too large');
+      const queue=input.queue.map(cleanTrack);
+      if (queue.some((item:TrackInfo|null)=>!item)) return this.err(ws,'bad_action','invalid queue track');
+      p.queue=queue;
+    }
     const r = this.room!;
     const now = Date.now();
     // No client-clock ordering here, deliberately. This used to drop actions
@@ -609,10 +666,8 @@ export class Room {
   }
 
   private async suggest(fromUserId: string, track: TrackInfo) {
-    if (!track || typeof track !== 'object') return;
-    const cleanId = typeof (track as any).id === 'string' ? (track as any).id.slice(0, 128) : '';
-    const cleanTitle = typeof (track as any).title === 'string' ? (track as any).title.slice(0, 200) : '';
-    if (!cleanId) return;
+    const cleaned = cleanTrack(track);
+    if (!cleaned || Object.keys(this.suggestions).length >= 100) return;
     // Per-user cap to prevent suggestion spam.
     const userCount = Object.values(this.suggestions).filter(
       (s) => s.from_user_id === fromUserId,
@@ -624,7 +679,7 @@ export class Room {
       suggestion_id,
       from_user_id: fromUserId,
       from_username: from.username,
-      track_info: { ...track, id: cleanId, title: cleanTitle, suggested_by: from.username },
+      track_info: { ...cleaned, suggested_by: from.username },
     };
     await this.persist();
     const host = this.room!.host_id;
@@ -638,7 +693,7 @@ export class Room {
   private async resolveSuggestion(id: string, approved: boolean, reason: string | null) {
     if (!validMemberId(id)) return;
     const s = this.suggestions[id];
-    if (!s) return;
+    if (!s || (approved && this.room!.queue.length >= MAX_QUEUE)) return;
     delete this.suggestions[id];
     if (approved) {
       this.room!.queue = [...this.room!.queue, s.track_info];

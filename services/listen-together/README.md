@@ -22,3 +22,5 @@ The copied smoke test covers room creation, host approval, owner-only controls, 
 ### Breezze hardening changes
 
 The room implementation now rejects oversized or malformed frames, bounds usernames and outstanding join requests, cleans up disconnected pending guests, prevents duplicate socket identities and includes full room identity/membership in sync snapshots. The local protocol smoke test exercises these changes. The modified server remains GPL-3.0. Public exposure is still prohibited pending full security review.
+
+The second hardening pass requires a one-time `creation_token` returned only by allocation; hosts must include it in `create_room`. This intentionally changes the upstream handshake. Limits are 32 room sockets, 60 frames per socket per 10 seconds, 50 queued recordings, and bounded catalog metadata. The test client renders text without HTML injection. The service remains isolated and undeployed.

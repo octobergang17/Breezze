@@ -78,7 +78,15 @@ function send(type, payload) {
   ws?.send(JSON.stringify(payload === undefined ? { type } : { type, payload }));
   log('->', type);
 }
-function pills(items) { $('#pills').innerHTML = items.join(''); }
+function pills(items) {
+  const nodes = items.filter(Boolean).map(([text, style]) => {
+    const node = document.createElement('span');
+    node.className = 'pill' + (style ? ' ' + style : '');
+    node.textContent = text;
+    return node;
+  });
+  $('#pills').replaceChildren(...nodes);
+}
 function setActs(on) { document.querySelectorAll('.act').forEach(b => b.disabled = !on); }
 
 function render(state) {
@@ -87,11 +95,11 @@ function render(state) {
   const left = state.expires_at ? Math.max(0, state.expires_at - Date.now()) : 0;
   const mins = Math.floor(left / 60000), secs = Math.floor((left % 60000) / 1000);
   pills([
-    '<span class="pill on">connected</span>',
-    \`<span class="pill">\${(state.users || []).length} in room</span>\`,
-    \`<span class="pill \${mode === 'everyone' ? 'on' : ''}">control: \${mode}</span>\`,
-    left ? \`<span class="pill \${left < 600000 ? 'warn' : ''}">ends in \${mins}m \${secs}s</span>\` : '',
-    state.current_track ? \`<span class="pill">\${state.current_track.title}</span>\` : '',
+    ['connected', 'on'],
+    [String((state.users || []).length) + ' in room'],
+    ['control: ' + mode, mode === 'everyone' ? 'on' : ''],
+    left ? ['ends in ' + mins + 'm ' + secs + 's', left < 600000 ? 'warn' : ''] : null,
+    state.current_track ? [state.current_track.title] : null,
   ]);
 }
 

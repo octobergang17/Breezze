@@ -47,6 +47,9 @@ check(!!room.room_code, `allocate room (${room.room_code})`);
 
 const host = await open(`${wsBase}/room/${room.room_code}`);
 send(host, 'create_room', { username: 'host-user' });
+check((await waitFor(host, 'error'))?.payload?.code === 'forbidden', 'creation without allocation token rejected');
+host.inbox.length = 0;
+send(host, 'create_room', { username: 'host-user', creation_token: room.creation_token });
 const created = await waitFor(host, 'room_created');
 check(!!created?.payload?.session_token, 'room_created returns session token');
 check(created?.payload?.room_code === room.room_code, 'room code matches allocation');
@@ -120,24 +123,32 @@ send(host, 'playback_action', { action: 'play', position: 999, server_time: Date
 const onGuest = await waitFor(guest, 'sync_playback');
 check(onGuest?.payload?.from_user_id === hostId, 'member sees from_user_id = host');
 
+// Reject invalid state before the valid track change.
+host.inbox.length = 0;
+send(host, 'playback_action', {action:'sync_queue',queue:Array(51).fill({})});
+check((await waitFor(host,'error'))?.payload?.code === 'bad_action','oversized queue rejected');
+host.inbox.length = 0;
+send(host, 'playback_action', {action:'seek',position:-10});
+check((await waitFor(host,'error'))?.payload?.code === 'bad_action','invalid seek rejected');
 // Track changes carry the metadata the player needs to actually load a song.
 guest.inbox.length = 0;
 send(host, 'playback_action', {
   action: 'change_track',
-  track_id: 'yt-abc123',
+  track_id: 'dQw4w9WgXcQ',
   position: 0,
   server_time: Date.now(),
-  track_info: { id: 'yt-abc123', title: 'Test Song', artist: 'Test Artist', duration: 180000 },
+  track_info: { id: 'dQw4w9WgXcQ', title: 'Test Song', artist: 'Test Artist', duration: 180000, stream_url:'https://example.invalid/private' },
 });
 const track = await waitFor(guest, 'sync_playback');
-check(track?.payload?.track_info?.id === 'yt-abc123', 'change_track relays track_info');
+check(track?.payload?.track_info?.id === 'dQw4w9WgXcQ', 'change_track relays track_info');
 check(track?.payload?.track_info?.title === 'Test Song', 'track title survives');
+check(track?.payload?.track_info?.stream_url === undefined, 'untrusted media URL stripped');
 
 // The server must also hold it in room state, or a late joiner gets silence.
 guest.inbox.length = 0;
 send(guest, 'request_sync');
 const state = await waitFor(guest, 'sync_state');
-check(state?.payload?.current_track?.id === 'yt-abc123', 'current_track persisted in room state');
+check(state?.payload?.current_track?.id === 'dQw4w9WgXcQ', 'current_track persisted in room state');
 check(state?.payload?.room_code === room.room_code, 'sync_state includes room identity');
 check(state?.payload?.host_id === hostId && state?.payload?.users?.length === 2, 'sync_state includes membership');
 check(state?.payload?.is_playing === true, 'is_playing persisted in room state');

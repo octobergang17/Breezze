@@ -57,7 +57,7 @@ function generateCode(): string {
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   });
 }
 
@@ -95,11 +95,12 @@ export default {
             method: 'POST',
           });
           if (probe.ok) {
-            return json({ room_code: code });
+            const allocation = await probe.json<{creation_token:string}>();
+            return json({ room_code: code, creation_token: allocation.creation_token });
           }
-        } catch (e) {
-          console.error('claim failed', code, String(e), (e as Error)?.stack);
-          return json({ error: 'claim_failed', detail: String(e) }, 500);
+        } catch {
+          console.error('room allocation failed');
+          return json({ error: 'claim_failed' }, 500);
         }
       }
       return json({ error: 'could_not_allocate_room' }, 503);
