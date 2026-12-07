@@ -282,3 +282,28 @@ test("BitChord-inspired Data Saver chooses lower bitrate for the actual player",
   expect(served[0]).toBe(low);
   expect(served).not.toContain(high);
 });
+
+test("prefer lossless selects explicit PCM over an unknown WAV container in actual playback",async({page})=>{
+  const id="dQw4w9WgXcQ",unknown="https://qa.googlevideo.com/unknown-tone.wav",pcm="https://qa.googlevideo.com/pcm-tone.wav";
+  const served=[];
+  await page.addInitScript(()=>{localStorage.setItem("breezze.v8.data-saver","off");localStorage.setItem("breezze.v1.prefer-lossless","true");});
+  await page.route("https://qa.googlevideo.com/*-tone.wav",route=>{
+    served.push(route.request().url());return route.fulfill({contentType:"audio/wav",body:ownToneWav()});
+  });
+  await page.route("**/api/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    const payload=path.endsWith("/search")?[{videoId:id,title:"Lossless Tone",artists:[{name:"QA"}]}]:
+      path.endsWith("/playback/"+id)?{videoId:id,mode:"ytmusicapi_direct",status:"OK",
+        audio:{url:unknown,mimeType:"audio/wav",bitrate:256000},
+        audioOptions:[{url:unknown,mimeType:"audio/wav",bitrate:256000},{url:pcm,mimeType:'audio/wav; codecs="1"',bitrate:256000}]}:[];
+    return route.fulfill({json:payload});
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.locator("#music-search").fill("Lossless Tone");
+  await page.getByRole("button",{name:"Play Lossless Tone by QA"}).first().click();
+  await expect.poll(()=>page.locator(".player audio").evaluate(el=>el.currentTime)).toBeGreaterThan(.5);
+  expect(served[0]).toBe(pcm);expect(served).not.toContain(unknown);
+});
