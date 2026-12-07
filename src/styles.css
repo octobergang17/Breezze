@@ -1204,3 +1204,13 @@
   .breezze-experience .skeleton{animation:none!important;background:#242424}
 }
 .breezze-experience.reduce-motion .skeleton{animation:none!important;background:#242424}
+
+/* Word-synchronized lyrics: only source-provided timestamps drive fill. */
+.lyric-lines .lyric-word{white-space:pre-wrap;color:inherit}
+.lyric-lines .current-line .lyric-word{color:rgba(255,255,255,.52);text-shadow:none}
+.lyric-lines .current-line .lyric-word[data-word-state="complete"]{color:#fff}
+@supports (background-clip:text){
+  .lyric-lines .current-line .lyric-word[data-word-state="active"]{background:linear-gradient(90deg,#fff var(--lyric-word-progress),rgba(255,255,255,.52) var(--lyric-word-progress));background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+}
+.lyric-lines .background-vocal{font-size:.78em;font-style:italic}
+@media(forced-colors:active){.lyric-lines .current-line .lyric-word[data-word-state="active"]{background:none;color:Highlight;-webkit-text-fill-color:Highlight}}
