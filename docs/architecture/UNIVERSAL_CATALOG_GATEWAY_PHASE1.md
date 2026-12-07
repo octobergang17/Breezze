@@ -19,3 +19,7 @@ The active Breezze application is React/TypeScript with Capacitor and Tauri, bac
 4. Add network-storage adapters for user-owned media and other approved open sources. Preserve the current no-Audius policy and provider restrictions.
 
 No new media provider, credentials, commercial playback entitlement or native-device claim is introduced by this change.
+
+## Compatibility migration (implemented)
+
+Favorites, history, saved playlist tracks, and Recap metadata now dual-write canonical recording IDs alongside unchanged legacy source keys. The local/cloud sanitizer derives identity from the actual validated source key on import, so forged IDs cannot link unrelated recordings. Profile-scoped reference maps are derived from retained records, playlist references, pins and listening signals, not separately stored: history clearing leaves no shadow mapping. Old version-2 documents and rollback clients retain the original keys. No database schema change or local-file metadata sync is introduced. Full canonical key migration, cloud size acceptance and verified multi-source links remain open.
