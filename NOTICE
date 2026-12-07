@@ -22,3 +22,11 @@ See tools/third_party/convx/NOTICE for upstream third-party credits.
 ## Distribution
 
 When conveying compiled application builds, include applicable notices and satisfy GPL-3.0 corresponding-source obligations for the exact build, including relevant build scripts and installation information where required. Distribution-platform terms must not impose incompatible restrictions. The existing release freeze remains active pending acceptance and distribution compliance review. No music rights, service credentials or media redistribution rights are granted by these software licenses.
+
+## BitChord
+
+Upstream: https://github.com/kushagrasinghx/BitChord
+Revision: 06b658585891248bb7dafa117000b22540a96673
+License: GPL-3.0. Copyright BitChord contributors.
+
+- src/domain/playbackRecovery.ts: connection quality request adapted from app/src/main/java/com/music/bitchord/data/sources/SourceResolver.kt, modified 2026-12-07 for Breezze's authorized formats and soft bitrate preference.
