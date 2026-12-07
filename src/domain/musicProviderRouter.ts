@@ -1,4 +1,5 @@
 import type { Track } from "../api/ytmusic.ts";
+import {canRecoverIndependentAudio} from "./gatewayErrors.ts";
 import { isArchiveTrackId, isCommonsTrackId, isCatalogTrackId } from "./providerTrackId.ts";
 import { transportCandidates, type PlaybackFormats, type TransportCandidate } from "./playbackRecovery.ts";
 
@@ -66,27 +67,46 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         return {provider:commons?"wikimedia_commons":"internet_archive", mode, options:transportCandidates(info, canDecode, mode), stage:"primary",...expiry(info,startedAt)};
       }
       if (!isCatalogTrackId(id)) throw new Error("Invalid track");
-      let info = mode === "video" ? await deps.youtube.video(id, signal)
-        : stage === "open-audio" ? await deps.youtube.openAudio(id, signal)
-        : await deps.youtube.playback(id, stage === "catalog-only", signal);
+      // The independent provider is allowed to recover a transient upstream
+      // outage, not an authentication, permission, quota or malformed response.
+      // Every attempt retains the same catalog ID and request cancellation.
+      if(mode==="video"){
+        const info=await deps.youtube.video(id,signal);
+        signal?.throwIfAborted();
+        return {provider:"ytmusic",mode,options:transportCandidates(info,canDecode,mode),stage,...expiry(info,startedAt)};
+      }
+      let primaryFailure:unknown;
+      if(stage!=="open-audio"){
+        const attempt=async(catalogOnly:boolean)=>{
+          try{
+            const info=await deps.youtube.playback(id,catalogOnly,signal);
+            signal?.throwIfAborted();
+            return info;
+          }catch(error){
+            signal?.throwIfAborted();
+            if(!canRecoverIndependentAudio(error))throw error;
+            primaryFailure=error;
+            return null;
+          }
+        };
+        let info=await attempt(stage==="catalog-only");
+        let options=info?transportCandidates(info,canDecode,mode):[];
+        if(info&&stage==="primary"&&info.mode==="publisher_audio"&&!options.length){
+          stage="catalog-only";
+          info=await attempt(true);
+          options=info?transportCandidates(info,canDecode,mode):[];
+        }
+        if(info&&options.length)
+          return {provider:"ytmusic",mode,options,stage,...expiry(info,startedAt)};
+      }
+      // One independent, rights-checked attempt. A metadata match alone is
+      // not an authorization to stream; the gateway remains the authority.
       signal?.throwIfAborted();
-      let options = transportCandidates(info, canDecode, mode);
-      if (mode === "audio" && stage === "primary" && info.mode === "publisher_audio" && !options.length) {
-        info = await deps.youtube.playback(id, true, signal);
-        signal?.throwIfAborted();
-        options = transportCandidates(info, canDecode, mode);
-        stage = "catalog-only";
-      }
-      // A metadata result without a decodable audio transport is not playable.
-      // Try the existing rights-checked, exact-recording lookup once before
-      // reporting unavailability. Never silently switch to video or another song.
-      if (mode === "audio" && stage !== "open-audio" && !options.length) {
-        info = await deps.youtube.openAudio(id, signal);
-        signal?.throwIfAborted();
-        options = transportCandidates(info, canDecode, mode);
-        stage = "open-audio";
-      }
-      return {provider:"ytmusic", mode, options, stage,...expiry(info,startedAt)};
+      const info=await deps.youtube.openAudio(id,signal);
+      signal?.throwIfAborted();
+      const options=transportCandidates(info,canDecode,mode);
+      if(!options.length&&primaryFailure)throw primaryFailure;
+      return {provider:"ytmusic",mode,options,stage:"open-audio",...expiry(info,startedAt)};
     },
   };
 }
