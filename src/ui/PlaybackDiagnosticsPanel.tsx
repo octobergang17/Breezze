@@ -23,7 +23,9 @@ export function PlaybackDiagnosticsPanel({diagnostics}: {diagnostics: PlaybackDi
             <li>Player starts: {row.starts}</li>
             <li>Tap to start average: {row.averageTapToStartMs === null ? "Not measured" : `${row.averageTapToStartMs} ms (${row.tapSamples} starts)`}</li>
             <li>Buffering after start: {row.bufferCount} events, {(row.bufferTotalMs/1000).toFixed(1)} s measured</li>
-            <li>Failures: {row.failures.resolve} to resolve, {row.failures.media} player errors, {row.failures.blocked} blocked</li>
+            <li>Terminal failures: {row.failures.resolve} to resolve, {row.failures.media} player errors, {row.failures.blocked} blocked</li>
+            <li>Automatic retries: {row.retryMediaErrors} player errors, {row.retryBlocks} blocked</li>
+            <li>Recovery player starts: {row.recoveryStarts}</li>
             <li>Autoplay needed a tap: {row.autoplayInterventions}</li>
           </ul>
         </li>)}
