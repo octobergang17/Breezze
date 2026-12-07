@@ -187,3 +187,14 @@ test("cancellation and video failure remain terminal; open-audio failure is not 
   await assert.rejects(router.resolve({...request,id:YT,stage:"open-audio"}),GatewayHttpError);
   assert.equal(attempts,1);
 });
+
+test("publisher expiry limits prefetched playback while expired grants are excluded",async()=>{
+  const {deps,router}=setup();
+  const future=Date.now()+60000;
+  deps.youtube.playback=async()=>({mode:"publisher_audio",publisherAudio:{...credits,expiresAt:Date.now()-1000},publisherAudioOptions:[{...credits,url:"https://mirror.example/song.mp3",expiresAt:future}]});
+  const resolved=await router.resolve({...request,id:YT});
+  assert.equal(resolved.provider,"ytmusic");
+  if(resolved.provider!=="ytmusic")throw Error("Unexpected provider");
+  assert.equal(resolved.options.length,1);
+  assert.equal(resolved.expiresAt,future);
+});
