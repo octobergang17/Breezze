@@ -51,6 +51,7 @@ import { nextCandidate, restoreQueue, preparedAudioFresh,
   audioQualityRequest, type TransportCandidate } from "./domain/playbackRecovery";
 import { YouTubePlayer, warmYouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { loadSpatialMode, saveSpatialMode, spatialAudioSupported } from "./player/spatialAudio";
+import {EqualizerPreferences,useEqualizerPreferences} from "./ui/EqualizerPreferences";
 import { AutoMixTransition } from "./player/autoMixTransition";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
 import { type Shelf, type Track, type CatalogCard, type CatalogCategory,
@@ -246,6 +247,7 @@ export function App() {
   const network = useNetworkPreferences();
   const [library, setLibrary] = useState<LocalLibrary>(loadLibrary);
   const profile = currentProfile(library);
+  const equalizer=useEqualizerPreferences(profile.id);
   const [availability, setAvailability] = useState<Map<string, Availability>>(() => new Map());
   const [checkingAudio, setCheckingAudio] = useState<string | null>(null);
   const [checkMessage, setCheckMessage] = useState("");
@@ -2509,6 +2511,7 @@ export function App() {
               if(mode==="off"||mode==="wide"||mode==="orbit"){saveSpatialMode(mode);setSpatialMode(mode);}
             }}><option value="off">Off</option><option value="wide">Wide stereo</option>
               <option value="orbit">Orbit</option></select></label>}
+          {spatialAudioSupported()&&<EqualizerPreferences {...equalizer}/>}
           <div className="interests-settings">
             <h3>Favorite genres</h3>
             <p>Choose up to four genres for your recommendations.</p>
@@ -2690,7 +2693,7 @@ export function App() {
               }}/>
           : playerId && activeCandidate?.stream
             ? <YTMusicStreamPlayer ref={player} key={playerId+"-"+session.requestId+"-"+activeCandidate.key}
-                stream={activeCandidate.stream} transition={transition}
+                stream={activeCandidate.stream} transition={transition} equalizerSettings={equalizer.settings}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} autoPlay={startIntent.current}
                 volume={volume} artwork={active.artwork}
                 onSignal={signal=>{

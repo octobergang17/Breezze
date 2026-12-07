@@ -10,6 +10,8 @@
  * play without CORS but would output silence if routed through Web Audio.
  */
 
+import {createEqualizerChain,equalizerActive,normalizeEqualizer,type EqualizerSettings} from "./equalizer.ts";
+
 export type SpatialMode = "off" | "wide" | "orbit";
 
 export interface SpatialAudioHandle {
@@ -63,6 +65,7 @@ export function isLocalSpatialAudioSource(source: string, pageOrigin: string): b
 export function attachSpatialAudio(
   element: HTMLMediaElement,
   initialMode: SpatialMode = loadSpatialMode(),
+  equalizer:EqualizerSettings=normalizeEqualizer(null),
 ): SpatialAudioHandle {
   let mode: SpatialMode = initialMode;
   let enabled = mode !== "off";
@@ -70,6 +73,8 @@ export function attachSpatialAudio(
   let source: MediaElementAudioSourceNode | null = null;
   let panner: PannerNode | null = null;
   let gain: GainNode | null = null;
+  let eq:ReturnType<typeof createEqualizerChain>|null=null;
+  let routedSpatial:boolean|null=null;
   let orbitTimer: number | null = null;
   let active = false;
   let disposed = false;
@@ -101,7 +106,12 @@ export function attachSpatialAudio(
   }
 
   function applyMode() {
-    if (!panner || !gain) return;
+    if (!panner || !gain || !source) return;
+    const spatial=enabled&&mode!=="off";
+    const upstream=eq?.output??source;
+    if(routedSpatial!==spatial){
+      upstream.disconnect();upstream.connect(spatial?panner:gain);routedSpatial=spatial;
+    }
     if (!enabled || mode === "off") {
       stopOrbit();
       panner.positionX.value = 0;
@@ -139,8 +149,9 @@ export function attachSpatialAudio(
       panner.coneInnerAngle = 360;
       panner.coneOuterAngle = 360;
       gain = ctx.createGain();
+      if(equalizerActive(equalizer))eq=createEqualizerChain(ctx,equalizer);
       source = ctx.createMediaElementSource(element);
-      source.connect(panner);
+      if(eq)source.connect(eq.input);
       panner.connect(gain);
       gain.connect(ctx.destination);
       active = true;
@@ -161,6 +172,8 @@ export function attachSpatialAudio(
   function disposeGraph() {
     stopOrbit();
     try { source?.disconnect(); } catch { /* */ }
+    try { eq?.dispose(); } catch { /* */ }
+    eq=null;routedSpatial=null;
     try { panner?.disconnect(); } catch { /* */ }
     try { gain?.disconnect(); } catch { /* */ }
     source = null;
@@ -173,7 +186,7 @@ export function attachSpatialAudio(
   }
 
   // Lazy connect on first non-off mode so we don't grab the element unnecessarily.
-  if (enabled && mode !== "off") {
+  if ((enabled && mode !== "off") || equalizerActive(equalizer)) {
     connect();
   }
 
