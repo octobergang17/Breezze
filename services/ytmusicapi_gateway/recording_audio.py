@@ -121,7 +121,7 @@ def search_publisher_recordings(grants: dict[str, RecordingGrant] | None, query:
     from .core import search_text
 
     def words(value):
-        return re.findall(r"[^\\W_]+", unicodedata.normalize("NFKC", value).casefold())
+        return re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", value).casefold())
 
     terms = words(search_text(query))
     if not terms:
