@@ -48,3 +48,7 @@ Upstream GPL-3.0: https://github.com/kushagrasinghx/BitChord/tree/06b65858589124
 ## Convx Cupertino motion (Apache-2.0)
 
 Original `CupertinoTween.kt` copied from Convx revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, core/hig/src/commonMain/kotlin/zone/ien/hig/CupertinoTween.kt, with the original Apache-2.0 header and license in third_party/convx-cupertino-motion. Copyright (c) 2023–2024 Compose Cupertino project and open source contributors; (c) 2025 Scott Lanoue; (c) 2026 IENGROUND of IENLAB. The web stylesheet applies the original 400 ms duration and cubic Bézier curve to Breezze cards. No Kotlin runtime or proprietary Apple assets included.
+
+## BitChord backend request sharing
+
+- services/ytmusicapi_gateway/shared_calls.py: adaptation of app/src/main/java/com/music/bitchord/data/sources/module/SharedCalls.kt at revision 06b658585891248bb7dafa117000b22540a96673, GPL-3.0. Copyright BitChord contributors; modified 2026-12-07 for Python HTTP threads, bounded waiters and public metadata only. Completed TTL cache remains separate.
