@@ -20,7 +20,7 @@ from .public_cache import PublicMetadataCache
 from .shared_calls import PublicSharedCalls
 from .discovery_jobs import DiscoveryRefreshQueue
 from .operations import RequestBudget, RedisRequestBudget, QuotaUnavailable, CircuitBreaker, CircuitOpen, request_event
-from .recording_audio import RecordingGrant, load_recording_grants
+from .recording_audio import RecordingGrant, load_recording_grants, search_publisher_recordings
 from .sentry_optional import init_sentry, capture_gateway_error
 from .identity import SupabaseIdentity, AuthUnavailable
 
@@ -71,6 +71,7 @@ def dispatch(source: YTMusicSource, target: str, *,
             "/v1/catalog-status": frozenset(),
             "/v1/search": frozenset(("q", "filter", "page", "pageSize")),
             "/v1/open-tracks/search": frozenset(("q", "rights", "page", "pageSize")),
+            "/v1/publisher-tracks/search": frozenset(("q",)),
             "/v1/external-tracks/search": frozenset(("q", "page", "pageSize")),
             "/v1/suggestions": frozenset(("q",)),
             "/v1/home": frozenset(("limit",)),
@@ -107,6 +108,8 @@ def dispatch(source: YTMusicSource, target: str, *,
             if cache_stats is not None:
                 payload["metadataCache"] = cache_stats
             return 200, payload
+        if uri.path == "/v1/publisher-tracks/search":
+            return 200, {"catalog": "publisher-authorized", "recordings": search_publisher_recordings(recording_grants, one("q"))}
         if uri.path.startswith("/v1/external-tracks/"):
             if external_source is None:
                 return 404, {"error": "External catalog not enabled"}
@@ -469,6 +472,8 @@ def make_handler(source: YTMusicSource, *,
             elif (account_code := account_status(self.headers.get("X-Breezze-Session"))):
                 status = account_code
                 result = {"error": {401: "Sign in to continue.", 429: "Account request limit reached. Retry shortly.", 503: "Account verification temporarily unavailable."}[status]}
+            elif path == "/v1/publisher-tracks/search":
+                status, result = dispatch(source, self.path, recording_grants=recording_grants)
             elif (self.path.startswith("/v1/playback/") and
                   (master := publisher_playback(recording_grants, self.path[len("/v1/playback/"):]))):
                 status, result = 200, master

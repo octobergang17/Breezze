@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +34,8 @@ class RecordingGrant:
     license_url: str
     expires_at: datetime | None
     alternates: tuple[RecordingGrant, ...] = ()
+    title: str | None = None
+    artist: str | None = None
 
     def descriptor(self) -> dict | None:
         if self.expires_at and datetime.now(timezone.utc) >= self.expires_at:
@@ -63,9 +66,14 @@ def _source_grant(row: dict, alternates: tuple[RecordingGrant, ...] = ()) -> Rec
         end = datetime.fromisoformat(expires.replace("Z", "+00:00"))
         if end.tzinfo is None:
             raise ValueError("Expected an expiry with a time zone")
+    title, artist = row.get("title"), row.get("artist")
+    if title is not None or artist is not None:
+        if not all(isinstance(value, str) and 1 <= len(value.strip()) <= 240 for value in (title, artist)):
+            raise ValueError("Invalid recording discovery metadata")
+        title, artist = title.strip(), artist.strip()
     return RecordingGrant(url, mime, credit.strip(),
                            public_https(row.get("sourceUrl")),
-                           public_https(row.get("licenseUrl")), end, alternates)
+                           public_https(row.get("licenseUrl")), end, alternates, title, artist)
 
 
 def load_recording_grants(path: str | None) -> dict[str, RecordingGrant]:
@@ -102,3 +110,35 @@ def load_recording_grants(path: str | None) -> dict[str, RecordingGrant]:
             raise ValueError("Duplicate recording source")
         grants.update(dict.fromkeys(videos, grant))
     return grants
+
+
+def search_publisher_recordings(grants: dict[str, RecordingGrant] | None, query: str) -> list[dict]:
+    """Discover only explicitly described, currently authorized masters.
+
+    Uses operator metadata, never filenames, arbitrary URLs or fuzzy song substitution.
+    Multiple catalog aliases for one approved master yield one recording.
+    """
+    from .core import search_text
+
+    def words(value):
+        return re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", value).casefold())
+
+    terms = words(search_text(query))
+    if not terms:
+        return []
+    matches = []
+    seen = set()
+    now = datetime.now(timezone.utc)
+    for video, grant in (grants or {}).items():
+        if not grant.title or not grant.artist or id(grant) in seen:
+            continue
+        seen.add(id(grant))
+        if not any(source.expires_at is None or source.expires_at > now for source in (grant, *grant.alternates)):
+            continue
+        haystack = set(words(grant.title + " " + grant.artist))
+        if all(term in haystack for term in terms):
+            matches.append({"videoId": video, "title": grant.title, "artists": [{"name": grant.artist}],
+                            "resultType": "song"})
+        if len(matches) >= 24:
+            break
+    return matches

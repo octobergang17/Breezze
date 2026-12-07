@@ -321,6 +321,14 @@ export async function searchSongsPage(query:string,page:number,signal?:AbortSign
   const result=readSearchPage(await getJson(searchPath(query,page,"songs"),signal),page);
   return {...result,items:tracksFrom(result.items)};
 }
+/** Independently searchable, operator-approved masters. No stream URLs in search. */
+export async function searchPublisherTracks(query:string,signal?:AbortSignal):Promise<Track[]> {
+  const text=query.trim();
+  if(!text||text.length>120)return [];
+  const raw=object(await getJson("/v1/publisher-tracks/search?q="+encodeURIComponent(text),signal));
+  if(raw?.catalog!=="publisher-authorized"||!Array.isArray(raw.recordings))throw new Error("Invalid publisher catalog response");
+  return tracksFrom(raw.recordings,24);
+}
 export async function searchSongs(query: string, signal?: AbortSignal): Promise<Track[]> {
   if (!query.trim()) return [];
   return tracksFrom(await getJson("/v1/search?filter=songs&q=" + encodeURIComponent(query.trim()), signal));

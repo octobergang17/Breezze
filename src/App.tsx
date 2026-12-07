@@ -427,6 +427,7 @@ export function App() {
   const [openMatches,setOpenMatches]=useState<{
     key:string; sources:Partial<Record<OpenSearchSource,{status:"loading"|"ready"|"unavailable";tracks:Track[];nextPage?:number|null;hasMore?:boolean;moreLoading?:boolean;moreError?:boolean}>>;
   }>({key:"",sources:{}});
+  const [publisherMatches,setPublisherMatches]=useState<{key:string;status:"loading"|"ready"|"unavailable";tracks:Track[]}>({key:"",status:"loading",tracks:[]});
   const [searchResults, setSearchResults] = useState<Track[]>([]);
   const [catalogResults, setCatalogResults] = useState<CatalogCard[]>([]);
   const [artistResults, setArtistResults] = useState<CatalogCard[]>([]);
@@ -495,12 +496,14 @@ export function App() {
   const allSongSearch=searchProvider==="all"&&category==="songs";
   const currentOpenSources=useMemo<typeof openMatches.sources>(()=>
     openMatches.key===searchKey?openMatches.sources:{},[openMatches,searchKey]);
-  const openSearchPending=allSongSearch&&OPEN_SEARCH_SOURCES.some(source=>
-    !currentOpenSources[source]||currentOpenSources[source]?.status==="loading");
+  const publisherTracks=useMemo(()=>allSongSearch&&publisherMatches.key===searchKey?publisherMatches.tracks:[],[allSongSearch,publisherMatches,searchKey]);
+  const publisherIds=useMemo(()=>new Set(publisherTracks.map(track=>track.id)),[publisherTracks]);
+  const openSearchPending=allSongSearch&&(publisherMatches.key!==searchKey||publisherMatches.status==="loading"||OPEN_SEARCH_SOURCES.some(source=>
+    !currentOpenSources[source]||currentOpenSources[source]?.status==="loading"));
   const visibleSongs=useMemo(()=>allSongSearch
-    ? unifiedCatalogTracks(searchReady?searchResults:[],
+    ? unifiedCatalogTracks(appendDistinct(publisherTracks,searchReady?searchResults:[]),
       currentOpenSources.internet_archive?.tracks??[],currentOpenSources.wikimedia_commons?.tracks??[])
-    : searchResults,[allSongSearch,searchReady,searchResults,currentOpenSources]);
+    : searchResults,[allSongSearch,searchReady,searchResults,currentOpenSources,publisherTracks]);
   const showSearchLoading=hasSearch&&(!searchReady||searching)&&
     !(allSongSearch&&visibleSongs.length);
   const visibleSuggestions=searchFocused&&dismissedSuggestions!==searchQuery&&
@@ -974,6 +977,7 @@ export function App() {
     setSearchError(null);setSearchMoreError(null);setSearchNextPage(null);
     setSearchMoreLoading(false);
     setOpenMatches({key:"",sources:{}});
+    setPublisherMatches({key:"",status:"loading",tracks:[]});
     if(!hasSearch){setSearching(false);return;}
     const controller=new AbortController();
     const {signal}=controller;
@@ -1038,6 +1042,12 @@ export function App() {
         setOpenMatches({key:searchKey,sources:{
           internet_archive:{status:"loading",tracks:[]},wikimedia_commons:{status:"loading",tracks:[]},
         }});
+        setPublisherMatches({key:searchKey,status:"loading",tracks:[]});
+        void musicProviders.metadata.searchPublisherTracks(searchQuery,signal).then(tracks=>{
+          if(!signal.aborted)setPublisherMatches({key:searchKey,status:"ready",tracks});
+        }).catch(()=>{
+          if(!signal.aborted)setPublisherMatches({key:searchKey,status:"unavailable",tracks:[]});
+        });
         loadArchiveNext();
         loadCommonsNext();
       }
@@ -2089,6 +2099,7 @@ export function App() {
         {hasSearch&&searchProvider==="all"&&category==="songs"&&openMatches.key===searchKey&&
           <section className="vertical-results" aria-label="Catalog availability">
             <p className="search-source-note">Results from multiple catalogs. Different recordings keep their own identities.</p>
+            {publisherMatches.key===searchKey&&publisherMatches.status==="unavailable"&&<p className="search-source-note">Publisher catalog couldn’t be reached. Other sources can still return music.</p>}
             {OPEN_SEARCH_SOURCES.map(source=>{
               const result=openMatches.sources[source];
               if(!result)return null;
@@ -2118,7 +2129,8 @@ export function App() {
           ? <LoadingRows label="Searching live music results"/>
           : <LoadingCards label="Searching live music results" circular={category==="artists"}/>):<>
           {category==="songs"?<div className="vertical-results">
-            <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"Songs · All sources":"Songs"}</h2>{visibleSongs.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
+            {publisherTracks.length>0&&<section aria-label="Publisher-authorized recordings"><h2>Publisher-authorized recordings</h2><p className="search-source-note">Independent licensed sources. Playback depends on the media host and your device.</p>{publisherTracks.map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id} onPlay={song=>void play(song,0,false,visibleSongs)} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)} onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}</section>}
+            <h2>{searchProvider==="wikimedia_commons"?"Commons recordings":searchProvider==="internet_archive"?"Open-licensed music":searchProvider==="all"?"Songs · All sources":"Songs"}</h2>{visibleSongs.filter(track=>!publisherIds.has(track.id)).map(track=><TrackRow key={track.id} track={track} active={active?.id===track.id}
               onPlay={song=>void play(song,0,false,visibleSongs)} onCheck={checkAudio} checking={checkingAudio===track.id} liked={likedIds.has(track.id)}
               onLike={t=>apply(l=>toggleFavorite(l,t))}/>)}
             <p className="audio-check-message" role="status">{checkMessage}</p>
