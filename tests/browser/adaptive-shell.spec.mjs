@@ -678,3 +678,17 @@ test("a playing song has a large square cover and keeps playback when minimized"
   await expect(player).toHaveCount(0);
   expect(await media.evaluate((element,original)=>element===original&&!element.paused,sameElement)).toBe(true);
 });
+
+test("Convx Cupertino timing is active on real catalog artwork and respects reduced motion",async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await installMockCatalog(page);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  const image=page.locator(".music-card-main .artwork img, .catalog-art>img").first();
+  await expect(image).toBeVisible();
+  await expect(image).toHaveCSS("transition-duration","0.4s");
+  await expect(image).toHaveCSS("transition-timing-function",/cubic-bezier\(0\.2833, 0\.99, 0\.31833, 0\.99\)/);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await expect(image).toHaveCSS("transition-property","none");
+  await assertNoDocumentOverflow(page);
+});
