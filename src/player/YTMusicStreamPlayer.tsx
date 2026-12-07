@@ -3,6 +3,7 @@ import { ArtworkImage } from "../ui/ArtworkImage";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { MediaDescriptor } from "../api/ytmusic";
 import type { YouTubePlayerHandle, YouTubePlayerSignal } from "./YouTubePlayer";
+import { normalizePlaybackRate } from "../domain/playbackRate";
 import { clampPlayerVolume } from "../domain/playerVolume";
 import { attachSpatialAudio, isLocalSpatialAudioSource, loadSpatialMode, type SpatialAudioHandle } from "./spatialAudio";
 
@@ -14,6 +15,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   startSeconds?: number;
   autoPlay?: boolean;
   volume?: number;
+  playbackRate?: number;
   artwork?: string | null;
   /** Opt-in spatial enhancement (Web Audio HRTF). Not Dolby Atmos. */
   spatialEnabled?: boolean;
@@ -23,7 +25,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   onAudioStart?: () => void;
   onSignal: (signal: YouTubePlayerSignal) => void;
 }>(function YTMusicStreamPlayer({
-  transition, stream, kind, startSeconds = 0, autoPlay = true, volume = 100, artwork, spatialEnabled = true, nativeAudioControls = false, audioLabel, onAudioStart, onSignal,
+  transition, stream, kind, startSeconds = 0, autoPlay = true, volume = 100, playbackRate = 1, artwork, spatialEnabled = true, nativeAudioControls = false, audioLabel, onAudioStart, onSignal,
 }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const initialAutoPlay=useRef(autoPlay);
@@ -39,6 +41,15 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   useEffect(() => {
     if (mediaRef.current) mediaRef.current.volume = clampPlayerVolume(volume) / 100;
   },[volume]);
+
+  useEffect(() => {
+    const element=mediaRef.current;
+    if(!element)return;
+    try{
+      element.playbackRate=kind==="audio"?normalizePlaybackRate(playbackRate):1;
+      element.preservesPitch=true;
+    }catch{/* Device may restrict playback speed. */}
+  },[playbackRate,kind,stream.url,spatialEnabled]);
 
   function playFailure(error: unknown): YouTubePlayerSignal {
     const type = error instanceof DOMException && error.name === "NotAllowedError"
@@ -167,7 +178,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       message: "This media file could not play on this device. Check the format or try another file.",
     });
     const handlers: [string, EventListener][] = [
-      ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["playing", playing],
+      ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["ratechange",timeUpdate], ["playing", playing],
       ["seeking",()=>signal({type:"SEEKING"})], ["seeked",timeUpdate], ["play",started],
       ["pause",paused], ["waiting",waiting], ["ended",ended], ["error",error],
     ];
