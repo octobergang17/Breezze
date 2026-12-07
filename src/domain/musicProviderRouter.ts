@@ -7,7 +7,7 @@ export type PlaybackProvider = SearchMusicProvider | "local";
 export type PlaybackStage = "primary" | "catalog-only" | "open-audio";
 type Kind = "audio" | "video";
 type CatalogSearch = (query: string, signal?: AbortSignal) => Promise<Track[]>;
-type CatalogPlayback = PlaybackFormats & { mode: string };
+type CatalogPlayback = PlaybackFormats & { mode: string; expiresInSeconds?:number|null };
 type LocalRecording = { entry: { id: string; kind: Kind; mimeType: string }; blob: Blob };
 type ResolverDeps = {
   isLocalId(id: string): boolean;
@@ -30,8 +30,15 @@ type ResolveRequest = {
 };
 type ResolvedPlayback = {
   provider: SearchMusicProvider; mode: Kind; options: TransportCandidate[];
-  stage: PlaybackStage;
+  stage: PlaybackStage; expiresAt?:number;
 } | { provider: "local"; mode: Kind; recording: LocalRecording; stage: "primary" };
+
+/** Conservative expiry from the beginning of resolution, not receipt time. */
+function expiry(info:CatalogPlayback,startedAt:number):{expiresAt?:number}{
+  const ttl=info.expiresInSeconds;
+  if(typeof ttl!=="number"||!Number.isFinite(ttl)||ttl<=0)return {};
+  return {expiresAt:startedAt+Math.min(ttl,86400)*1000};
+}
 
 /** Route by provider-owned ID; never send Archive or local IDs to YouTube. */
 export function createMusicProviderRouter(deps: ResolverDeps) {
@@ -43,6 +50,7 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
     },
     async resolve({id, profileId, mode, stage = "primary", signal, canDecode}: ResolveRequest): Promise<ResolvedPlayback> {
       signal?.throwIfAborted();
+      const startedAt=Date.now();
       if (deps.isLocalId(id)) {
         const recording = await deps.openLocal(id, profileId);
         signal?.throwIfAborted();
@@ -55,7 +63,7 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         const commons=isCommonsTrackId(id);
         const info = await (commons?deps.commons:deps.archive).playback(id, signal);
         signal?.throwIfAborted();
-        return {provider:commons?"wikimedia_commons":"internet_archive", mode, options:transportCandidates(info, canDecode, mode), stage:"primary"};
+        return {provider:commons?"wikimedia_commons":"internet_archive", mode, options:transportCandidates(info, canDecode, mode), stage:"primary",...expiry(info,startedAt)};
       }
       if (!isCatalogTrackId(id)) throw new Error("Invalid track");
       let info = mode === "video" ? await deps.youtube.video(id, signal)
@@ -78,7 +86,7 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         options = transportCandidates(info, canDecode, mode);
         stage = "open-audio";
       }
-      return {provider:"ytmusic", mode, options, stage};
+      return {provider:"ytmusic", mode, options, stage,...expiry(info,startedAt)};
     },
   };
 }
