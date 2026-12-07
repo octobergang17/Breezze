@@ -41,10 +41,11 @@ export async function openProgressiveNetworkAudio(adapter:NetworkStorageAdapter,
   const size=track.size,mime=networkAudioMime(track.path);
   if(adapter.protocol!=="webdav"||typeof size!=="number"||!Number.isSafeInteger(size)||size<=0||!mime)
     throw new Error("Progressive playback requires a known-size WebDAV audio file");
+  const total:number=size;
   const worker=await controllerFor(signal);
   signal.throwIfAborted();
   // Probe a single byte and verify the advertised total before publishing the URL.
-  const probe=await adapter.read(track.path,0,1,signal,size);
+  const probe=await adapter.read(track.path,0,1,signal,total);
   if(probe.byteLength!==1)throw new Error("Remote range support unavailable");
   signal.throwIfAborted();
   const token=crypto.randomUUID(),sw=navigator.serviceWorker;
@@ -69,12 +70,12 @@ export async function openProgressiveNetworkAudio(adapter:NetworkStorageAdapter,
       if(data?.type==="close"){close();return;}
       if(closed||reading||data?.type!=="read"||!Number.isSafeInteger(data.offset)||
          !Number.isSafeInteger(data.length)||data.offset<0||data.length<1||
-         data.length>MAX_READ_BYTES||data.offset>size-data.length){
+         data.length>MAX_READ_BYTES||data.offset>total-data.length){
         try{port.postMessage({type:"error"});}finally{close();}return;
       }
       reading=true;touch();
       try{
-        const bytes=await adapter.read(track.path,data.offset,data.length,controller.signal,size);
+        const bytes=await adapter.read(track.path,data.offset,data.length,controller.signal,total);
         if(closed)return;
         if(bytes.byteLength!==data.length)throw new Error("Incomplete media");
         const payload=bytes.slice().buffer;
@@ -83,7 +84,7 @@ export async function openProgressiveNetworkAudio(adapter:NetworkStorageAdapter,
         if(!closed){try{port.postMessage({type:"error"});}finally{close();}}
       }finally{reading=false;}
     };
-    port.postMessage({type:"descriptor",size,mime});
+    port.postMessage({type:"descriptor",size:total,mime});
   }
   sw.addEventListener("message",receive);
   return {url:new URL(PREFIX+token,location.origin).href,dispose(){
