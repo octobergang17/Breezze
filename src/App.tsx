@@ -38,7 +38,7 @@ import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { isOpenRecording,isCommonsTrackId } from "./domain/providerTrackId";
 import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
 import { musicProviders } from "./api/musicProviders";
-import {searchCommonsTracksPage,type CommonsCursor} from "./api/commons";
+import type {CommonsCursor} from "./api/commons";
 import { OPEN_SEARCH_SOURCES, unifiedCatalogTracks, type OpenSearchSource } from "./domain/federatedSearch";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
 import { inAppVideoAlternatives } from "./domain/inAppRecovery";
@@ -46,14 +46,14 @@ import { nextQueueCursor, resolveQueueCursor } from "./domain/queueCursor";
 import { clampPlayerVolume } from "./domain/playerVolume";
 import { bindMediaSessionActions, getMediaSession, updateMediaSessionMetadata,
   updateMediaSessionPosition, type MediaTransportControls } from "./domain/mediaSession";
-import { nextCandidate, restoreQueue,
+import { nextCandidate, restoreQueue, preparedAudioFresh,
   type TransportCandidate } from "./domain/playbackRecovery";
 import { YouTubePlayer, warmYouTubePlayer, type YouTubePlayerHandle } from "./player/YouTubePlayer";
 import { loadSpatialMode, saveSpatialMode, spatialAudioSupported } from "./player/spatialAudio";
 import { AutoMixTransition } from "./player/autoMixTransition";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
 import { getExploreFeed, getHome, getChartFeed, getRelated, getLyrics, getQueueContext, getArtistDetail, getAlbumDetail, getProviderPlaylistDetail, getSongRadio, getMoodCategories, getMoodShelves, getArtistMore,
-  searchSongs, searchCatalog, getSearchSuggestions, searchSongsPage, searchOpenTracksPage, searchCatalogPage, searchTasteSeed, type Shelf, type Track, type CatalogCard, type CatalogCategory,
+  searchCatalog, getSearchSuggestions, searchCatalogPage, searchTasteSeed, type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
@@ -281,7 +281,8 @@ export function App() {
     setCheckingAudio(track.id);
     try {
       const result = await musicProviders.resolve({id:track.id, profileId:profile.id, mode:"audio",
-        signal:controller.signal, canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime)});
+        signal:controller.signal, canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime),
+        codecConfidence:mime=>document.createElement("audio").canPlayType(mime)});
       if (controller.signal.aborted) return;
       const found = result.provider === "local" ? result.mode === "audio" : result.options.some(option=>option.mode === "audio");
       rememberAvailability(track.id, {audio:found ? "source" : "missing"});
@@ -544,7 +545,7 @@ export function App() {
   const [transition] = useState(() => new AutoMixTransition());
   const autoMixQueue = useRef(false);
   type Resolved = Awaited<ReturnType<typeof musicProviders.resolve>>;
-  const preparedNext = useRef<{id:string; request:number; result?:Resolved} | null>(null);
+  const preparedNext = useRef<{id:string; request:number; startedAt:number; result?:Resolved} | null>(null);
   useEffect(()=>()=>transition.stop(),[transition]);
   useEffect(()=>{if(profile.preferences.crossfade===false)transition.stop();},[transition,profile.preferences.crossfade]);
   const [resumeAt, setResumeAt] = useState(0);
@@ -890,7 +891,7 @@ export function App() {
   useEffect(() => {
     if (profile.mood === "All") { setMoodTracks([]); return; }
     const controller = new AbortController();
-    void searchSongs(profile.mood + " music", controller.signal).then(setMoodTracks)
+    void musicProviders.search("ytmusic",profile.mood + " music", controller.signal).then(setMoodTracks)
       .catch(() => { if (!controller.signal.aborted) setMoodTracks([]); });
     return () => controller.abort();
   }, [profile.mood]);
@@ -979,9 +980,9 @@ export function App() {
     const requestPage=async(number:number)=>{
       if(category==="songs"){
         const result=searchProvider==="ytmusic"||searchProvider==="all"
-          ? await searchSongsPage(searchQuery,number,signal)
+          ? await musicProviders.searchNumberPage("ytmusic",searchQuery,number,signal)
           : searchProvider==="internet_archive"
-            ? await searchOpenTracksPage(searchQuery,number,signal,publicDomainOnly)
+            ? await musicProviders.searchNumberPage("internet_archive",searchQuery,number,signal,publicDomainOnly)
             : {items:await musicProviders.search(searchProvider,searchQuery,signal,publicDomainOnly),nextPage:null};
         if(signal.aborted)return;
         setSearchResults(previous=>appendDistinct(number===1?[]:previous,result.items));
@@ -1005,7 +1006,7 @@ export function App() {
       if(signal.aborted||archivePaging||archiveNext===null)return;
       const number=archiveNext;
       archivePaging=true;updateOpen("internet_archive",row=>({...row,moreLoading:true,moreError:false}));
-      void searchOpenTracksPage(searchQuery,number,signal).then(page=>{
+      void musicProviders.searchNumberPage("internet_archive",searchQuery,number,signal).then(page=>{
         if(signal.aborted)return;
         archiveNext=page.nextPage;
         updateOpen("internet_archive",row=>({...row,status:"ready",tracks:appendDistinct(row.tracks,unifiedCatalogTracks([],page.items,[])),nextPage:archiveNext,moreLoading:false}));
@@ -1015,7 +1016,7 @@ export function App() {
     const loadCommonsNext=()=>{
       if(signal.aborted||commonsPaging||(commonsStarted&&commonsNext===null))return;
       commonsPaging=true;updateOpen("wikimedia_commons",row=>({...row,moreLoading:true,moreError:false}));
-      void searchCommonsTracksPage(searchQuery,commonsNext,signal).then(page=>{
+      void musicProviders.searchCommonsPage(searchQuery,commonsNext,signal).then(page=>{
         if(signal.aborted)return;
         commonsStarted=true;commonsNext=page.nextCursor;
         updateOpen("wikimedia_commons",row=>({...row,status:"ready",tracks:appendDistinct(row.tracks,unifiedCatalogTracks([],[],page.items)),
@@ -1318,6 +1319,7 @@ export function App() {
       const resolved = crossfade ?? await musicProviders.resolve({
         id:track.id, profileId:profile.id, mode, stage, signal:resolveController.signal,
         canDecode:(kind,mime)=>document.createElement(kind).canPlayType(mime)!=="",
+        codecConfidence:mime=>document.createElement("audio").canPlayType(mime),
       });
       if(requestId!==requestSeq.current || resolveController.signal.aborted)return;
       playbackRoute.current = {provider:resolved.provider, stage:resolved.stage};
@@ -1444,14 +1446,16 @@ export function App() {
       if (remaining > 0 && remaining <= 12) {
         const entry=preparedNext.current;
         if (!entry || entry.request!==emittedRequestId || entry.id!==next.id) {
-          const pending:{id:string;request:number;result?:Resolved} = {id:next.id,request:emittedRequestId};
+          const pending:{id:string;request:number;startedAt:number;result?:Resolved} = {id:next.id,request:emittedRequestId,startedAt:Date.now()};
           preparedNext.current=pending;
           void musicProviders.resolve({id:next.id,profileId:profile.id,mode:"audio",
             signal:playbackAbort.current?.signal,
             canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime),
+            codecConfidence:mime=>document.createElement("audio").canPlayType(mime),
           }).then(result=>{if(preparedNext.current===pending)pending.result=result;}).catch(()=>{});
         } else if (remaining<=3 && entry.result && entry.result.provider!=="local" &&
-                   entry.result.options[0]?.mode==="audio") {
+                   entry.result.options[0]?.mode==="audio" &&
+                   preparedAudioFresh(entry.startedAt,Date.now(),entry.result.expiresAt)) {
           const tail=player.current?.releaseAudioTail?.();
           if(tail){
             transition.begin(tail,volume);

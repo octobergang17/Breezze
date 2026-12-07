@@ -4,7 +4,8 @@ import { addLocalProfile, addPlaylistTrack, clearHistory, completeOnboarding,
   createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, emptyLibrary, followArtist, markActivityRead,
   recordPlay, recordListeningSignal, removePlaylistTrack, setPlaylistDescription, reorderPlaylistTrack, duplicatePlaylist, sanitizeLibrary, setPlaylistCover,
   setPreference, setPlaybackVolume, setPlaybackRepeat, setProfileName, setProfileAvatar, switchLocalProfile, toggleFavorite, toggleInterest,
-  toggleSpeedDialPin } from "./localLibrary.ts";
+  toggleSpeedDialPin, recordingReferences, legacyRecordingInProfile, recordRecap } from "./localLibrary.ts";
+import { recordingIdForLegacy } from "./recordingIdentity.ts";
 const song = { id: "dQw4w9WgXcQ", title: "From provider", artist: "Real artist", artwork: null };
 test("profile account switching isolates history, favorites and playlists", () => {
   const one = emptyLibrary();
@@ -275,4 +276,40 @@ test("playlist descriptions are bounded and edits cannot target another profile"
   assert.equal(duplicatePlaylist(state,id),state);
   assert.equal(setPlaylistDescription(state,id,"changed"),state);
   assert.equal(reorderPlaylistTrack(state,id,song.id,1),state);
+});
+
+test("dual-written identities survive old snapshots, tampering and profile switches",()=>{
+  const other={...song,id:"commons:123"};
+  let state=recordPlay(toggleFavorite(emptyLibrary(),song),song);
+  state=createPlaylist(state,"My mix");
+  const list=currentProfile(state).playlists[0].id;
+  state=addPlaylistTrack(state,list,other);
+  const canonical=recordingIdForLegacy(song.id)!;
+  assert.equal(currentProfile(state).favorites[0].recordingId,canonical);
+  assert.equal(currentProfile(state).history[0].recordingId,canonical);
+  assert.equal(currentProfile(state).savedTracks[0].recordingId,recordingIdForLegacy(other.id));
+  const tampered={...state,profiles:[{...currentProfile(state),favorites:[{...song,recordingId:recordingIdForLegacy(other.id)}],history:[song]}]};
+  state=sanitizeLibrary(tampered);
+  assert.equal(currentProfile(state).favorites[0].recordingId,canonical);
+  assert.equal(currentProfile(state).history[0].recordingId,canonical);
+  assert.deepEqual(currentProfile(state).playlists[0].trackIds,[other.id]);
+  assert.deepEqual(sanitizeLibrary(state),state);
+  assert.equal(legacyRecordingInProfile(currentProfile(state),canonical),song.id);
+  const original=state.activeId;
+  state=addLocalProfile(state,"Other listener");
+  assert.equal(recordingReferences(currentProfile(state)).size,0);
+  assert.equal(legacyRecordingInProfile(currentProfile(state),canonical),null);
+  state=switchLocalProfile(state,original);
+  assert.equal(recordingReferences(currentProfile(state)).size,2);
+});
+test("recap identity is backfilled without changing totals and clearing history leaves no shadow map",()=>{
+  const at=Date.now();let state=emptyLibrary();
+  state=recordRecap(state,state.activeId,song,{seconds:20,plays:1,firstAt:at-20000},at);
+  const canonical=recordingIdForLegacy(song.id)!;
+  const saved=sanitizeLibrary(state);
+  assert.equal(currentProfile(saved).recap?.[0].track.recordingId,canonical);
+  assert.equal(currentProfile(saved).recap?.reduce((sum,row)=>sum+row.seconds,0),20);
+  assert.equal(currentProfile(saved).recap?.reduce((sum,row)=>sum+row.plays,0),1);
+  assert.equal(recordingReferences(currentProfile(saved)).get(canonical),song.id);
+  assert.equal(recordingReferences(currentProfile(clearHistory(saved))).size,0);
 });

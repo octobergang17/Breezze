@@ -5,6 +5,7 @@ import {
   type RecapPlaylist,
 } from "./recapMetadata.ts";
 import { isCatalogTrackId } from "./providerTrackId.ts";
+import { recordingIdForLegacy } from "./recordingIdentity.ts";
 
 export interface RecapEntry {
   day: string;
@@ -77,6 +78,7 @@ export function sanitizeRecapRows(
             : row.firstAt,
         track: {
           id: row.track.id,
+          recordingId: recordingIdForLegacy(row.track.id)!,
           title: row.track.title.slice(0, 300),
           artist: row.track.artist.slice(0, 300),
           artwork,

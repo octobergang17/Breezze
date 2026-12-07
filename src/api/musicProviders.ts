@@ -1,15 +1,20 @@
-import { resolveCommonsTrack,searchCommonsTracks } from "./commons";
+import { resolveCommonsTrack,searchCommonsTracks,searchCommonsTracksPage } from "./commons";
 import { createMusicProviderRouter } from "../domain/musicProviderRouter";
+import { createUniversalCatalogGateway } from "../domain/universalCatalogGateway";
 import { isOfflineMediaId, openLocalMedia } from "../offline/offlineMedia";
 import {
   getOpenAudioPlayback, getOpenTrackPlayback, getPlayback,
-  getPlaybackOrGuest, searchOpenTracks, searchSongs,
+  getPlaybackOrGuest, searchOpenTracks, searchSongs, searchSongsPage, searchOpenTracksPage,
 } from "./ytmusic";
 
-export const musicProviders = createMusicProviderRouter({
+const providerRouter = createMusicProviderRouter({
   isLocalId:isOfflineMediaId,
   openLocal:openLocalMedia,
   youtube:{search:searchSongs, playback:getPlayback, video:getPlaybackOrGuest, openAudio:getOpenAudioPlayback},
   commons:{search:searchCommonsTracks,playback:resolveCommonsTrack},
   archive:{search:searchOpenTracks, playback:getOpenTrackPlayback},
+});
+
+export const musicProviders = createUniversalCatalogGateway(providerRouter,{
+  ytmusic:searchSongsPage,internet_archive:searchOpenTracksPage,wikimedia_commons:searchCommonsTracksPage,
 });

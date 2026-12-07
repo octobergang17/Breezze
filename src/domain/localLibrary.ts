@@ -1,10 +1,14 @@
 import { isCatalogTrackId } from "./providerTrackId.ts";
+import { withRecordingIdentity,recordingIdForLegacy,sourceForRecording,type RecordingId } from "./recordingIdentity.ts";
 /** Breezze local-first user metadata. No audio/video/catalog media is stored. */
 import type { ListeningKind, ListeningSignal } from "./recommendations";
 import { addRecapEntry, sanitizeRecapRows, recapDay, type RecapEntry } from "./recap.ts";
 import { recapMetadata, recapPlaylist, type RecapMetadata, type RecapPlaylist } from "./recapMetadata.ts";
 export interface LibraryTrack extends RecapMetadata {
+  /** Legacy source key remains playable by existing clients. */
   id: string;
+  /** Breezze-owned identity, dual-written and verified on import. */
+  recordingId?: RecordingId;
   title: string;
   artist: string;
   artwork: string | null;
@@ -175,7 +179,7 @@ export function toggleFavorite(library: LocalLibrary, track: LibraryTrack): Loca
     const isFavorite = p.favorites.some(t => t.id === track.id);
     return { ...p,
       favorites: isFavorite ? p.favorites.filter(t => t.id !== track.id)
-        : [track, ...p.favorites].slice(0, 400),
+        : [withRecordingIdentity(track), ...p.favorites].slice(0, 400),
       notices: isFavorite || !p.preferences.notificationsEnabled ? p.notices :
         [notice("Added " + track.title + " to Liked Songs"), ...p.notices].slice(0, 100) };
   });
@@ -226,7 +230,7 @@ export function toggleSpeedDialPin(library: LocalLibrary, track: LibraryTrack): 
       pinnedTrackIds: exists ? p.pinnedTrackIds.filter(id=>id!==track.id) :
         [track.id, ...p.pinnedTrackIds].slice(0, 27),
       savedTracks: exists ? p.savedTracks :
-        [track, ...p.savedTracks.filter(t=>t.id!==track.id)].slice(0, 1000),
+        [withRecordingIdentity(track), ...p.savedTracks.filter(t=>t.id!==track.id)].slice(0, 1000),
     };
   });
 }
@@ -234,7 +238,7 @@ export function toggleSpeedDialPin(library: LocalLibrary, track: LibraryTrack): 
 export function recordPlay(library: LocalLibrary, track: LibraryTrack): LocalLibrary {
   if (!allowedTrack(track)) return library;
   return updateActive(library, p => !p.preferences.historyEnabled ? p : {
-    ...p, history: [track, ...p.history.filter(t => t.id !== track.id)].slice(0, 200),
+    ...p, history: [withRecordingIdentity(track), ...p.history.filter(t => t.id !== track.id)].slice(0, 200),
   });
 }
 export function recordRecap(library: LocalLibrary, profileId: string, track: LibraryTrack,
@@ -244,9 +248,9 @@ export function recordRecap(library: LocalLibrary, profileId: string, track: Lib
     !Number.isFinite(sample.firstAt) || sample.firstAt <= 0 || sample.firstAt > at ||
     !Number.isFinite(sample.seconds) || sample.seconds <= 0 || sample.seconds > 30 ||
     !Number.isInteger(sample.plays) || sample.plays < 0 || sample.plays > 1) return library;
-  const metadata: LibraryTrack = { id: track.id, title: track.title.slice(0, 300),
+  const metadata: LibraryTrack = withRecordingIdentity({ id: track.id, title: track.title.slice(0, 300),
     artist: track.artist.slice(0, 300), artwork: track.artwork, recordingKind: track.recordingKind,
-    ...recapMetadata(track) };
+    ...recapMetadata(track) });
   const start = Math.max(at - sample.seconds * 1000, sample.from || 0);
   const midnight = new Date(at); midnight.setHours(0, 0, 0, 0);
   const before = start < midnight.getTime() ? Math.min(sample.seconds, (midnight.getTime() - start) / 1000) : 0;
@@ -270,7 +274,7 @@ export function saveRecapPlaylist(library:LocalLibrary, year:number, tracks:Libr
   let next=existing?library:createPlaylist(library,name);
   const list=existing||currentProfile(next).playlists.at(-1);
   if(!list)return library;
-  const valid = tracks.filter(allowedTrack).slice(0, 100);
+  const valid = tracks.filter(allowedTrack).slice(0, 100).map(withRecordingIdentity);
   next = updateActive(next, p => ({ ...p,
     playlists: p.playlists.map(item => item.id === list.id ? { ...item, trackIds: [...new Set(valid.map(t => t.id))] } : item),
     savedTracks: [...valid, ...p.savedTracks.filter(t => !valid.some(v => v.id === t.id))].slice(0, 1000),
@@ -279,7 +283,7 @@ export function saveRecapPlaylist(library:LocalLibrary, year:number, tracks:Libr
 }
 export function saveHomeMix(library: LocalLibrary, mixId: string, title: string, tracks: LibraryTrack[]): LocalLibrary {
   const id = "breezze-mix-" + mixId;
-  const valid = tracks.filter(allowedTrack).slice(0, 100);
+  const valid = tracks.filter(allowedTrack).slice(0, 100).map(withRecordingIdentity);
   if (!valid.length) return library;
   return updateActive(library, profile => {
     if (profile.playlists.length >= 150 || profile.playlists.some(list => list.id === id)) return profile;
@@ -350,7 +354,7 @@ export function addPlaylistTrack(library: LocalLibrary, playlistId: string, trac
   return updateActive(library, p => ({ ...p,
     playlists: p.playlists.map(list => list.id === playlistId &&
       !list.trackIds.includes(track.id) ? { ...list, trackIds: [...list.trackIds, track.id].slice(0, 1000) } : list),
-    savedTracks: [track, ...p.savedTracks.filter(t => t.id !== track.id)].slice(0, 1000),
+    savedTracks: [withRecordingIdentity(track), ...p.savedTracks.filter(t => t.id !== track.id)].slice(0, 1000),
   }));
 }
 export function setPlaylistDescription(library:LocalLibrary,playlistId:string,description:string):LocalLibrary {
@@ -437,8 +441,8 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
       ? [...new Set(p.interests.filter((genre): genre is Genre => GENRES.includes(genre as Genre)))].slice(0,4)
       : [],
     onboarded: p.onboarded === true,
-    favorites: Array.isArray(p.favorites) ? p.favorites.filter(allowedTrack).slice(0, 400) : [],
-    history: Array.isArray(p.history) ? p.history.filter(allowedTrack).slice(0, 200) : [],
+    favorites: Array.isArray(p.favorites) ? p.favorites.filter(allowedTrack).slice(0, 400).map(withRecordingIdentity) : [],
+    history: Array.isArray(p.history) ? p.history.filter(allowedTrack).slice(0, 200).map(withRecordingIdentity) : [],
     recap: p.preferences?.historyEnabled === false ? [] : sanitizeRecapRows(p.recap),
     signals: Array.isArray(p.signals) ? p.signals.filter((e): e is ListeningSignal =>
       !!e && typeof e.videoId === "string" && validVideoId(e.videoId) &&
@@ -446,7 +450,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
       e.timestampMs > 0 && e.timestampMs <= Date.now()
       && Date.now() - e.timestampMs <= SIGNAL_TTL_MS).slice(-MAX_SIGNALS) : [],
     albums: Array.isArray(p.albums) ? p.albums.slice(0,400).flatMap(normalizeAlbum) : [],
-    savedTracks: Array.isArray(p.savedTracks) ? p.savedTracks.filter(allowedTrack).slice(0, 1000) : [],
+    savedTracks: Array.isArray(p.savedTracks) ? p.savedTracks.filter(allowedTrack).slice(0, 1000).map(withRecordingIdentity) : [],
     pinnedTrackIds: Array.isArray(p.pinnedTrackIds) ?
       [...new Set(p.pinnedTrackIds.filter((id): id is string =>
         typeof id === "string" && validVideoId(id)))].slice(0,27) : [],
@@ -488,8 +492,8 @@ export function loadLibrary(): LocalLibrary {
     const oldFavorites = JSON.parse(localStorage.getItem("breezze.v8.favorites") || "[]");
     const oldHistory = JSON.parse(localStorage.getItem("breezze.v8.history") || "[]");
     const current = emptyLibrary();
-    current.profiles[0].favorites = Array.isArray(oldFavorites) ? oldFavorites.filter(allowedTrack).slice(0, 400) : [];
-    current.profiles[0].history = Array.isArray(oldHistory) ? oldHistory.filter(allowedTrack).slice(0, 200) : [];
+    current.profiles[0].favorites = Array.isArray(oldFavorites) ? oldFavorites.filter(allowedTrack).slice(0, 400).map(withRecordingIdentity) : [];
+    current.profiles[0].history = Array.isArray(oldHistory) ? oldHistory.filter(allowedTrack).slice(0, 200).map(withRecordingIdentity) : [];
     return current;
   } catch { return emptyLibrary(); }
 }
@@ -497,4 +501,23 @@ export function saveLibrary(library: LocalLibrary): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(library)); return true;
   } catch { return false; }
+}
+
+/** Profile-scoped compatibility lookup, derived from currently retained records only.
+ * Playlist keys need no duplicate persisted mapping: the seed identity is reversible.
+ * Clearing history removes its references instead of leaving a shadow activity log. */
+export function recordingReferences(profile:LocalProfile):ReadonlyMap<RecordingId,string>{
+  const refs=new Map<RecordingId,string>();
+  const add=(legacy:string)=>{const id=recordingIdForLegacy(legacy);if(id)refs.set(id,legacy);};
+  for(const track of [...profile.favorites,...profile.history,...profile.savedTracks])add(track.id);
+  for(const row of profile.recap??[])add(row.track.id);
+  for(const signal of profile.signals)add(signal.videoId);
+  for(const playlist of profile.playlists)for(const id of playlist.trackIds)add(id);
+  for(const id of profile.pinnedTrackIds)add(id);
+  return refs;
+}
+export function legacyRecordingInProfile(profile:LocalProfile,id:RecordingId):string|null{
+  const source=sourceForRecording(id);
+  if(!source)return null;
+  return recordingReferences(profile).get(id)??null;
 }

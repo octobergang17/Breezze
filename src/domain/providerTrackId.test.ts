@@ -20,7 +20,9 @@ test("Archive ID survives favorites, library reload and recommendations",()=>{
   const track={id:"archive:artist-demo-live",title:"Demo Live",artist:"Artist",artwork:null};
   assert.equal(validVideoId(track.id),true);
   const saved=toggleFavorite(library,track);
-  assert.deepEqual(saved.profiles[0].favorites,[track]);
+  const expected={...track,recordingId:"brz:v1:internet_archive:archive:artist-demo-live"};
+  assert.deepEqual(saved.profiles[0].favorites,[expected]);
+  assert.deepEqual(sanitizeLibrary(saved).profiles[0].favorites,[expected]);
   assert.equal(sanitizeLibrary(saved).profiles[0].favorites[0].id,track.id);
   assert.equal(rankRecommendations([track],[track])[0].track.id,track.id);
 });
