@@ -118,7 +118,8 @@ test("AutoMix overlaps two real audio elements and pausing stops both",async({pa
   await page.getByRole("button",{name:"Play AutoMix",exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>window.mixElements.length)).toBe(1);
   await expect.poll(()=>page.evaluate(()=>window.mixElements.length===2 &&
-    window.mixElements.every(e=>!e.paused && e.currentTime>0 && e.volume>0 && e.volume<1)),{timeout:18000}).toBe(true);
+    window.mixElements.every(e=>!e.paused && e.currentTime>0 && e.volume>0 && e.volume<1) &&
+    window.mixElements.reduce((sum,e)=>sum+e.volume,0)<=1.001),{timeout:18000}).toBe(true);
   await page.locator(".play-toggle").click();
   await expect.poll(()=>page.evaluate(()=>window.mixElements.every(e=>e.paused))).toBe(true);
 });
