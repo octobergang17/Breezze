@@ -60,6 +60,40 @@ class AddonRegistryTests(unittest.TestCase):
         self.assertEqual(len(registry.sources["bad"].calls),5)
         self.assertEqual(registry.playback("addon:good:0")["videoId"],"addon:good:0")
 
+    def test_linked_bit_chord_and_convx_sources_are_ordered_and_independent(self):
+        from services.ytmusicapi_gateway.server import dispatch
+        class LinkedSource(FakeSource):
+            def playback(self, identifier):
+                self.calls.append(("play",identifier))
+                if self.broken:
+                    raise RuntimeError("Provider unavailable")
+                return {"videoId":identifier,"mode":"publisher_audio","publisherAudio":{
+                    "url":f"https://{self.slug}.example/song.wav","mimeType":"audio/wav",
+                    "credit":self.slug,"sourceUrl":f"https://{self.slug}.example/work",
+                    "licenseUrl":f"https://{self.slug}.example/rights"}}
+        catalog = "abcdefghijk"
+        configs = [{"id":"bit","recordingLinks":{catalog:"42"}},
+                   {"id":"convx","recordingLinks":{catalog:"other42"}}]
+        registry = AddonRegistry(configs, factory=LinkedSource)
+        status, result = dispatch(object(), "/v1/playback/"+catalog, external_source=registry)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["videoId"], catalog)
+        self.assertEqual(result["publisherAudio"]["credit"], "bit")
+        self.assertEqual(result["publisherAudioOptions"][0]["credit"], "convx")
+        self.assertFalse(result["streamVerified"])
+        result = registry.playback("addon:convx:other42")
+        self.assertEqual(result["videoId"], "addon:convx:other42")
+        self.assertEqual(result["publisherAudio"]["credit"], "convx")
+        registry.sources["bit"].broken = True
+        result = registry.linked_playback(catalog)
+        self.assertEqual(result["publisherAudio"]["credit"], "convx")
+        registry.sources["convx"].broken = True
+        self.assertEqual(registry.linked_playback(catalog)["status"], "LINKED_SOURCES_UNAVAILABLE")
+        self.assertIsNone(registry.linked_playback("not-linked"))
+        for bad in ({"bad":"42"}, {catalog:"../x"}, {catalog:42}, {catalog:"42","zyxwvutsrqp":"42"}):
+            with self.assertRaises(ValueError):
+                AddonRegistry([{"id":"bit","recordingLinks":bad}],factory=LinkedSource)
+
     def test_duplicate_and_oversized_registries_rejected(self):
         with self.assertRaises(ValueError):
             AddonRegistry([{"id":"a"},{"id":"a"}],factory=FakeSource)
