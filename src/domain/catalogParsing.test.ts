@@ -134,3 +134,24 @@ test("guest playback starts without requesting account-required get_song first",
     assert.equal(calls.length,0,"known YouTube video IDs need no playback HTTP call");
   }finally{globalThis.fetch=previous;}
 });
+
+test("playback descriptors must explicitly identify the requested recording",async()=>{
+  const {getPlayback,getOpenTrackPlayback}=await import("../api/ytmusic.ts");
+  const previous=globalThis.fetch;
+  const audio={url:"https://rr1.googlevideo.com/audio",mimeType:"audio/mp4",bitrate:128000};
+  const embedUrl="https://www.youtube.com/embed/"+a+"?enablejsapi=1";
+  let payload:Record<string,unknown>={mode:"direct",audio,audioOptions:[audio],embedUrl};
+  globalThis.fetch=async()=>new Response(JSON.stringify(payload),{headers:{"content-type":"application/json"}});
+  try{
+    await assert.rejects(()=>getPlayback(a),/Invalid playback response/);
+    payload={...payload,videoId:b};
+    await assert.rejects(()=>getPlayback(a),/Invalid playback response/);
+    payload={...payload,videoId:a};
+    assert.equal((await getPlayback(a)).audio?.url,audio.url);
+    payload={mode:"publisher_audio",publisherAudio:{url:"https://media.example/song.mp3",mimeType:"audio/mpeg",
+      credit:"Artist",sourceUrl:"https://media.example/work",licenseUrl:"https://media.example/rights"}};
+    await assert.rejects(()=>getOpenTrackPlayback("archive:demo-recording"),/Invalid playback response/);
+    payload={...payload,videoId:"archive:demo-recording"};
+    assert.equal((await getOpenTrackPlayback("archive:demo-recording")).publisherAudio?.url,"https://media.example/song.mp3");
+  }finally{globalThis.fetch=previous;}
+});
