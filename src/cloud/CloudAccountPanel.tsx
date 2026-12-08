@@ -31,7 +31,10 @@ export function CloudAccountPanel({library,onRestore,emailReturnError}:{
       if(!alive)return;
       sessionChanged=true;
       const id=session?.user?.id??null;
-      if(id!==accountId.current)restoreVersion.current++;
+      if(id!==accountId.current){
+        restoreVersion.current++;
+        setStatus("");setError("");
+      }
       accountId.current=id;
       if(alive)setUser(session?.user??null);
     });
@@ -72,19 +75,21 @@ export function CloudAccountPanel({library,onRestore,emailReturnError}:{
     });
   }
   async function upload(){
-    if(!client || !window.confirm(
+    if(!client || !user || !window.confirm(
       "Upload this device's library metadata to your Breezze cloud account? It will replace your previous cloud snapshot. No audio/video files will be uploaded."))return;
     await perform(async()=>{
-      await uploadCloudLibrary(client,library);
+      const expected=user.id;
+      await uploadCloudLibrary(client,library,expected);
+      if(accountId.current!==expected)return;
       setStatus("Cloud library metadata uploaded. This device's library was preserved.");
     });
   }
   async function restore(){
-    if(!client)return;
+    if(!client||!user)return;
     await perform(async()=>{
       const version=restoreVersion.current;
-      const snapshot=await downloadCloudLibrary(client);
-      if(restoreVersion.current!==version)return;
+      const snapshot=await downloadCloudLibrary(client,user.id);
+      if(restoreVersion.current!==version||accountId.current!==user.id)return;
       if(!snapshot){setStatus("No cloud library snapshot exists for this account.");return}
       if(!window.confirm(
         "Replace all local Breezze profiles, playlists, likes and history on this device with your cloud snapshot? This cannot be undone unless you have a backup.")){
@@ -96,10 +101,12 @@ export function CloudAccountPanel({library,onRestore,emailReturnError}:{
     });
   }
   async function deleteRemoteSnapshot(){
-    if(!client || !window.confirm(
+    if(!client || !user || !window.confirm(
       "Permanently delete this cloud library backup? Your library on this device will stay unchanged."))return;
     await perform(async()=>{
-      await deleteCloudLibrary(client);
+      const expected=user.id;
+      await deleteCloudLibrary(client,expected);
+      if(accountId.current!==expected)return;
       setStatus("Cloud backup deleted. Your on-device library was not changed.");
     });
   }

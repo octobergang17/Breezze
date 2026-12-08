@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { emptyLibrary,toggleFavorite,currentProfile } from "./localLibrary.ts";
 import {
   validateCloudConfig,cloudLibraryDocument,readCloudLibraryDocument,
-  uploadCloudLibrary,downloadCloudLibrary,
+  uploadCloudLibrary,downloadCloudLibrary,deleteCloudLibrary,
 } from "../cloud/cloudLibrary.ts";
 
 const publicKey="sb_publishable_abcdefghijklmnopqrstuvwxyz";
@@ -88,4 +88,22 @@ test("cloud projection strips arbitrary imported provider fields from every trac
   const document=cloudLibraryDocument(library);
   assert.equal(document.profiles[0].favorites[0].duration,"2:05");
   assert.doesNotMatch(JSON.stringify(document),/authHeaders|streamUrl|not-metadata|private.example/);
+});
+
+test("cloud restore rejects invalid profile identifiers instead of replacing profiles with Guest",()=>{
+  const valid=emptyLibrary(),profile=currentProfile(valid);
+  for(const id of ["   ","x".repeat(151)]){
+    assert.throws(()=>readCloudLibraryDocument({...valid,activeId:id,profiles:[{...profile,id}]}),/Cloud profile data is invalid/);
+    assert.throws(()=>readCloudLibraryDocument({...valid,profiles:[profile,{...profile,id}]}),/Cloud profile data is invalid/);
+  }
+  assert.deepEqual(readCloudLibraryDocument(valid),valid);
+});
+test("cloud actions cannot operate on a different account than the one confirmed by the user",async()=>{
+  let calls=0;
+  const client={auth:{getUser:async()=>({data:{user:{id:"different-account"}},error:null})},
+    from:()=>{calls++;throw Error("unexpected database access");}} as unknown as SupabaseClient;
+  await assert.rejects(uploadCloudLibrary(client,emptyLibrary(),"original-account"),/cloud account changed/i);
+  await assert.rejects(downloadCloudLibrary(client,"original-account"),/cloud account changed/i);
+  await assert.rejects(deleteCloudLibrary(client,"original-account"),/cloud account changed/i);
+  assert.equal(calls,0);
 });
