@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
-FIXTURE = pathlib.Path(__file__).resolve().parents[1] / "tools" / "third_party" / "convx" / "network_storage_fixture.py"
+FIXTURE = pathlib.Path(__file__).resolve().parents[1] / "upstream" / "convx" / "tools" / "network_storage_fixture.py"
 AUTH = "Basic " + base64.b64encode(b"convx:test").decode("ascii")
 
 

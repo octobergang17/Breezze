@@ -21,7 +21,7 @@ Revision: 00377fe3b6ff63dfaa8abb385c6035eb137a596f
 License: GPL-3.0
 Copyright: Convx contributors
 
-- tools/third_party/convx/network_storage_fixture.py: unmodified development-only fixture from tools/network_storage_fixture.py. Original upstream LICENSE and NOTICE included alongside it.
+- upstream/convx/tools/network_storage_fixture.py: canonical unmodified development-only fixture from Convx. Original LICENSE and NOTICE are retained at upstream/convx/.
 - src/domain/networkReadWindow.ts: TypeScript adaptation of feature/network-storage/domain/src/commonMain/kotlin/com/convx/storage/playback/ReadWindow.kt; modified 2026-12-07 to enforce JavaScript safe-integer bounds.
 - src/domain/networkReadWindow.test.ts: adapted test scenarios from feature/network-storage/domain/src/commonTest/kotlin/com/convx/storage/NetworkReadWindowTest.kt; modified 2026-12-07 for Node/TypeScript and additional validation.
 
@@ -29,7 +29,7 @@ Copyright: Convx contributors
 
 - public/network-media-range.mjs: range response and bounded read-loop adaptation of feature/network-storage/data/src/desktopMain/kotlin/com/convx/storage/data/NetworkMediaHttpServer.kt at 00377fe; modified 2026-12-07 for browser ReadableStream and safe-integer limits.
 
-See tools/third_party/convx/NOTICE for upstream third-party credits.
+See upstream/convx/NOTICE for upstream third-party credits.
 
 ## Distribution
 
@@ -47,7 +47,7 @@ Upstream GPL-3.0: https://github.com/kushagrasinghx/BitChord/tree/06b65858589124
 
 ## Convx Cupertino motion (Apache-2.0)
 
-Original `CupertinoTween.kt` copied from Convx revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, core/hig/src/commonMain/kotlin/zone/ien/hig/CupertinoTween.kt, with the original Apache-2.0 header and license in third_party/convx-cupertino-motion. Copyright (c) 2023–2024 Compose Cupertino project and open source contributors; (c) 2025 Scott Lanoue; (c) 2026 IENGROUND of IENLAB. The web stylesheet applies the original 400 ms duration and cubic Bézier curve to Breezze cards. No Kotlin runtime or proprietary Apple assets included.
+Original `CupertinoTween.kt` copied from Convx revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, core/hig/src/commonMain/kotlin/zone/ien/hig/CupertinoTween.kt, with the original Apache-2.0 header in the canonical upstream file and license at upstream/convx/core/hig/LICENSE. Copyright (c) 2023–2024 Compose Cupertino project and open source contributors; (c) 2025 Scott Lanoue; (c) 2026 IENGROUND of IENLAB. The web stylesheet applies the original 400 ms duration and cubic Bézier curve to Breezze cards. No Kotlin runtime or proprietary Apple assets included.
 
 ## BitChord backend request sharing
 
