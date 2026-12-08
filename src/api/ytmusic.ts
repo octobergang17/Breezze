@@ -496,7 +496,9 @@ function publisherAudio(value: unknown): PublisherAudio | undefined {
   if (!url || !sourceUrl || !licenseUrl ||
       /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|googlevideo\.com)$/.test(new URL(url).hostname)) return;
   if(item.expiresAt!==undefined&&(typeof item.expiresAt!=="number"||!Number.isSafeInteger(item.expiresAt)||item.expiresAt<=Date.now()))return;
-  return { url, mimeType:item.mimeType, bitrate:0, credit:item.credit.trim(), sourceUrl, licenseUrl,
+  return { url, mimeType:item.mimeType,
+    bitrate:typeof item.bitrate==="number"&&Number.isSafeInteger(item.bitrate)&&item.bitrate>=8000&&item.bitrate<=20000000?item.bitrate:0,
+    credit:item.credit.trim(), sourceUrl, licenseUrl,
     ...(typeof item.expiresAt==="number"?{expiresAt:item.expiresAt}:{}),
     ...(item.sourceProvider === "internet_archive" ? {sourceProvider:"internet_archive" as const} : {}) };
 }

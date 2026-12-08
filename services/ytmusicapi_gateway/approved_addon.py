@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from time import monotonic
+from time import monotonic, time
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
@@ -24,6 +24,20 @@ _MIME = {"mp3":"audio/mpeg","flac":"audio/flac","m4a":"audio/mp4",
          "wav":"audio/wav","webm":"audio/webm","mp4":"audio/mp4",
          "he-aac":"audio/mp4","vorbis":"audio/ogg"}
 _MIMES = frozenset(_MIME.values())
+_MANIFEST_FORMATS = frozenset(("hls", "m3u8", "application/x-mpegurl",
+                               "application/vnd.apple.mpegurl", "dash", "mpd",
+                               "application/dash+xml"))
+
+
+def _bitrate_bps(answer):
+    """Preserve explicit bps; legacy BitChord bitrate can be bps or kbps."""
+    explicit = "bitrateBps" in answer
+    value = answer.get("bitrateBps") if explicit else answer.get("bitrate")
+    if type(value) not in (int, float) or not math.isfinite(value):
+        return None
+    if not explicit and 0 < value <= 3000:
+        value *= 1000
+    return int(value) if 8000 <= value <= 20000000 else None
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -184,6 +198,11 @@ class ApprovedAddon:
             return None
         if urlsplit(url).hostname not in self.hosts:
             return None
+        # A manifest format or immersive flag must not be disguised by an
+        # otherwise acceptable declared progressive MIME type.
+        if (str(answer.get("format", "")).strip().lower() in _MANIFEST_FORMATS or
+            answer.get("atmos", False) not in (False, 0, "0", "false")):
+            return None
         # Adapted from imported BitChord web addons/models.ts and media.ts.
         # Accept declared progressive codec aliases, not manifest transports.
         mix_hint = " ".join(str(answer.get(key, ""))[:256] for key in
@@ -195,8 +214,17 @@ class ApprovedAddon:
         mime = declared or _MIME.get(codec)
         if not isinstance(mime,str) or mime not in _MIMES:
             return None
+        expires = answer.get("expiresAt")
+        # Optional grant expiry uses the gateway's epoch-millisecond contract.
+        # Do not guess units or retain an explicitly expired/invalid grant.
+        if "expiresAt" in answer and (type(expires) is not int or
+            not int(time() * 1000) < expires <= 9007199254740991):
+            return None
+        bitrate = _bitrate_bps(answer)
         return {"provider":"addon","videoId":identifier,"mode":"publisher_audio",
                 "status":"APPROVED_ADDON_STREAM_ATTEMPT","streamVerified":False,
                 "publisherAudio":{"url":url,"mimeType":mime,"credit":self.credit.strip(),
-                    "sourceUrl":self.source_url,"licenseUrl":self.rights_url},
+                    "sourceUrl":self.source_url,"licenseUrl":self.rights_url,
+                    **({"bitrate":bitrate} if bitrate is not None else {}),
+                    **({"expiresAt":expires} if expires is not None else {})},
                 "offlineAuthorized":False}
