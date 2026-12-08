@@ -72,3 +72,74 @@ class SpineRuntimeTests(unittest.TestCase):
             adapter = ApprovedAddon(self.config(directory,"while(true){}"))
             with self.assertRaises(RuntimeError):
                 adapter.search_window("Tone")
+
+    def test_dual_only_real_adapters_native_and_http_fail_over_independently(self):
+        """Real QuickJS and both production adapters; only upstream JSON is mocked."""
+        from services.ytmusicapi_gateway.server import make_handler
+        from http.server import ThreadingHTTPServer
+        from threading import Thread
+        from urllib.request import urlopen
+        from collections import Counter
+        calls = Counter()
+        broken = set()
+        catalog = "abcdefghijk"
+        def fetch(request, timeout):
+            target = urlsplit(request.full_url)
+            engine = "bit" if target.hostname == "bit.example" else "spine"
+            calls[(engine, target.path)] += 1
+            if target.path.endswith("/manifest.json"):
+                value = {"id":"bit","resources":["search","stream"]}
+            elif target.path.endswith("/search"):
+                value = {"tracks":[{"id":"42" if engine=="bit" else "other42",
+                                     "title":"Same recording","artist":"QA","duration":180}]}
+            elif engine in broken:
+                raise RuntimeError("Controlled upstream outage")
+            elif engine == "bit":
+                value = {"url":"https://media.example/bit.wav","mimeType":"audio/wav"}
+            else:
+                value = {"streamUrl":"https://media.example/spine.wav",
+                         "track":{"id":"other42","codec":"wav"}}
+            return io.BytesIO(json.dumps(value).encode())
+
+        with tempfile.TemporaryDirectory() as directory:
+            bit = {**BASE,"id":"bit","protocol":"eclipse-http","baseUrl":"https://bit.example/api",
+                   "credit":"Bit fixture","recordingLinks":{catalog:"42"}}
+            spine = {**self.config(directory),"credit":"Spine fixture","recordingLinks":{catalog:"other42"}}
+            registry = AddonRegistry([bit,spine],factory=lambda cfg: ApprovedAddon(cfg,opener=fetch))
+            handler = make_handler(object(),external_source=registry,dual_only=True)
+            server = ThreadingHTTPServer(("127.0.0.1",0),handler)
+            worker = Thread(target=server.serve_forever,daemon=True)
+            worker.start()
+            def get(path):
+                with urlopen(f"http://127.0.0.1:{server.server_port}"+path,timeout=15) as response:
+                    return json.load(response)
+            try:
+                self.assertEqual(get("/v1/catalog-status")["audioEngine"],"dual-only")
+                rows = get("/v1/external-tracks/search?q=Same")["results"]
+                self.assertEqual([r["id"] for r in rows],["addon:bit:42","addon:spine:other42"])
+                result = get("/v1/playback/"+catalog)
+                self.assertEqual(result["videoId"],catalog)
+                self.assertEqual(result["publisherAudio"]["credit"],"Bit fixture")
+                self.assertEqual(result["publisherAudioOptions"][0]["credit"],"Spine fixture")
+                self.assertFalse(result["streamVerified"])
+                broken.add("bit")
+                result = get("/v1/playback/"+catalog)
+                self.assertEqual(result["publisherAudio"]["credit"],"Spine fixture")
+                self.assertEqual(result["publisherAudioOptions"],[])
+                broken.clear()
+                broken.add("spine")
+                result = get("/v1/external-tracks/addon:spine:other42")
+                self.assertEqual(result["videoId"],"addon:spine:other42")
+                self.assertEqual(result["publisherAudio"]["credit"],"Bit fixture")
+                broken.add("bit")
+                result = get("/v1/playback/"+catalog)
+                self.assertEqual(result["status"],"LINKED_SOURCES_UNAVAILABLE")
+                for suffix in ("","?catalog=1","?open-audio=1"):
+                    self.assertEqual(get("/v1/playback/zyxwvutsrqp"+suffix)["status"],"DUAL_ENGINE_UNMAPPED")
+                self.assertEqual(calls[("bit","/api/stream/42")],4)
+                self.assertEqual(calls[("spine","/api/stream/other42")],4)
+            finally:
+                server.shutdown()
+                worker.join(timeout=5)
+                server.server_close()
+                handler.close_discovery_jobs()
