@@ -34,7 +34,7 @@ for (const mismatch of [false,true]) test(mismatch ? "add-on preview cannot masq
   await page.getByRole("button",{name:"Play Addon Tone by QA"}).first().click();
   if(mismatch){
     await expect(page.getByText("Playback: error",{exact:false})).toBeVisible();
-    await expect(page.getByText("This source returned a recording with an unexpected duration.",{exact:false})).toBeVisible();
+    await expect(page.getByRole("region",{name:"In-app playback recovery"}).getByText("This source returned a recording with an unexpected duration.",{exact:false})).toBeVisible();
     expect(calls).toEqual(["/api/v1/external-tracks/"+id]);
     return;
   }
