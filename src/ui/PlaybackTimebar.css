@@ -1,0 +1,7 @@
+/* Convx-inspired rolling playback time, with stable digit widths. */
+.rolling-time{display:inline-flex;align-items:center;white-space:nowrap;font-variant-numeric:tabular-nums;font-feature-settings:"tnum";line-height:1.25}
+.rolling-time .rolling-digit{display:inline-block;width:1ch;height:1.25em;overflow:hidden;text-align:center;line-height:1.25}
+.rolling-digit>span{display:block}
+.rolling-digit-change{animation:breezze-scrub-digit .16s cubic-bezier(.2,.8,.2,1) both}
+@keyframes breezze-scrub-digit{from{transform:translateY(75%);opacity:.3}to{transform:translateY(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){.rolling-digit-change{animation:none}}

@@ -4,6 +4,7 @@ import {ListenTogetherPanel} from "./ui/ListenTogetherPanel";
 import {shareableTrack} from "./domain/listenTogether";
 import { LoadingCards, LoadingDetail, LoadingRows, LoadingShelves } from "./ui/LoadingSkeleton";
 import { PlayerPanel } from "./ui/PlayerPanel";
+import { PlaybackTimebar } from "./ui/PlaybackTimebar";
 import { SyncedLyrics } from "./ui/SyncedLyrics";
 import { TrackActionsContext, TrackActionsButton } from "./ui/TrackActions";
 import { canInsert, insertTrack, appendCollection } from "./domain/queueInsertion";
@@ -2659,15 +2660,10 @@ export function App() {
           <button type="button" className="icon-plain loop-button" aria-label={"Repeat: "+repeatMode} title={"Repeat: "+repeatMode}
             aria-pressed={repeatMode!=="off"} onClick={()=>apply(l=>setPlaybackRepeat(l,cycleRepeat(currentProfile(l).preferences.repeatMode??"off")))}><Glyph name={repeatOne?"repeat-one":"repeat"}/></button>
         </div>
-        <div className="timebar">
-          <span>{formatClock(session.positionSeconds)}</span>
-          <input type="range" aria-label="Playback position" min={0}
-            max={Math.max(1,session.durationSeconds||1)}
-            value={Math.min(session.positionSeconds,session.durationSeconds||1)}
-            disabled={!session.durationSeconds}
-            onChange={e=>player.current?.seek(Number(e.target.value))}/>
-          <span>{expandedPlayer && session.durationSeconds ? "−"+formatClock(Math.max(0,session.durationSeconds-session.positionSeconds)) : formatClock(session.durationSeconds||0)}</span>
-        </div>
+        <PlaybackTimebar position={session.positionSeconds} duration={session.durationSeconds||0}
+          elapsedLabel={formatClock(session.positionSeconds)}
+          endLabel={expandedPlayer && session.durationSeconds ? "−"+formatClock(Math.max(0,session.durationSeconds-session.positionSeconds)) : formatClock(session.durationSeconds||0)}
+          reduceMotion={motionReduced} onSeek={seconds=>player.current?.seek(seconds)}/>
       </div>
       <div className="player-actions">
         {expandedPlayer&&<button type="button" className="icon-plain sleep-timer-button" aria-label={sleepDeadline?"Sleep timer active, "+formatClock(sleepRemaining):"Sleep timer"} aria-pressed={sleepDeadline!==null} onClick={()=>{setShowQueue(false);setShowLyrics(false);setPlaylistPicker(null);setMenuTrack(null);setSleepOpen(true);}}><Glyph name="sleep"/>{sleepDeadline!==null&&<small>{formatClock(sleepRemaining)}</small>}</button>}

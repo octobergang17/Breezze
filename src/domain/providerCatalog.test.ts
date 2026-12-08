@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getOpenTrackPlayback, searchOpenTracks } from "../api/ytmusic.ts";
+import { getOpenTrackPlayback, searchOpenTracks, searchAddonTracks } from "../api/ytmusic.ts";
 
 test("Archive catalog routes through independent ID to license-attributed in-app audio", async()=>{
   const before=globalThis.fetch;
@@ -43,4 +43,20 @@ test("invalid Archive path cannot cause an upstream request",async()=>{
     await assert.rejects(()=>getOpenTrackPlayback("archive:../private"),/Invalid open music track/);
     assert.equal(called,false);
   } finally {globalThis.fetch=before;}
+});
+
+
+test("add-on catalog preserves HTTPS artwork and exact source IDs",async()=>{
+  const before=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(JSON.stringify({page:1,pageSize:24,nextPage:null,results:[
+    {id:"addon:fixture:one",source:"addon",title:"Real track",artist:"Artist",artwork:"https://media.example/cover.jpg"},
+    {id:"addon:fixture:two",source:"addon",title:"Other track",artist:"Artist",artwork:"http://media.example/cover.jpg"}
+  ]}),{headers:{"content-type":"application/json"}});
+  try{
+    const tracks=await searchAddonTracks("track");
+    assert.equal(tracks.length,2);
+    assert.equal(tracks[0].id,"addon:fixture:one");
+    assert.equal(tracks[0].artwork,"https://media.example/cover.jpg");
+    assert.equal(tracks[1].artwork,null);
+  }finally{globalThis.fetch=before;}
 });
