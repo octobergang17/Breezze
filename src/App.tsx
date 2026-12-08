@@ -42,7 +42,7 @@ import { selectPlatformShell } from "./domain/platformShell";
 import { bindPlaybackCheckpointLifecycle, loadPlaybackCheckpoint, PlaybackCheckpointWriter } from "./domain/playbackResume";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
 import { isIndependentAudioRecording,isAddonTrackId,isCommonsTrackId } from "./domain/providerTrackId";
-import { nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
+import { addonRefreshStage, nextPlaybackStage, type PlaybackProvider, type PlaybackStage, type SearchMusicProvider } from "./domain/musicProviderRouter";
 import { musicProviders } from "./api/musicProviders";
 import type {CommonsCursor} from "./api/commons";
 import { OPEN_SEARCH_SOURCES, unifiedCatalogTracks, type OpenSearchSource } from "./domain/federatedSearch";
@@ -1514,7 +1514,7 @@ export function App() {
         return;
       }
       const route = playbackRoute.current;
-      const nextStage = route && nextPlaybackStage(route.provider, session.mode, route.stage, candidates[emittedCandidate]);
+      const nextStage = route && (addonRefreshStage(route.provider,session.mode,route.stage,signal,candidates[emittedCandidate]) ?? nextPlaybackStage(route.provider, session.mode, route.stage, candidates[emittedCandidate]));
       if (active && nextStage) {
         diagnostics.retry(emittedRequestId,signal.type==="ERROR"?"media":"blocked");
         void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", nextStage,undefined,undefined,startIntent.current?"automatic":"paused");

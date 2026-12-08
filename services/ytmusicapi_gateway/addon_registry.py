@@ -11,6 +11,10 @@ from .catalog_pages import page_envelope, PublicCatalogSnapshot
 from .operations import CircuitBreaker
 
 
+# Keep one HTTP search per source; bound the aggregate metadata snapshot.
+MAX_SOURCE_WINDOW = 96
+
+
 class AddonRegistry:
     def __init__(self, configs, *, factory=ApprovedAddon):
         if isinstance(configs, dict):
@@ -53,7 +57,7 @@ class AddonRegistry:
         def window():
             def search(slug):
                 try:
-                    return self._call(slug,lambda source:source.search_page(query,1,24))["results"]
+                    return self._call(slug,lambda source:source.search_window(query.strip())[:MAX_SOURCE_WINDOW])
                 except Exception:
                     return None
             # At most four calls, stable configured ordering; partial success
