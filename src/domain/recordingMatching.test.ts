@@ -22,3 +22,12 @@ test("metadata normalization retains qualifiers and ranks bounded unique candida
   assert.equal(candidates[1].basis,"metadata");
   assert.equal(recordingMatchCandidates(a,Array.from({length:50},(_,i)=>({...b,id:"commons:"+(i+1)}))).length,20);
 });
+
+test("separate configured add-on namespaces can match but same-source editions cannot",()=>{
+  const anchor={...a,id:"addon:alpha:42"};
+  const candidate={...b,id:"addon:beta:42"};
+  assert.equal(compareRecordingEvidence(anchor,candidate).kind,"candidate");
+  assert.equal(compareRecordingEvidence(anchor,{...candidate,id:"addon:alpha:43"}).kind,"none");
+  assert.equal(compareRecordingEvidence(anchor,{...candidate,id:anchor.id}).kind,"same-source");
+  assert.equal(compareRecordingEvidence(anchor,{...candidate,durationMs:30000}).kind,"none");
+});

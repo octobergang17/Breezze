@@ -688,7 +688,7 @@ export function App() {
   // failure. Search stays inside Breezze and never declares a result playable.
   useEffect(()=>{
     const failed=active&&["blocked","error"].includes(session.phase);
-    if(!failed || !active || isOfflineMediaId(active.id) || isIndependentAudioRecording(active.id)) {
+    if(!failed || !active || isOfflineMediaId(active.id) || (isIndependentAudioRecording(active.id)&&!isAddonTrackId(active.id))) {
       setRecoverySearch({forId:"",loading:false,results:[]});
       return;
     }
@@ -697,9 +697,11 @@ export function App() {
     setRecoverySearch({forId:id,loading:true,results:[]});
     const filter = session.mode==="audio" ? "songs" : "videos";
     const query=(active.title+" "+active.artist).slice(0,150);
-    const original=musicProviders.metadata.searchCatalog(query,filter,controller.signal)
-      .then(cards=>inAppVideoAlternatives(cards,id,8,filter,filter==="songs"?active:undefined))
-      .catch(()=>[]);
+    // An independent recording must not be silently routed into YouTube.
+    const original=isAddonTrackId(id)?Promise.resolve([]):
+      musicProviders.metadata.searchCatalog(query,filter,controller.signal)
+        .then(cards=>inAppVideoAlternatives(cards,id,8,filter,filter==="songs"?active:undefined))
+        .catch(()=>[]);
     const connected=addonEnabled&&filter==="songs"&&active.recordingKind==="song"
       ? musicProviders.search("addon",query.slice(0,120),controller.signal)
         .then(tracks=>connectedRecordingAlternatives(active,tracks)).catch(()=>[])

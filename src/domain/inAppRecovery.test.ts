@@ -45,3 +45,10 @@ test("connected audio recovery uses exact song evidence and preserves source-own
   assert.deepEqual(connectedRecordingAlternatives({...anchor,duration:undefined},[row]),[]);
   assert.deepEqual(connectedRecordingAlternatives({...anchor,recordingKind:"video"},[row]),[]);
 });
+
+test("failed add-on recording offers only a matching independent configured source",()=>{
+  const anchor={id:"addon:alpha:42",source:"addon" as const,title:"A Song",artist:"Artist",artwork:null,duration:"3:30",recordingKind:"song" as const};
+  const candidate={...anchor,id:"addon:beta:42"};
+  const rows=[anchor,{...anchor,id:"addon:alpha:43"},{...candidate,id:"addon:gamma:42",duration:"0:30"},candidate,candidate];
+  assert.deepEqual(connectedRecordingAlternatives(anchor,rows).map(x=>x.id),[candidate.id]);
+});
