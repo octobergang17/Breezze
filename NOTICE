@@ -58,3 +58,12 @@ Original `CupertinoTween.kt` copied from Convx revision 00377fe3b6ff63dfaa8abb38
 - services/ytmusicapi_gateway/approved_addon.py: Python adaptation of app/src/main/java/com/music/bitchord/data/sources/addon/AddonClient.kt and AddonModels.kt, upstream revision 06b658585891248bb7dafa117000b22540a96673, GPL-3.0, copyright BitChord contributors. Modified 2026-12-07 for operator-configured authorized progressive audio, exact source IDs, bounded JSON, no redirects, and explicit admission. Does not implement BitChord device authentication, downloaded JavaScript modules or encrypted-media handling.
 
 - services/ytmusicapi_gateway/addon_registry.py: bounded parallel search and independent source registry adapted from BitChord SourceRegistry.kt and web/app/src/addons/resolve.ts at the same revision. No upstream service credentials or authentication code reused.
+
+
+## BitChord / Convx provider and collection expansion (2026-12-08)
+
+- services/ytmusicapi_gateway/approved_addon.py: additional adaptation of BitChord AddonClient.kt `settingsFor` and AddonModels.kt, revision 06b658585891248bb7dafa117000b22540a96673. Modified to negotiate only bounded declared quality options; stereo-only and operator admission remain mandatory.
+- services/ytmusicapi_gateway/lrclib_lyrics.py: adaptation of Convx feature/lyrics/data/src/commonMain/kotlin/com/convx/music/lyrics/bitchord/LrcLib.kt, revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, itself adapted from BitChord. Modified to use the public exact-signature API, strict title/artist/duration validation, bounded response and no fuzzy substitution.
+- src/ui/ExpandableDescription.tsx: adaptation of Convx app/src/main/kotlin/com/convx/music/ui/component/ExpandableText.kt at the same revision; modified for React, measured overflow, accessibility and plain-text playlist descriptions.
+
+GPL-3.0-only; copyright respective upstream contributors. No provider credentials, recording rights or rights to redistribute lyrics are transferred by these software adaptations.
