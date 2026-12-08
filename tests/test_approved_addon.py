@@ -137,6 +137,27 @@ class ApprovedAddonTests(unittest.TestCase):
                     stream["expiresAt"] = invalid
                     self.assertIsNone(addon.playback(identifier))
 
+    def test_registry_paginates_real_adapter_normalized_window(self):
+        from services.ytmusicapi_gateway.addon_registry import AddonRegistry
+        addon,calls,_,_=self.setup_source()
+        original=addon.opener
+        def fetch(request,timeout):
+            if urlsplit(request.full_url).path == "/search":
+                calls.append("/search")
+                rows=[{"id":str(i),"title":"Tone "+str(i),"artist":"QA"} for i in range(60)]
+                return io.BytesIO(json.dumps({"tracks":rows+rows}).encode())
+            return original(request,timeout)
+        addon.opener=fetch
+        registry=AddonRegistry(CONFIG,factory=lambda config:addon)
+        first=registry.search_page("tone",1,24)
+        second=registry.search_page("tone",2,24)
+        third=registry.search_page("tone",3,24)
+        self.assertEqual(first["nextPage"],2)
+        self.assertEqual(second["results"][0]["id"],"addon:fixture:24")
+        self.assertEqual(third["results"][-1]["id"],"addon:fixture:59")
+        self.assertIsNone(third["nextPage"])
+        self.assertEqual(calls,["/manifest.json","/search"])
+
     def test_missing_authorization_is_refused_at_startup(self):
         with self.assertRaises(ValueError):
             ApprovedAddon({**CONFIG,"scope":"preview"})
