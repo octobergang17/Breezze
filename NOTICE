@@ -63,3 +63,7 @@ Original `CupertinoTween.kt` copied from Convx revision 00377fe3b6ff63dfaa8abb38
 
 - services/ytmusicapi_gateway/approved_addon.py: quality negotiation and artwork selection adapted from BitChord AddonClient.kt / AddonModels.kt at revision 06b658585891248bb7dafa117000b22540a96673, GPL-3.0. Modified 2026-12-08 for approved quality tokens, host allowlisting and stereo-only admission.
 - src/ui/PlaybackTimebar.tsx and PlaybackTimebar.css: web adaptation of Convx RollingPlaybackTime.kt at revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, GPL-3.0; modified 2026-12-08 for HTML range controls, accessible digit labels and reduced motion.
+
+## Imported BitChord progressive stream metadata
+
+- services/ytmusicapi_gateway/approved_addon.py: progressive codec aliases and immersive-mix checks adapted from upstream/bit_chord/web/app/src/addons/models.ts and media.ts (BitChord contributors, GPL-3.0, original revision 06b658585891248bb7dafa117000b22540a96673). No new manifest transport, authentication or proxy behavior is enabled.

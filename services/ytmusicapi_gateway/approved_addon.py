@@ -21,7 +21,8 @@ _SLUG = re.compile(r"[a-z][a-z0-9-]{0,19}")
 _TRACK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,119}")
 _MIME = {"mp3":"audio/mpeg","flac":"audio/flac","m4a":"audio/mp4",
          "aac":"audio/mp4","ogg":"audio/ogg","opus":"audio/ogg",
-         "wav":"audio/wav","webm":"audio/webm"}
+         "wav":"audio/wav","webm":"audio/webm","mp4":"audio/mp4",
+         "he-aac":"audio/mp4","vorbis":"audio/ogg"}
 _MIMES = frozenset(_MIME.values())
 
 
@@ -183,7 +184,15 @@ class ApprovedAddon:
             return None
         if urlsplit(url).hostname not in self.hosts:
             return None
-        mime = answer.get("mimeType") or _MIME.get(str(answer.get("format","")).lower())
+        # Adapted from imported BitChord web addons/models.ts and media.ts.
+        # Accept declared progressive codec aliases, not manifest transports.
+        mix_hint = " ".join(str(answer.get(key, ""))[:256] for key in
+                            ("quality", "streamQuality", "audioQuality", "format", "audioMode", "audioModes", "codec", "fileCodec"))
+        if re.search(r"atmos|dolby|360ra|eac3[_-]?joc|ec-?3", mix_hint, re.I):
+            return None
+        declared = answer.get("mimeType")
+        codec = str(answer.get("codec") or answer.get("fileCodec") or answer.get("format") or "").lower()
+        mime = declared or _MIME.get(codec)
         if not isinstance(mime,str) or mime not in _MIMES:
             return None
         return {"provider":"addon","videoId":identifier,"mode":"publisher_audio",
