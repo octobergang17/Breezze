@@ -4,6 +4,12 @@ import { webpArtworkVariants } from "../domain/artworkFormats";
 /** Decode a bounded rendition of the next cover before fading it in. */
 export function AmbientArtwork({src, full = false}: {src: string; full?: boolean}) {
   const [layers, setLayers] = useState<string[]>([]);
+  // Keep the previous decoded layer underneath until the new one is opaque.
+  useEffect(()=>{
+    if(layers.length<2)return;
+    const timer=window.setTimeout(()=>setLayers(old=>old[0]===layers[0]?old.slice(0,1):old),1000);
+    return ()=>window.clearTimeout(timer);
+  },[layers]);
   useEffect(() => {
     let current = true;
     const cover = new Image();
@@ -31,7 +37,7 @@ export function AmbientArtwork({src, full = false}: {src: string; full?: boolean
     return () => { current = false; cover.onload = null; cover.onerror = null; };
   }, [src]);
   const images = layers.map((url,index) => <img key={url} src={url} alt="" decoding="async" referrerPolicy="no-referrer"
-    className={index === 0 ? "visible" : ""}/>);
+    className={index === 0 ? "visible" : "previous-layer"}/>);
   return <div className={full ? "art-ambient art-ambient-full" : "art-ambient"} aria-hidden="true">
     {full ? <div className="art-ambient-field">{images}</div> : images}
   </div>;

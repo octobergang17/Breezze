@@ -7,7 +7,8 @@ import { PlayerPanel } from "./ui/PlayerPanel";
 import { PlaybackTimebar } from "./ui/PlaybackTimebar";
 import { SyncedLyrics } from "./ui/SyncedLyrics";
 import { TrackActionsContext, TrackActionsButton } from "./ui/TrackActions";
-import { canInsert, insertTrack, appendCollection } from "./domain/queueInsertion";
+import { canInsert } from "./domain/queueInsertion";
+import {manualUpcoming,withManualQueue,insertManual,shuffleContext} from "./domain/manualQueue";
 import { AvailabilityBadge, AvailabilityContext, confirmsFullRecording, type Availability } from "./ui/PlaybackAvailability";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
@@ -525,6 +526,7 @@ export function App() {
   }>({forId:"",loading:false,results:[]});
   const [active, setActive] = useState<Track | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
+  const manualQueueIds=useRef(new Set<string>());
   const [queueCursorId,setQueueCursorId] = useState<string | null>(null);
   const [alternate, setAlternate] = useState<Track | null>(null);
   const [alternateType, setAlternateType] = useState<string | null>(null);
@@ -835,7 +837,7 @@ export function App() {
   const previousIntent=previousAction(session.positionSeconds,Boolean(previous));
   const next = nextQueueTrack(queue,activeIndex,repeatMode);
   const canShuffle=activeIndex>=0&&queue.length-activeIndex>2;
-  function shuffleQueue(){if(!canShuffle)return;radioQueueOverrideRef.current=true;setQueue(shuffleUpcoming(queue,activeIndex));}
+  function shuffleQueue(){if(!canShuffle)return;radioQueueOverrideRef.current=true;setQueue(shuffleContext(queue,activeIndex,manualQueueIds.current,shuffleUpcoming));}
   const unread = profile.notices.filter(n => !n.read).length;
   const motionReduced = profile.preferences.reduceMotion;
 
@@ -1249,7 +1251,7 @@ export function App() {
       });
       if(!upcoming.length)throw new Error("No radio is available for this song yet.");
       // Replace only Up Next: keep real current playback, volume and seek.
-      setQueue([active,...upcoming].slice(0,100));
+      setQueue(current=>withManualQueue([active,...upcoming],active,manualUpcoming(current,queueCursorId,manualQueueIds.current)));
       setQueueCursorId(currentId);
       radioQueueOverrideRef.current=true;
       recapContext.current=undefined;autoMixQueue.current=false;
@@ -1269,7 +1271,9 @@ export function App() {
   function canQueueCollection(tracks:readonly Track[]){return queue.length<100&&queue.some(t=>t.id===queueCursorId)&&tracks.some(t=>!queue.some(item=>item.id===t.id));}
   function queueCollection(tracks:Track[]){
     if(!canQueueCollection(tracks))return;
-    const updated=appendCollection(queue,queueCursorId,tracks);
+    const updated=insertManual(queue,queueCursorId,tracks,manualQueueIds.current,false);
+    const before=new Set(queue.map(t=>t.id));
+    for(const track of updated)if(!before.has(track.id))manualQueueIds.current.add(track.id);
     radioQueueOverrideRef.current=true;setQueue(updated);setActionNotice("Added "+(updated.length-queue.length)+" tracks to queue.");
   }
   function shuffleCollection(tracks:Track[],playlist?:RecapPlaylist){
@@ -1352,9 +1356,11 @@ export function App() {
     setActive(track);
     setQueueCursorId(current=>nextQueueCursor(queue,track.id,current,preserveQueue));
     if (!preserveQueue) {
-      setQueue(curatedQueue?.length
+      const hand=manualUpcoming(queue,queueCursorId,manualQueueIds.current).filter(item=>item.id!==track.id);
+      manualQueueIds.current=new Set(hand.map(item=>item.id));
+      setQueue(withManualQueue(curatedQueue?.length
         ? restoreQueue(track,curatedQueue,curatedQueue)
-        : restoreQueue(track,[],allTracks));
+        : restoreQueue(track,[],allTracks),track,hand));
     }
     setSession(previous => advanceSession(previous, {
       type:"SELECT",videoId:track.id,requestId,
@@ -1398,7 +1404,7 @@ export function App() {
       if (resolved.provider === "ytmusic") void musicProviders.metadata.getQueueContext(track.id).then((context: QueueContext) => {
         if (requestId !== requestSeq.current) return;
         if (!preserveQueue && !curatedQueue?.length && !radioQueueOverrideRef.current) {
-          setQueue(restoreQueue(track, context.tracks, allTracks));
+          setQueue(current=>withManualQueue(restoreQueue(track,context.tracks,allTracks),track,manualUpcoming(current,track.id,manualQueueIds.current)));
         }
         setAlternate(context.counterpart);
         setAlternateType(context.counterpartType);
@@ -1631,7 +1637,7 @@ export function App() {
     setRadioLoading(false);setArtistMore(null);setArtistMoreError(null);
     ++requestSeq.current;
     playbackAbort.current?.abort();playbackRoute.current=null;
-    curatedQueueRef.current=null;playRecordedRef.current=-1;
+    curatedQueueRef.current=null;playRecordedRef.current=-1;manualQueueIds.current.clear();
     setPlayerId(null);setCandidates([]);
     setActive(null);setQueue([]);setQueueCursorId(null);
     setAlternate(null);setLyrics(null);setRelatedShelves([]);
@@ -1724,7 +1730,7 @@ export function App() {
   }
   function queueFromMenu(track:Track,next:boolean){
     if(!canInsert(queue,queueCursorId,track,next))return;
-    radioQueueOverrideRef.current=true;setQueue(items=>insertTrack(items,queueCursorId,track,next));setMenuTrack(null);setActionNotice(next?"Playing next: "+track.title:"Added to queue: "+track.title);
+    radioQueueOverrideRef.current=true;const updated=insertManual(queue,queueCursorId,[track],manualQueueIds.current,next);manualQueueIds.current.add(track.id);setQueue(updated);setMenuTrack(null);setActionNotice(next?"Playing next: "+track.title:"Added to queue: "+track.title);
   }
   async function uploadAvatar(file?:File){
     if(!file)return;const request=++avatarRequest.current;const profileId=profile.id;
@@ -2782,7 +2788,7 @@ export function App() {
           <button type="button" className="track-main" aria-current={queueCursorId===track.id?"true":undefined}
             onClick={()=>{setShowQueue(false);void play(track,0,true);}}>
             <span className="track-thumb"><Cover track={track}/></span>
-            <span className="track-meta"><strong>{track.title}</strong><small>by {track.artist}</small></span>
+            <span className="track-meta"><strong>{track.title}</strong><small>by {track.artist}{index>activeIndex&&manualQueueIds.current.has(track.id)&&<span className="manual-queue-label"> · Queued by you</span>}</small></span>
             {queueCursorId===track.id&&<Glyph name="audio"/>}
           </button>
           <div className="queue-item-actions" role="group" aria-label={"Reorder "+track.title}>
@@ -2795,7 +2801,7 @@ export function App() {
             <button type="button" aria-label={"Remove "+track.title+" from Up Next"}
               title={queueCursorId===track.id?"Playing now":"Remove from queue"}
               disabled={queueCursorId===track.id}
-              onClick={()=>{radioQueueOverrideRef.current=true;setQueue(current=>removeFromUpNext(current,index,queueCursorId));}}>
+              onClick={()=>{radioQueueOverrideRef.current=true;manualQueueIds.current.delete(track.id);setQueue(current=>removeFromUpNext(current,index,queueCursorId));}}>
               <Glyph name="close"/>
             </button>
           </div>

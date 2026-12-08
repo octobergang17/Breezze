@@ -1750,3 +1750,9 @@
 .breezze-experience .settings-workspace :focus-visible {outline:2px solid white;outline-offset:4px}
 .breezze-experience .settings-detail-heading h2:focus,.breezze-experience #settings-heading:focus {outline:none}
 @media(max-width:660px){.breezze-experience .settings-workspace .settings-index {grid-template-columns:minmax(0,1fr);gap:6px}.breezze-experience .settings-workspace .settings-index button {min-height:72px;padding:12px}.breezze-experience .settings-workspace .setting-group {min-width:0}}
+
+/* Convx-inspired pre-decoded hero blend: no per-frame canvas or palette fetch. */
+.breezze-experience .art-ambient img.previous-layer {opacity:1;z-index:0;animation:none;transition:none}
+.breezze-experience .art-ambient img.visible {z-index:1}
+.breezze-experience .art-ambient-field::after {z-index:2;background:linear-gradient(155deg,#0004,#0008 55%,#000b),radial-gradient(ellipse at 50% 90%,#0008,transparent 70%)}
+.breezze-experience .manual-queue-label {font-size:.72rem;color:#d0d0d8;letter-spacing:.01em}
