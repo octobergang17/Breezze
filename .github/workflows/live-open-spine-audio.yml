@@ -11,8 +11,13 @@ permissions:
 jobs:
   live-open-recording:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     env:
+      BREEZZE_BROWSER: ${{ matrix.browser }}
       BREEZZE_LIVE_ADDON_QUERY: Monkeys Spinning Monkeys
       BREEZZE_LIVE_ADDON_ID: addon:incompetech-cc:USUAN1400011
       BREEZZE_LIVE_ADDON_TITLE: Monkeys Spinning Monkeys
@@ -28,7 +33,7 @@ jobs:
           python-version: '3.13'
       - run: npm ci --no-audit --no-fund
       - run: python -m pip install -r services/ytmusicapi_gateway/requirements.txt
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Play actual CC BY publisher recording in dual-only mode
         shell: bash
         run: |
