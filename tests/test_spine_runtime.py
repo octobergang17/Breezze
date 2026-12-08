@@ -143,3 +143,17 @@ class SpineRuntimeTests(unittest.TestCase):
                 worker.join(timeout=5)
                 server.server_close()
                 handler.close_discovery_jobs()
+
+    def test_reviewed_open_mirror_resolves_exact_recording_without_duplicate_discovery(self):
+        from scripts.open_spine_catalog import configs
+        registry = AddonRegistry(configs())
+        identifier = "addon:incompetech-cc:USUAN1400011"
+        rows = registry.search_page("Monkeys Spinning Monkeys", 1, 24)["results"]
+        self.assertEqual([row["id"] for row in rows], [identifier])
+        result = registry.playback(identifier)
+        self.assertEqual(result["videoId"], identifier)
+        self.assertEqual(result["publisherAudio"]["mimeType"], "audio/mpeg")
+        self.assertEqual(result["publisherAudioOptions"][0]["mimeType"], "audio/ogg")
+        self.assertEqual(result["publisherAudioOptions"][0]["licenseUrl"], "https://creativecommons.org/licenses/by/4.0/")
+        self.assertFalse(result["streamVerified"])
+        self.assertFalse(result["offlineAuthorized"])

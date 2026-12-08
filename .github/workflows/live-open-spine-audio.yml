@@ -3,7 +3,11 @@ on:
   pull_request:
     paths:
       - 'services/ytmusicapi_gateway/spine_catalogs/incompetech_cc.js'
+      - 'services/ytmusicapi_gateway/spine_catalogs/commons_vorbis.js'
       - 'scripts/open_spine_catalog.py'
+      - 'scripts/live_addon_audio.mjs'
+      - 'src/player/YTMusicStreamPlayer.tsx'
+      - 'src/domain/mediaProgressWatchdog.ts'
       - '.github/workflows/live-open-spine-audio.yml'
   workflow_dispatch:
 permissions:
@@ -11,8 +15,14 @@ permissions:
 jobs:
   live-open-recording:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     env:
+      BREEZZE_BROWSER: ${{ matrix.browser }}
+      BREEZZE_REQUIRE_LIVE_MIRROR: "1"
       BREEZZE_LIVE_ADDON_QUERY: Monkeys Spinning Monkeys
       BREEZZE_LIVE_ADDON_ID: addon:incompetech-cc:USUAN1400011
       BREEZZE_LIVE_ADDON_TITLE: Monkeys Spinning Monkeys
@@ -28,12 +38,25 @@ jobs:
           python-version: '3.13'
       - run: npm ci --no-audit --no-fund
       - run: python -m pip install -r services/ytmusicapi_gateway/requirements.txt
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Configure Linux audio output for live decoding
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl info
+          pactl load-module module-null-sink sink_name=breezze_ci rate=48000 channels=2
+          pactl set-default-sink breezze_ci
+          pactl set-sink-mute breezze_ci 0
+          pactl set-sink-volume breezze_ci 100%
+          pactl list short sinks | grep -F breezze_ci
       - name: Play actual CC BY publisher recording in dual-only mode
         shell: bash
         run: |
           set -euo pipefail
-          export BREEZZE_APPROVED_ADDON_CONFIG="$(python scripts/open_spine_catalog.py)"
+          export BREEZZE_APPROVED_ADDON_CONFIG="$(python scripts/open_spine_catalog.py --with-mirror)"
           BREEZZE_AUDIO_ENGINE=dual-only python -m services.ytmusicapi_gateway.server > /tmp/breezze-open-spine.log 2>&1 &
           gateway=$!
           env -u BREEZZE_APPROVED_ADDON_CONFIG npm run dev > /tmp/breezze-open-web.log 2>&1 &
