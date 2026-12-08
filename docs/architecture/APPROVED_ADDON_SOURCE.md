@@ -23,3 +23,7 @@ BitChord-only authentication, lossless-output admission, encrypted media, HLS/DA
 Search includes configured add-on results in All sources and offers a Connected music source filter. The catalog has its own identity namespace and does not silently substitute another recording. All sources shows the first bounded page; the Connected music source filter supports pagination across the combined snapshot (up to 24 results per configured source). Source-specific quality negotiation remains future work. The existing publisher and open-license sources remain available. The obsolete optional Audius startup switch is no longer wired to the gateway.
 
 CI tests use a deterministic add-on response and generated audio. A passing fixture does not demonstrate access to any third-party commercial catalog. Before production enablement, test the actual configured service, permissions, full recording durations, regional coverage, and real devices.
+
+### Artwork and stereo compatibility
+
+An optional `artworkHosts` array (up to 16 exact HTTPS hostnames) allows source-supplied `artworkURL` or `albumArtworkURL` to appear on Breezze track rows and cards. Omission preserves the existing no-cover behavior. Only operator-approved artwork origins are admitted; no image proxy is introduced. Immersive mixes declared in the audio mode list, quality, codec, or format are rejected for this progressive stereo route. These changes do not activate a new provider or grant streaming permission.
