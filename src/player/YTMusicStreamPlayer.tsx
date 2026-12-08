@@ -130,9 +130,11 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     };
     let didReady=false;
     let rejected=false;
+    let audioStarted=false;
     const ready = () => {
       if(rejected)return false;
       if(didReady)return true;
+      if(element.readyState<1)return false;
       if(kind==="audio" && expectedDurationSeconds!==undefined &&
           !recordingDurationMatches(expectedDurationSeconds,element.duration)){
         rejected=true;
@@ -156,7 +158,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       return true;
     };
     const timeUpdate = () => {
-      if(rejected)return;
+      if(rejected||!didReady)return;
       const seconds = element.currentTime;
       const durationSeconds = element.duration;
       if (Number.isFinite(seconds) && seconds >= 0)
@@ -169,16 +171,21 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       if(element.paused)return;
       // Native controls, PiP, and the user's hardware button can actually play.
       wantsPlayback.current=true;
-      if(kind==="audio")audioStartRef.current?.();
       watchStall();
     };
     const playing = () => {
       if(element.paused||element.ended||!ready())return;
-      clearStall();signal({type:"PLAYING"});
+      clearStall();
+      if(kind==="audio"&&!audioStarted){
+        audioStarted=true;
+        audioStartRef.current?.();
+      }
+      signal({type:"PLAYING"});
     };
     const paused = () => {
       if(rejected)return;
       if(element.paused){
+        audioStarted=false;
         wantsPlayback.current=false;
         ++attempt.current;
         clearStall();timeUpdate();
@@ -190,7 +197,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       watchStall();signal({type:"BUFFERING"});
     };
     const ended = () => {
-      if(rejected)return;
+      if(rejected||!didReady||!audioStarted&&kind==="audio")return;
       clearStall();
       const ranges = element.played;
       const complete = kind === "audio" && Number.isFinite(element.duration) &&
@@ -204,7 +211,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     });};
     const handlers: [string, EventListener][] = [
       ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["ratechange",timeUpdate], ["playing", playing],
-      ["seeking",()=>signal({type:"SEEKING"})], ["seeked",timeUpdate], ["play",started],
+      ["seeking",()=>{if(didReady&&!rejected)signal({type:"SEEKING"});}], ["seeked",timeUpdate], ["play",started],
       ["pause",paused], ["waiting",waiting], ["ended",ended], ["error",error],
     ];
     handlers.forEach(([event, fn]) => element.addEventListener(event, fn));

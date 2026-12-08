@@ -299,7 +299,7 @@ def make_handler(source: YTMusicSource, *,
         cached_recording = None
         # A previously confirmed public recording identity lets the open
         # provider resolve audio without contacting an unhealthy primary.
-        if isinstance(source, YTMusicSource) and re.fullmatch(r"/v1/playback/[A-Za-z0-9_-]{11}", path):
+        if not dual_only and isinstance(source, YTMusicSource) and re.fullmatch(r"/v1/playback/[A-Za-z0-9_-]{11}", path):
             if urlsplit(target).query == "open-audio=1":
                 cached_recording = source.cached_recording_details(path.rsplit("/", 1)[-1])
         active_circuit = (external_circuit if path.startswith("/v1/external-tracks/") else

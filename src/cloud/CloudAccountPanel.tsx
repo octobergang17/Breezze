@@ -16,9 +16,10 @@ export function CloudAccountPanel({library,onRestore,emailReturnError}:{
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState("");
   const [error,setError]=useState(emailReturnError ? "This email link could not sign you in. Request a fresh sign-in email below." : "");
+  const busyRef=useRef(false);
   const accountId=useRef<string | null>(null);
   const restoreVersion=useRef(0);
-  useEffect(()=>()=>{restoreVersion.current++;},[library.activeId]);
+  useEffect(()=>()=>{restoreVersion.current++;},[library]);
   useEffect(()=>{
     if(!client)return;
     let alive=true;
@@ -38,11 +39,12 @@ export function CloudAccountPanel({library,onRestore,emailReturnError}:{
   },[client]);
 
   async function perform(task:()=>Promise<void>){
-    if(busy)return;
+    if(busyRef.current)return;
+    busyRef.current=true;
     setBusy(true);setStatus("");setError("");
     try{await task()}catch(problem){
       setError(problem instanceof Error?problem.message:"Cloud service unavailable.");
-    }finally{setBusy(false)}
+    }finally{busyRef.current=false;setBusy(false)}
   }
   async function sendCode(){
     if(!client)return;

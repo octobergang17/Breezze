@@ -55,7 +55,9 @@ for (const scenario of ["play","preview","refresh"]) test({play:"configured BitC
     await networkError();
     await expect.poll(()=>calls.length).toBe(2);
     await expect.poll(()=>audio.evaluate(el=>el.currentSrc)).toBe(refreshedUrl);
-    await expect.poll(()=>audio.evaluate(el=>el.currentTime)).toBeGreaterThan(2);
+    // The refreshed element must seek to the previous position before playback,
+    // not simply play from zero until this assertion becomes true.
+    await expect.poll(()=>audio.evaluate(el=>el.currentTime),{timeout:2000}).toBeGreaterThanOrEqual(1.8);
     await expect.poll(()=>audio.evaluate(el=>el.paused)).toBe(false);
     expect(calls).toEqual(["/api/v1/external-tracks/"+id,"/api/v1/external-tracks/"+id]);
     await networkError();
