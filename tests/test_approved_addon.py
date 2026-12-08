@@ -78,6 +78,18 @@ class ApprovedAddonTests(unittest.TestCase):
         stream["audioModes"]=["DOLBY_ATMOS"]
         self.assertIsNone(addon.playback("addon:fixture:catalog:42"))
 
+    def test_operator_quality_must_be_advertised(self):
+        addon,calls,manifest,_=self.setup_source()
+        manifest["settings"]=[{"key":"quality","options":[{"value":"LOSSLESS"}]}]
+        with self.assertRaises(RuntimeError):
+            addon.search_page("song",1,12)
+        self.assertEqual(calls,["/manifest.json"])
+        addon,calls,manifest,_=self.setup_source()
+        manifest["settings"]=[{"key":"quality","options":[{"value":"HIGH"}]}]
+        self.assertEqual(len(addon.search_page("song",1,12)["results"]),1)
+        with self.assertRaises(ValueError):
+            ApprovedAddon({**CONFIG,"quality":"HIGH&other=1"})
+
     def test_missing_authorization_is_refused_at_startup(self):
         with self.assertRaises(ValueError):
             ApprovedAddon({**CONFIG,"scope":"preview"})
