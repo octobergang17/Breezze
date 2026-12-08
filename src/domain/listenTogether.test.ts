@@ -8,7 +8,7 @@ const state={room_code:code,host_id:host,users:[{user_id:host,username:"Host",is
 test("room snapshot strips private fields and converts milliseconds to decoder seconds",()=>{
   const room=parseRoomSnapshot({...state,current_track:{...track,url:"https://example.invalid/private",credentials:"secret"}},code,guest);
   assert.ok(room);assert.deepEqual(room.current_track,track);
-  assert.deepEqual(roomPlaybackTarget(room),{track:{id:track.id,title:track.title,artist:track.artist,artwork:null,recordingKind:"song"},seconds:1.5,playing:true});
+  assert.deepEqual(roomPlaybackTarget(room),{track:{id:track.id,title:track.title,artist:track.artist,artwork:null,recordingKind:"song",duration:"0:09"},seconds:1.5,playing:true});
   assert.equal(parseRoomSnapshot({...state,position:10000},code,guest)?.position,9000);
 });
 test("room identities, membership and malformed transport payloads fail closed",()=>{
@@ -28,4 +28,13 @@ test("only actual catalog audio with a known duration is shareable",()=>{
   assert.equal(shareableTrack(item,{...playback,mode:"video"}),null);
   assert.equal(shareableTrack(item,{...playback,phase:"resolving"}),null);
   assert.equal(shareableTrack({...item,id:"local:abc"},{...playback,videoId:"local:abc"}),null);
+});
+
+test("room playback preserves approved add-on identity and known duration",()=>{
+  const linked={...track,id:"addon:spine:42",duration:125000};
+  const room=parseRoomSnapshot({...state,current_track:linked},code,guest);
+  assert.ok(room);assert.equal(roomPlaybackTarget(room)?.track.duration,"2:05");
+  assert.equal(roomPlaybackTarget(room)?.track.id,linked.id);
+  assert.equal(roomTrack({...linked,duration:0}),null);
+  assert.equal(decodeRoomMessage(JSON.stringify({type:"sync_state",payload:{label:"é".repeat(33000)}})),null);
 });

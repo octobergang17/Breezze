@@ -153,6 +153,17 @@ check(state?.payload?.room_code === room.room_code, 'sync_state includes room id
 check(state?.payload?.host_id === hostId && state?.payload?.users?.length === 2, 'sync_state includes membership');
 check(state?.payload?.is_playing === true, 'is_playing persisted in room state');
 
+// Newly integrated provider IDs must survive the actual room worker.
+guest.inbox.length = 0;
+send(host,'playback_action',{action:'change_track',position:0,track_info:{id:'addon:spine:42',title:'Connected recording',artist:'QA',duration:125000}});
+const addonTrack = await waitFor(guest,'sync_playback');
+check(addonTrack?.payload?.track_info?.id==='addon:spine:42','approved addon identity survives room relay');
+guest.inbox.length=0;
+send(guest,'request_sync');
+check((await waitFor(guest,'sync_state'))?.payload?.current_track?.id==='addon:spine:42','connected recording persisted for late joiners');
+host.inbox.length=0;
+send(host,'playback_action',{action:'change_track',position:0,track_info:{id:'addon:spine:42',title:'Invalid',artist:'QA',duration:0}});
+check((await waitFor(host,'error'))?.payload?.code==='bad_action','zero-duration recording rejected');
 host.close();
 guest.close();
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) failed.`);
