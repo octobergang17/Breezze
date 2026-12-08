@@ -31,20 +31,20 @@ __rustls = []
 default = ["native-tls"]
 native-tls = [
     "dep:hyper-tls",
-    "hyper-proxy2/tls",
+    "hyper-proxy2/native-tls",
     "librespot-oauth/native-tls",
     "tokio-tungstenite/native-tls",
 ]
 rustls-tls-native-roots = [
     "__rustls",
-    "hyper-proxy2/rustls",
+    "hyper-proxy2/rustls-tls-native-roots",
     "hyper-rustls/native-tokio",
     "librespot-oauth/rustls-tls-native-roots",
     "tokio-tungstenite/rustls-tls-native-roots",
 ]
 rustls-tls-webpki-roots = [
     "__rustls",
-    "hyper-proxy2/rustls-webpki",
+    "hyper-proxy2/rustls-tls-webpki-roots",
     "hyper-rustls/webpki-tokio",
     "librespot-oauth/rustls-tls-webpki-roots",
     "tokio-tungstenite/rustls-tls-webpki-roots",
@@ -116,7 +116,8 @@ features = [
 ]
 
 [dependencies.hyper-proxy2]
-version = "0.1"
+package = "hyper-http-proxy"
+version = "=1.2.0"
 default-features = false
 
 [dependencies.hyper-rustls]
