@@ -40,6 +40,11 @@ try {
         if (!(audio instanceof HTMLAudioElement) || !audio.currentSrc) return;
         const record = records[audio.currentSrc] ||= {start:null,progress:0,seek:false,invalid:false,end:null,events:{}};
         record.events[type]=(record.events[type]||0)+1;
+        // The app can unmount the element during its error handler. Capture
+        // numeric browser diagnostics now, not only at the final timeout.
+        if (type === "error") record.lastError={code:audio.error?.code||null,
+          position:audio.currentTime,duration:Number.isFinite(audio.duration)?audio.duration:null,
+          readyState:audio.readyState,networkState:audio.networkState};
         if (type === "playing" && record.start === null) {
           record.start = performance.now();
           if (audio.currentTime > 1) record.invalid = true;

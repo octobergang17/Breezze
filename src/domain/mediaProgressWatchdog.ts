@@ -11,7 +11,12 @@ export class MediaProgressWatchdog {
   private cancel: (()=>void)|undefined;
   private lastPosition = 0;
   private expired = false;
-  constructor(private readonly onStall:()=>void, private readonly schedule:Schedule=scheduleDefault) {}
+  private readonly onStall:()=>void;
+  private readonly schedule:Schedule;
+  constructor(onStall:()=>void, schedule:Schedule=scheduleDefault) {
+    this.onStall=onStall;
+    this.schedule=schedule;
+  }
   arm(position:number) {
     if(this.cancel||this.expired)return;
     this.lastPosition=Number.isFinite(position)?position:0;
