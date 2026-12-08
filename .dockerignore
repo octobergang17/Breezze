@@ -11,3 +11,6 @@ dist
 *.zip
 playwright-report
 test-results
+
+# Complete upstream source snapshots are not runtime build inputs.
+upstream/
