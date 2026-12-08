@@ -1,5 +1,6 @@
 import { ArtworkImage } from "./ArtworkImage";
-import type { CatalogCard, Track } from "../api/ytmusic";
+import type { Track } from "../api/ytmusic";
+import type { RecoveryCard } from "../domain/inAppRecovery";
 import { iconUrl } from "./icons";
 
 interface Props {
@@ -7,8 +8,8 @@ interface Props {
   mode: "audio" | "video";
   loading: boolean;
   message: string | null;
-  alternatives: CatalogCard[];
-  onChoose: (card: CatalogCard) => void;
+  alternatives: RecoveryCard[];
+  onChoose: (card: RecoveryCard) => void;
   onRetry: () => void;
 }
 
@@ -41,7 +42,7 @@ export function InAppPlaybackRecovery({
             </span>
             <span className="in-app-recovery-text">
               <strong>{card.title}</strong><small>{card.subtitle}</small>
-              <span>Play in Breezze</span>
+              <span>{card.recording ? "Connected music source · Try audio" : "Play in Breezze"}</span>
             </span>
             <img className="in-app-recovery-play" src={iconUrl("play")} alt=""/>
           </button>
