@@ -50,7 +50,7 @@ function safeArtwork(value: unknown): string | null {
   if (typeof value !== "string") return null;
   try {
     const url = new URL(value);
-    return url.protocol === "https:" ? value : null;
+    return url.protocol === "https:" && !url.username && !url.password ? value : null;
   } catch { return null; }
 }
 function firstArtwork(item: RecordLike): string | null {
@@ -406,7 +406,7 @@ export async function searchOpenTracks(query: string, signal?: AbortSignal, publ
   const text = query.trim();
   if (!text || text.length > 120) return [];
   const raw = await getJson("/v1/open-tracks/search?q=" + encodeURIComponent(text) + (publicDomainOnly ? "&rights=public-domain" : ""), signal);
-  return parseOpenSearchTracks(raw);
+  return parseIndependentTracks(raw,"internet_archive");
 }
 export async function searchOpenTracksPage(query:string,page:number,signal?:AbortSignal,
                                            publicDomainOnly=false):Promise<SearchPage<Track>> {
@@ -415,22 +415,27 @@ export async function searchOpenTracksPage(query:string,page:number,signal?:Abor
   const path="/v1/open-tracks/search?q="+encodeURIComponent(text) +
     (publicDomainOnly ? "&rights=public-domain" : "")+"&page="+page+"&pageSize="+SEARCH_PAGE_SIZE;
   const result=readSearchPage(await getJson(path,signal),page);
-  return {...result,items:parseOpenSearchTracks(result.items)};
+  return {...result,items:parseIndependentTracks(result.items,"internet_archive")};
 }
-function parseOpenSearchTracks(raw:unknown):Track[] {
-  if (!Array.isArray(raw)) throw new Error("Invalid open music search response");
-  const seen = new Set<string>();
-  return raw.slice(0, 30).flatMap(value => {
-    const item = object(value);
-    if (!item || !isArchiveTrackId(item.id) || item.source !== "internet_archive" ||
-        typeof item.title !== "string" || !item.title.trim() ||
-        typeof item.artist !== "string" || !item.artist.trim() ||
-        seen.has(item.id)) return [];
+/** One validation/deduplication path for all gateway-owned independent catalogs.
+ * Source-qualified IDs are never collapsed across providers on title alone.
+ */
+function parseIndependentTracks(raw:unknown,source:"internet_archive"|"addon"):Track[] {
+  if (!Array.isArray(raw)) throw new Error("Invalid independent music search response");
+  const validId=source==="addon"?isAddonTrackId:isArchiveTrackId;
+  const seen=new Set<string>();
+  const result:Track[]=[];
+  for(const value of raw.slice(0,30)){
+    const item=object(value);
+    if(!item||!validId(item.id)||item.source!==source||seen.has(item.id)||
+      typeof item.title!=="string"||!item.title.trim()||
+      typeof item.artist!=="string"||!item.artist.trim())continue;
     seen.add(item.id);
-    return [{ id:item.id, source:"internet_archive" as const,
-      recordingKind:"song" as const, title:item.title.slice(0,200),
-      artist:item.artist.slice(0,200), artwork:safeArtwork(item.artwork) }];
-  });
+    result.push({id:item.id,source,recordingKind:"song",title:item.title.trim().slice(0,200),
+      artist:item.artist.trim().slice(0,200),artwork:safeArtwork(item.artwork),
+      ...(typeof item.duration==="string"&&/^\d{1,4}:[0-5]\d$/.test(item.duration)?{duration:item.duration}:{})});
+  }
+  return result;
 }
 
 /** BitChord-compatible catalog search; the operator controls the approved server. */
@@ -445,15 +450,7 @@ export async function searchAddonTracksPage(query:string,number:number,signal?:A
   const text=query.trim();
   if(!text||text.length>120)return {items:[],nextPage:null};
   const page=readSearchPage(await getJson("/v1/external-tracks/search?q="+encodeURIComponent(text)+"&page="+number+"&pageSize="+SEARCH_PAGE_SIZE,signal),number);
-  const seen=new Set<string>();
-  return {...page,items:page.items.flatMap(value=>{
-    const item=object(value);
-    if(!item||!isAddonTrackId(item.id)||item.source!=="addon"||seen.has(item.id)||
-        typeof item.title!=="string"||!item.title.trim()||typeof item.artist!=="string"||!item.artist.trim())return [];
-    seen.add(item.id);
-    return [{id:item.id,source:"addon" as const,recordingKind:"song" as const,title:item.title.slice(0,200),
-      artist:item.artist.slice(0,200),artwork:safeArtwork(item.artwork),duration:typeof item.duration==="string"?item.duration:undefined}];
-  })};
+  return {...page,items:parseIndependentTracks(page.items,"addon")};
 }
 export async function getAddonPlayback(id:string,signal?:AbortSignal):Promise<Playback>{
   if(!isAddonTrackId(id))throw new Error("Invalid addon recording");
@@ -498,7 +495,7 @@ function publisherAudio(value: unknown): PublisherAudio | undefined {
   if(item.expiresAt!==undefined&&(typeof item.expiresAt!=="number"||!Number.isSafeInteger(item.expiresAt)||item.expiresAt<=Date.now()))return;
   return { url, mimeType:item.mimeType, bitrate:0, credit:item.credit.trim(), sourceUrl, licenseUrl,
     ...(typeof item.expiresAt==="number"?{expiresAt:item.expiresAt}:{}),
-    ...(item.sourceProvider === "internet_archive" ? {sourceProvider:"internet_archive" as const} : {}) };
+    ...(item.sourceProvider === "internet_archive" || item.sourceProvider === "wikimedia_commons" ? {sourceProvider:item.sourceProvider} : {}) };
 }
 
 function parsePlayback(id: string, value: unknown): Playback {
