@@ -73,6 +73,9 @@ class ApprovedAddon:
         if not isinstance(slug,str) or not _SLUG.fullmatch(slug):
             raise ValueError("Invalid addon ID")
         self.slug = slug
+        self.protocol = config.get("protocol", "eclipse-http")
+        if self.protocol not in ("eclipse-http", "convx-spine-http"):
+            raise ValueError("Unknown approved music source protocol")
         self.base = public_https(config.get("baseUrl")).rstrip("/")
         if urlsplit(self.base).query:
             raise ValueError("Unexpected addon URL query")
@@ -145,7 +148,8 @@ class ApprovedAddon:
         self._manifest_until = now + 60
 
     def _artwork(self, row):
-        for key in ("artworkURL", "albumArtworkURL"):
+        keys = ("albumCover", "artworkURL", "albumArtworkURL") if self.protocol == "convx-spine-http" else ("artworkURL", "albumArtworkURL")
+        for key in keys:
             try:
                 url = public_https(row.get(key))
             except ValueError:
@@ -202,6 +206,49 @@ class ApprovedAddon:
         start = (page-1)*size
         return page_envelope(items[start:start+size],page,size,start+size<len(items))
 
+    @staticmethod
+    def _spine_stream(answer, ident):
+        """Map Convx ModuleStreamResponse to the shared progressive adapter.
+
+        A trusted operator HTTP service exposes the Spine result contract;
+        this does not install or execute Spine JS modules.
+        """
+        track = answer.get("track")
+        if not isinstance(track, dict) or track.get("id") != ident:
+            return None
+        # Reject all conflicting, blocked or unrecognized transport declarations.
+        if answer.get("streamType") not in (None, "", "file", "progressive"):
+            return None
+        if answer.get("url") is not None and answer.get("url") != answer.get("streamUrl"):
+            return None
+        if track.get("mimeType") and answer.get("mimeType") and track["mimeType"] != answer["mimeType"]:
+            return None
+        # Never allow nested metadata to hide flags on the outer envelope.
+        for row in (answer, track):
+            if (row.get("error") or row.get("encrypted", False) not in (False, 0, "0", "false") or
+                row.get("atmos", False) not in (False, 0, "0", "false") or
+                row.get("manifest") not in (None, "", "none") or
+                row.get("mediaType") not in (None, "", "none", "audio") or
+                row.get("streamType") not in (None, "", "file", "progressive")):
+                return None
+            hints = " ".join(str(row.get(k, ""))[:256] for k in
+                             ("quality", "streamQuality", "audioQuality", "format", "audioMode", "audioModes", "codec", "fileCodec", "container", "containerFormat"))
+            if re.search(r"atmos|dolby|360ra|eac3[_-]?joc|ec-?3", hints, re.I):
+                return None
+            if any(str(row.get(k, "")).strip().lower() in _MANIFEST_FORMATS
+                   for k in ("format", "container", "containerFormat", "mimeType", "codec", "fileCodec")):
+                return None
+        # ModuleStreamTrack owns rendition metadata. Conflicting duplicate
+        # codec, container or expiry values are rejected, not overwritten.
+        result = dict(answer)
+        for key in ("mimeType", "codec", "fileCodec", "format", "container", "containerFormat", "bitrate", "bitrateBps", "expiresAt"):
+            if key in track and track[key] is not None and track[key] != "":
+                if key in result and result[key] not in (None, "") and result[key] != track[key]:
+                    return None
+                result[key] = track[key]
+        result["url"] = answer.get("streamUrl")
+        return result
+
     def playback(self, identifier):
         prefix = "addon:"+self.slug+":"
         if not isinstance(identifier,str) or not identifier.startswith(prefix):
@@ -209,6 +256,10 @@ class ApprovedAddon:
         ident = self._identifier(identifier[len(prefix):])
         self._admit()
         answer = self._get("/stream/"+quote(ident,safe=""),{"quality":self._quality,"atmos":"off"})
+        if self.protocol == "convx-spine-http":
+            answer = self._spine_stream(answer, ident)
+            if answer is None:
+                return None
         if (answer.get("error") or answer.get("encrypted",False) not in (False,0,"0","false") or
             answer.get("manifest","none") not in (None,"","none") or
             answer.get("mediaType","none") not in (None,"","none","audio") or
@@ -222,17 +273,18 @@ class ApprovedAddon:
             return None
         # A manifest format or immersive flag must not be disguised by an
         # otherwise acceptable declared progressive MIME type.
-        if (str(answer.get("format", "")).strip().lower() in _MANIFEST_FORMATS or
+        if (any(str(answer.get(key, "")).strip().lower() in _MANIFEST_FORMATS
+                for key in ("format", "container", "containerFormat", "streamType")) or
             answer.get("atmos", False) not in (False, 0, "0", "false")):
             return None
         # Adapted from imported BitChord web addons/models.ts and media.ts.
         # Accept declared progressive codec aliases, not manifest transports.
         mix_hint = " ".join(str(answer.get(key, ""))[:256] for key in
-                            ("quality", "streamQuality", "audioQuality", "format", "audioMode", "audioModes", "codec", "fileCodec"))
+                            ("quality", "streamQuality", "audioQuality", "format", "audioMode", "audioModes", "codec", "fileCodec", "container", "containerFormat"))
         if re.search(r"atmos|dolby|360ra|eac3[_-]?joc|ec-?3", mix_hint, re.I):
             return None
         declared = answer.get("mimeType")
-        codec = str(answer.get("codec") or answer.get("fileCodec") or answer.get("format") or "").lower()
+        codec = str(answer.get("codec") or answer.get("fileCodec") or answer.get("format") or answer.get("container") or answer.get("containerFormat") or "").lower()
         mime = declared or _MIME.get(codec)
         if not isinstance(mime,str) or mime not in _MIMES:
             return None
