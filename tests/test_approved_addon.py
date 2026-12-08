@@ -105,6 +105,38 @@ class ApprovedAddonTests(unittest.TestCase):
         stream["codec"] = "unknown"
         self.assertIsNone(addon.playback(identifier))
 
+    def test_progressive_descriptor_cannot_mask_manifest_or_immersive_flag(self):
+        addon, _, _, stream = self.setup_source()
+        identifier = "addon:fixture:catalog:42"
+        for value in ("hls", "M3U8", "dash", "application/dash+xml"):
+            with self.subTest(format=value):
+                stream["format"] = value
+                self.assertIsNone(addon.playback(identifier))
+        stream.pop("format")
+        stream["atmos"] = True
+        self.assertIsNone(addon.playback(identifier))
+        stream["atmos"] = False
+        self.assertIsNotNone(addon.playback(identifier))
+
+    def test_stream_expiry_and_bitrate_metadata(self):
+        from unittest.mock import patch
+        addon, _, _, stream = self.setup_source()
+        identifier = "addon:fixture:catalog:42"
+        with patch("services.ytmusicapi_gateway.approved_addon.time", return_value=1000):
+            stream["expiresAt"] = 1005000
+            stream["bitrate"] = 320
+            result = addon.playback(identifier)["publisherAudio"]
+            self.assertEqual(result["expiresAt"], 1005000)
+            self.assertEqual(result["bitrate"], 320000)
+            stream["bitrateBps"] = 128000
+            self.assertEqual(addon.playback(identifier)["publisherAudio"]["bitrate"], 128000)
+            stream["bitrateBps"] = True
+            self.assertNotIn("bitrate", addon.playback(identifier)["publisherAudio"])
+            for invalid in (1000000, 999999, "1005000", True, None):
+                with self.subTest(expiresAt=invalid):
+                    stream["expiresAt"] = invalid
+                    self.assertIsNone(addon.playback(identifier))
+
     def test_missing_authorization_is_refused_at_startup(self):
         with self.assertRaises(ValueError):
             ApprovedAddon({**CONFIG,"scope":"preview"})
