@@ -63,3 +63,28 @@ class ApprovedAddonTests(unittest.TestCase):
             ApprovedAddon({**CONFIG,"scope":"preview"})
         with self.assertRaises(ValueError):
             ApprovedAddon({**CONFIG,"mediaHosts":["googlevideo.com"]})
+
+    def test_manifest_quality_values_used_consistently(self):
+        params=[]
+        from urllib.parse import parse_qs
+        def fetch(request,timeout):
+            url=urlsplit(request.full_url)
+            params.append(parse_qs(url.query))
+            data={"id":"fixture","resources":["search","stream"],"settings":[
+                {"key":"quality","default":"low","options":[{"value":"high"},{"value":"low"}]},
+                {"key":"token","default":"must-not-forward"}]} if url.path=="/manifest.json" else (
+                {"tracks":[]} if url.path=="/search" else {"url":"https://media.example/tone.wav","format":"wav"})
+            return io.BytesIO(json.dumps(data).encode())
+        addon=ApprovedAddon(CONFIG,opener=fetch)
+        addon.search_page("test",1,12)
+        addon.playback("addon:fixture:42")
+        self.assertEqual(params[1],{"q":["test"],"quality":["high"],"atmos":["off"]})
+        self.assertEqual(params[2],{"quality":["high"],"atmos":["off"]})
+
+    def test_undeclared_operator_quality_refused(self):
+        def fetch(request,timeout):
+            return io.BytesIO(json.dumps({"id":"fixture","resources":["search","stream"],"settings":[
+                {"key":"quality","options":[{"value":"high"}]}]}).encode())
+        addon=ApprovedAddon({**CONFIG,"quality":"lossless"},opener=fetch)
+        with self.assertRaises(RuntimeError):
+            addon.search_page("test",1,12)
