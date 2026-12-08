@@ -452,7 +452,7 @@ export async function searchAddonTracksPage(query:string,number:number,signal?:A
         typeof item.title!=="string"||!item.title.trim()||typeof item.artist!=="string"||!item.artist.trim())return [];
     seen.add(item.id);
     return [{id:item.id,source:"addon" as const,recordingKind:"song" as const,title:item.title.slice(0,200),
-      artist:item.artist.slice(0,200),artwork:null,duration:typeof item.duration==="string"?item.duration:undefined}];
+      artist:item.artist.slice(0,200),artwork:safeArtwork(item.artwork),duration:typeof item.duration==="string"?item.duration:undefined}];
   })};
 }
 export async function getAddonPlayback(id:string,signal?:AbortSignal):Promise<Playback>{
