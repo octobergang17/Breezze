@@ -1,6 +1,6 @@
 # Breezze upstream source integration
 
-This directory is intended to contain the complete tracked source trees of two
+This directory contains the complete tracked source trees of two
 GPL-3.0 upstream projects, at fixed revisions:
 
 | Snapshot | Upstream | Commit | Git tree | Tracked files |
@@ -33,6 +33,10 @@ Use only provider access for which Breezze is authorized; no upstream
 credentials, application impersonation, or access-control bypasses.
 GPL software distribution obligations are separate from recording rights.
 
-Keep the full snapshots intact for provenance. Implement Breezze-specific
+Preserve all tracked files and document any audited changes for provenance. Implement Breezze-specific
 changes in its active source directories. Validate the release path, real
 provider access, physical devices, and notices before deploying.
+
+## Security maintenance after import
+
+The exact original snapshot trees are preserved in import commit `54a04d0df31f6a04338919952e48d8a001fbee85`. Subsequent commits retain the complete project file inventory but modify Convx's two Rust dependency lockfiles and the vendored librespot-core manifest pair to replace legacy `hyper-proxy2` with `hyper-http-proxy` 1.2.0. Dependency resolution is checked against minimum patched versions; source/native compilation and release acceptance remain separate. The original tree hashes apply to the original import commit, not to the patched Convx tree. No upstream provider has been newly activated by this remediation.
