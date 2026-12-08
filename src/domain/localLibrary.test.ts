@@ -327,3 +327,14 @@ test("audio playback speed is validated, saved and isolated by profile",()=>{
   const bad=JSON.parse(JSON.stringify(changed));bad.profiles[0].preferences.playbackRate=99;
   assert.equal(currentProfile(sanitizeLibrary(bad)).preferences.playbackRate??1,1);
 });
+
+
+test("imported profiles cannot alias another profile or restore opted-out listening history",async()=>{
+  const {sanitizeLibrary,createProfile}=await import("./localLibrary.ts");
+  const owner=createProfile("Owner","owner");
+  const track={id:"abcdefghijk",title:"Track",artist:"Artist",artwork:null};
+  const input={...owner,history:[track],signals:[{videoId:track.id,kind:"play",timestampMs:Date.now()-1000}],preferences:{...owner.preferences,historyEnabled:false}};
+  const result=sanitizeLibrary({version:2,activeId:"owner",profiles:[input,{...owner,name:"Duplicate"},{...owner,id:""}]});
+  assert.equal(result.profiles.length,1);assert.equal(result.profiles[0].name,"Owner");
+  assert.deepEqual(result.profiles[0].history,[]);assert.deepEqual(result.profiles[0].signals,[]);
+});

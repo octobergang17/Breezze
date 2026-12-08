@@ -43,7 +43,7 @@ export function validateOfflineFile(file: Pick<File,"size"|"type"|"name">):{
   const declared=file.type.toLowerCase().split(";")[0].trim();
   const extension=file.name.split(".").pop()?.toLowerCase()??"";
   const mimeType=(declared===""||declared==="application/octet-stream")
-    ? (BY_EXTENSION[extension]??declared) : declared;
+    ? (Object.hasOwn(BY_EXTENSION,extension)?BY_EXTENSION[extension]:declared) : declared;
   if (!MIMES.has(mimeType))
     throw new Error("Unsupported audio/video format. Use MP3, M4A, WAV, OGG, FLAC, MP4 or WebM.");
   const title=file.name.replace(/\.[^./\\]+$/,"").trim().slice(0,150);
@@ -55,8 +55,9 @@ function openDatabase(): Promise<IDBDatabase> {
     return Promise.reject(new Error("Offline storage is unavailable in this browser or device."));
   return new Promise((resolve,reject)=>{
     const request=indexedDB.open(STORE,1);
+    let blocked=false;
     request.onerror=()=>reject(new Error("Cannot open on-device media storage."));
-    request.onblocked=()=>reject(new Error("Offline database upgrade blocked. Close other Breezze tabs."));
+    request.onblocked=()=>{blocked=true;reject(new Error("Offline database upgrade blocked. Close other Breezze tabs."));};
     request.onupgradeneeded=()=>{
       const db=request.result;
       if(!db.objectStoreNames.contains(ENTRY_STORE))
@@ -64,7 +65,7 @@ function openDatabase(): Promise<IDBDatabase> {
       if(!db.objectStoreNames.contains(BLOB_STORE))
         db.createObjectStore(BLOB_STORE);
     };
-    request.onsuccess=()=>resolve(request.result);
+    request.onsuccess=()=>{const db=request.result;if(blocked){db.close();return;}db.onversionchange=()=>db.close();resolve(db);};
   });
 }
 function entryFromValue(value:unknown):OfflineMediaEntry|null {
@@ -74,7 +75,7 @@ function entryFromValue(value:unknown):OfflineMediaEntry|null {
      typeof v.ownerProfileId!=="string"||
      typeof v.title!=="string"||typeof v.artist!=="string"||
      typeof v.mimeType!=="string"||!MIMES.has(v.mimeType)||
-     (v.kind!=="audio"&&v.kind!=="video")||
+     (v.kind!=="audio"&&v.kind!=="video")||v.kind!==v.mimeType.split("/")[0]||
      typeof v.sizeBytes!=="number"||!Number.isSafeInteger(v.sizeBytes)||
      v.sizeBytes<=0||v.sizeBytes>MAX_LOCAL_FILE_BYTES||
      typeof v.importedAt!=="number"||!Number.isFinite(v.importedAt))return null;
@@ -151,14 +152,17 @@ Promise<{entry:OfflineMediaEntry;blob:Blob}>{
 export async function removeLocalMedia(id:string,ownerProfileId:string):Promise<void>{
   if(!isOfflineMediaId(id))return;
   await inDatabase(async db=>{
-    const entry=entryFromValue(await requestValue(
-      db.transaction(ENTRY_STORE,"readonly").objectStore(ENTRY_STORE).get(id)));
-    if(!entry||entry.ownerProfileId!==ownerProfileId)
-      throw new Error("Cannot remove another profile's offline file.");
     await new Promise<void>((resolve,reject)=>{
       const tx=db.transaction([ENTRY_STORE,BLOB_STORE],"readwrite");
-      tx.objectStore(ENTRY_STORE).delete(id);
-      tx.objectStore(BLOB_STORE).delete(id);
+      const entries=tx.objectStore(ENTRY_STORE);
+      const read=entries.get(id);
+      read.onsuccess=()=>{
+        const entry=entryFromValue(read.result);
+        if(!entry||entry.ownerProfileId!==ownerProfileId){
+          reject(new Error("Cannot remove another profile's offline file."));tx.abort();return;
+        }
+        entries.delete(id);tx.objectStore(BLOB_STORE).delete(id);
+      };
       tx.oncomplete=()=>resolve();
       tx.onerror=()=>reject(tx.error||new Error("Offline delete failed."));
       tx.onabort=()=>reject(tx.error||new Error("Offline delete failed."));

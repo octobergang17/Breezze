@@ -1,4 +1,5 @@
 import { isCatalogTrackId } from "./providerTrackId.ts";
+import {catalogDurationSeconds} from "./catalogDuration.ts";
 import type { MediaMode, SessionState } from "./playbackPipeline.ts";
 
 const PREFIX = "breezze.v1.resume.";
@@ -14,6 +15,7 @@ export interface ResumeTrack {
   title: string;
   artist: string;
   artwork: null;
+  duration?:string;
   recordingKind?: "song" | "video" | "episode";
 }
 
@@ -28,11 +30,12 @@ export interface PlaybackCheckpoint {
 
 function trackFrom(input: unknown): ResumeTrack | null {
   if (!input || typeof input !== "object") return null;
-  const {id,title,artist,recordingKind}=input as Record<string,unknown>;
+  const {id,title,artist,recordingKind,duration}=input as Record<string,unknown>;
   if (typeof id !== "string" || !(isCatalogTrackId(id)||LOCAL_ID.test(id)) ||
       typeof title !== "string" || !title.trim() || typeof artist !== "string") return null;
   return {
     id,title:title.trim().slice(0,200),artist:artist.trim().slice(0,200),artwork:null,
+    ...(typeof duration==="string"&&catalogDurationSeconds(duration)!==undefined?{duration}:{}),
     ...(recordingKind==="song"||recordingKind==="video"||recordingKind==="episode" ? {recordingKind} : {}),
   };
 }

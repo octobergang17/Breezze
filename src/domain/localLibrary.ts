@@ -436,8 +436,12 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
   if (!value || typeof value !== "object") return emptyLibrary();
   const obj = value as Partial<LocalLibrary>;
   if (obj.version !== 2 || !Array.isArray(obj.profiles) || !obj.profiles.length) return emptyLibrary();
-  const profiles: LocalProfile[] = obj.profiles.slice(0, 5).filter((p): p is LocalProfile =>
-    !!p && typeof p.id === "string" && typeof p.name === "string").map(p => {
+  const seenProfiles=new Set<string>();
+  const profiles: LocalProfile[] = obj.profiles.slice(0, 5).filter((p): p is LocalProfile => {
+    if(!p||typeof p.id!=="string"||!p.id.trim()||p.id.length>150||
+      typeof p.name!=="string"||seenProfiles.has(p.id))return false;
+    seenProfiles.add(p.id);return true;
+  }).map(p => {
     const folders=sanitizeFolders(p.folders);
     return ({
     ...createProfile(p.name, p.id),
@@ -449,9 +453,9 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
       : [],
     onboarded: p.onboarded === true,
     favorites: Array.isArray(p.favorites) ? p.favorites.filter(allowedTrack).slice(0, 400).map(withRecordingIdentity) : [],
-    history: Array.isArray(p.history) ? p.history.filter(allowedTrack).slice(0, 200).map(withRecordingIdentity) : [],
+    history: p.preferences?.historyEnabled !== false && Array.isArray(p.history) ? p.history.filter(allowedTrack).slice(0, 200).map(withRecordingIdentity) : [],
     recap: p.preferences?.historyEnabled === false ? [] : sanitizeRecapRows(p.recap),
-    signals: Array.isArray(p.signals) ? p.signals.filter((e): e is ListeningSignal =>
+    signals: p.preferences?.historyEnabled !== false && Array.isArray(p.signals) ? p.signals.filter((e): e is ListeningSignal =>
       !!e && typeof e.videoId === "string" && validVideoId(e.videoId) &&
       SIGNAL_TYPES.includes(e.kind) && Number.isFinite(e.timestampMs) &&
       e.timestampMs > 0 && e.timestampMs <= Date.now()
