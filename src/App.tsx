@@ -47,7 +47,7 @@ import { musicProviders } from "./api/musicProviders";
 import type {CommonsCursor} from "./api/commons";
 import { OPEN_SEARCH_SOURCES, unifiedCatalogTracks, type OpenSearchSource } from "./domain/federatedSearch";
 import { InAppPlaybackRecovery } from "./ui/InAppPlaybackRecovery";
-import { inAppVideoAlternatives } from "./domain/inAppRecovery";
+import { connectedRecordingAlternatives,inAppVideoAlternatives,type RecoveryCard } from "./domain/inAppRecovery";
 import { nextQueueCursor, resolveQueueCursor } from "./domain/queueCursor";
 import { clampPlayerVolume } from "./domain/playerVolume";
 import { bindMediaSessionActions, getMediaSession, updateMediaSessionMetadata,
@@ -521,7 +521,7 @@ export function App() {
   const [error, setError] = useState("");
   const [failedPlaybackVideoId, setFailedPlaybackVideoId] = useState<string | null>(null);
   const [recoverySearch,setRecoverySearch] = useState<{
-    forId:string;loading:boolean;results:CatalogCard[];
+    forId:string;loading:boolean;results:RecoveryCard[];
   }>({forId:"",loading:false,results:[]});
   const [active, setActive] = useState<Track | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
@@ -696,17 +696,20 @@ export function App() {
     const id=active.id;
     setRecoverySearch({forId:id,loading:true,results:[]});
     const filter = session.mode==="audio" ? "songs" : "videos";
-    void musicProviders.metadata.searchCatalog((active.title+" "+active.artist).slice(0,150),
-      filter,controller.signal).then(cards=>{
+    const query=(active.title+" "+active.artist).slice(0,150);
+    const original=musicProviders.metadata.searchCatalog(query,filter,controller.signal)
+      .then(cards=>inAppVideoAlternatives(cards,id,8,filter,filter==="songs"?active:undefined))
+      .catch(()=>[]);
+    const connected=addonEnabled&&filter==="songs"&&active.recordingKind==="song"
+      ? musicProviders.search("addon",query.slice(0,120),controller.signal)
+        .then(tracks=>connectedRecordingAlternatives(active,tracks)).catch(()=>[])
+      : Promise.resolve([]);
+    void Promise.all([connected,original]).then(([matches,cards])=>{
       if(controller.signal.aborted)return;
-      setRecoverySearch({forId:id,loading:false,
-        results:inAppVideoAlternatives(cards,id,8,filter,filter === "songs" ? active : undefined)});
-    }).catch(()=>{
-      if(!controller.signal.aborted)
-        setRecoverySearch({forId:id,loading:false,results:[]});
+      setRecoverySearch({forId:id,loading:false,results:[...matches,...cards].slice(0,8)});
     });
     return ()=>controller.abort();
-  },[active?.id,session.phase,session.mode]);
+  },[active?.id,session.phase,session.mode,addonEnabled]);
 
   const apply = useCallback((fn: (previous: LocalLibrary) => LocalLibrary) => setLibrary(fn), []);
   // Playback samples can arrive four times a second. Persist at most once a
@@ -2720,7 +2723,7 @@ export function App() {
             loading={recoverySearch.forId===active.id&&recoverySearch.loading}
             alternatives={recoverySearch.forId===active.id?recoverySearch.results:[]}
             onRetry={()=>void play(active,session.positionSeconds||resumeAt,true,undefined,true,session.mode)}
-            onChoose={card=>void play({
+            onChoose={card=>void play(card.recording??{
               id:card.id,title:card.title,artist:card.subtitle,artwork:card.artwork,
             },0,false,undefined,true,session.mode)}/> :
           playerId && activeCandidate?.mode === "embed"
