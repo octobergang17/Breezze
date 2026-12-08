@@ -67,6 +67,11 @@ class ApprovedAddon:
         self.opener = opener or build_opener(NoRedirect()).open
         self.clock = clock
         self._manifest_until = 0
+        self._params = {"quality":"HIGH", "atmos":"off"}
+        quality = config.get("quality")
+        if quality is not None and (not isinstance(quality,str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}",quality)):
+            raise ValueError("Invalid operator quality preference")
+        self.quality = quality
 
     def _get(self, path, params=None):
         url = self.base + path + ("?" + urlencode(params) if params else "")
@@ -91,6 +96,24 @@ class ApprovedAddon:
             manifest.get("bitchordAuth",False) not in (False,0,"0","false") or
             manifest.get("checkValidLossless",False) not in (False,0,"0","false")):
             raise RuntimeError("Addon is not compatible with the approved playback configuration")
+        # BitChord AddonClient.settingsFor: match the declared wire values rather
+        # than assuming every source recognizes the uppercase HIGH tier.
+        # Only quality is negotiated here; arbitrary manifest defaults and
+        # authentication settings are never forwarded. Atmos stays disabled.
+        settings = manifest.get("settings")
+        quality_setting = next((s for s in settings[:32] if isinstance(s,dict) and s.get("key")=="quality"),{}) if isinstance(settings,list) else {}
+        raw_options = quality_setting.get("options")
+        options = [o["value"] for o in raw_options[:32] if isinstance(o,dict) and isinstance(o.get("value"),str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,40}",o["value"])] if isinstance(raw_options,list) else []
+        if self.quality is not None:
+            if options and self.quality not in options:
+                raise RuntimeError("Operator quality is not declared by source")
+            quality = self.quality
+        else:
+            quality = next((o for o in options if o.casefold()=="high"),None)
+            default = quality_setting.get("default")
+            if quality is None:
+                quality = default if isinstance(default,str) and default in options else next(iter(options),"HIGH")
+        self._params = {"quality":quality,"atmos":"off"}
         self._manifest_until = now + 60
 
     def _identifier(self, value):
@@ -104,7 +127,7 @@ class ApprovedAddon:
         if type(page) is not int or not 1 <= page <= 50 or type(size) is not int or not 1 <= size <= 24:
             raise ValueError("Invalid addon page")
         self._admit()
-        rows = self._get("/search", {"q":query.strip(),"quality":"HIGH","atmos":"off"}).get("tracks")
+        rows = self._get("/search", {"q":query.strip(),**self._params}).get("tracks")
         if not isinstance(rows,list):
             raise RuntimeError("Invalid addon search")
         normalized = {}
@@ -137,7 +160,7 @@ class ApprovedAddon:
             return None
         ident = self._identifier(identifier[len(prefix):])
         self._admit()
-        answer = self._get("/stream/"+quote(ident,safe=""),{"quality":"HIGH","atmos":"off"})
+        answer = self._get("/stream/"+quote(ident,safe=""),self._params)
         if (answer.get("error") or answer.get("encrypted",False) not in (False,0,"0","false") or
             answer.get("manifest","none") not in (None,"","none") or
             answer.get("mediaType","none") not in (None,"","none","audio") or
