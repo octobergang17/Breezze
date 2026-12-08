@@ -2739,7 +2739,7 @@ export function App() {
                 stream={activeCandidate.stream} transition={transition} equalizerSettings={equalizer.settings}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} autoPlay={startIntent.current}
                 volume={volume} playbackRate={room.following?1:playbackRate} artwork={active.artwork}
-                expectedDurationSeconds={isAddonTrackId(active.id) ? catalogDurationSeconds(active.duration) : undefined}
+                expectedDurationSeconds={isAddonTrackId(active.id) || playbackRoute.current?.stage==="dual-engine" ? catalogDurationSeconds(active.duration) : undefined}
                 onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex,session.requestId);
                 }}/>

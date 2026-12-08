@@ -233,3 +233,15 @@ test("approved add-on refresh is exact-ID, bounded and never triggered by access
   assert.equal(addonRefreshStage("ytmusic","audio","primary",network,option),null);
   assert.deepEqual(calls,[["addon",id],["addon",id]]);
 });
+
+
+test("linked dual engine results never reenter legacy audio stages",async()=>{
+  const {calls,deps,router}=setup();
+  for(const status of ["APPROVED_LINKED_STREAM_ATTEMPT","LINKED_SOURCES_UNAVAILABLE","DUAL_ENGINE_UNMAPPED"]){
+    deps.youtube.playback=async(id,catalog,s)=>{calls.push(["dual",id,catalog,s]);return {mode:"publisher_audio",status,...(status==="APPROVED_LINKED_STREAM_ATTEMPT"?{publisherAudio:credits}:{})};};
+    const resolved=await router.resolve({...request,id:YT});
+    assert.equal(resolved.stage,"dual-engine");
+    assert.equal(nextPlaybackStage("ytmusic","audio","dual-engine",resolved.provider==="ytmusic"?resolved.options[0]:undefined),null);
+  }
+  assert.deepEqual(calls,Array(3).fill(["dual",YT,false,undefined]));
+});

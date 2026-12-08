@@ -5,10 +5,10 @@ import { transportCandidates, type PlaybackFormats, type TransportCandidate } fr
 
 export type SearchMusicProvider = "ytmusic" | "internet_archive" | "wikimedia_commons" | "addon";
 export type PlaybackProvider = SearchMusicProvider | "local";
-export type PlaybackStage = "primary" | "catalog-only" | "open-audio" | "addon-refresh";
+export type PlaybackStage = "primary" | "catalog-only" | "open-audio" | "addon-refresh" | "dual-engine";
 type Kind = "audio" | "video";
 type CatalogSearch = (query: string, signal?: AbortSignal) => Promise<Track[]>;
-type CatalogPlayback = PlaybackFormats & { mode: string; expiresInSeconds?:number|null };
+type CatalogPlayback = PlaybackFormats & { mode: string; status?:string; expiresInSeconds?:number|null };
 type LocalRecording = { entry: { id: string; kind: Kind; mimeType: string }; blob: Blob };
 type ResolverDeps = {
   isLocalId(id: string): boolean;
@@ -94,6 +94,9 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         : await catalogPlayback(stage === "catalog-only");
       signal?.throwIfAborted();
       let options = transportCandidates(info, canDecode, mode);
+      if (mode === "audio" && ["APPROVED_LINKED_STREAM_ATTEMPT","LINKED_SOURCES_UNAVAILABLE","DUAL_ENGINE_UNMAPPED"].includes(info.status ?? "")) {
+        return {provider:"ytmusic",mode,options,stage:"dual-engine",...expiry(info,startedAt,options)};
+      }
       if (mode === "audio" && stage === "primary" && info.mode === "publisher_audio" && !options.length) {
         info = await catalogPlayback(true);
         signal?.throwIfAborted();
@@ -118,7 +121,7 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
 export function nextPlaybackStage(
   provider: PlaybackProvider, mode: Kind, stage: PlaybackStage, failed?: TransportCandidate,
 ): PlaybackStage | null {
-  if (provider !== "ytmusic" || mode !== "audio" || stage === "open-audio" ||
+  if (provider !== "ytmusic" || mode !== "audio" || stage === "open-audio" || stage === "dual-engine" ||
       failed?.credits?.sourceProvider === "internet_archive") return null;
   return stage === "primary" && failed?.credits ? "catalog-only" : "open-audio";
 }

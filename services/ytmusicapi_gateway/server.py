@@ -50,7 +50,7 @@ def dispatch(source: YTMusicSource, target: str, *,
              recording_grants: dict[str, RecordingGrant] | None = None,
              cache_stats: dict | None = None,
              cached_recording: dict | None = None,
-             external_source=None) -> tuple[int, object]:
+             external_source=None, dual_only=False) -> tuple[int, object]:
     from .catalog_pages import parse_page
 
     try:
@@ -104,6 +104,7 @@ def dispatch(source: YTMusicSource, target: str, *,
                 "audioVerified": False,
                 "offlineCatalogAvailable": False,
                 "addonConfigured": external_source is not None,
+                "audioEngine": "dual-only" if dual_only else "compatible",
                 "publicPageCache": stats,
             }
             if cache_stats is not None:
@@ -165,6 +166,14 @@ def dispatch(source: YTMusicSource, target: str, *,
             return 200, source.artist_releases(uri.path[len("/v1/artist-releases/"):], one("kind"))
         if uri.path.startswith("/v1/playback/"):
             video = uri.path[len("/v1/playback/"):]
+            if dual_only and one("guest") != "1":
+                if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
+                    raise ProviderInputError("Invalid recording identity")
+                if external_source is not None and external_source.has_recording_link(video):
+                    return 200, external_source.linked_playback(video)
+                return 200, {"provider":"addon","videoId":video,"mode":"publisher_audio",
+                             "status":"DUAL_ENGINE_UNMAPPED","streamVerified":False,
+                             "offlineAuthorized":False}
             if one("open-audio") == "1":
                 if cached_recording is not None:
                     return 200, source.open_audio_playback(video, cached_details=cached_recording)
@@ -261,7 +270,9 @@ def make_handler(source: YTMusicSource, *,
                  requests_per_minute: int = 120,
                  request_burst: int = 30,
                  event_sink=None, shared_budget=None, identity=None, account_budget=None, require_account=False,
-                 external_source=None):
+                 external_source=None, dual_only=False):
+    if dual_only and (external_source is None or not getattr(external_source, 'recording_links', None)):
+        raise ValueError('Dual-only playback requires verified recording links')
     if type(max_upstream) is not int or not 1 <= max_upstream <= 32:
         raise ValueError("max_upstream must be between 1 and 32")
     if type(max_response_bytes) is not int or not 65536 <= max_response_bytes <= 8_000_000:
@@ -295,16 +306,18 @@ def make_handler(source: YTMusicSource, *,
                           archive_circuit if path.startswith("/v1/open-tracks/") or cached_recording is not None else circuit)
         # Registry sources own their independent admission and cooldown state.
         # The outer shared circuit must not suppress healthy siblings.
-        if (re.fullmatch(r"/v1/playback/[A-Za-z0-9_-]{11}", path) and not urlsplit(target).query and
-            external_source is not None and getattr(external_source, "has_recording_link", lambda _: False)(path.rsplit("/", 1)[-1])):
-            return dispatch(source,target,recording_grants=recording_grants,external_source=external_source)
+        if path.startswith("/v1/playback/") and (dual_only or (
+            not urlsplit(target).query and external_source is not None and
+            getattr(external_source, "has_recording_link", lambda _: False)(path.rsplit("/", 1)[-1]))):
+            if urlsplit(target).query != "guest=1":
+                return dispatch(source,target,recording_grants=recording_grants,external_source=external_source,dual_only=dual_only)
         if path.startswith("/v1/external-tracks/") and hasattr(external_source,"stats"):
             return dispatch(source,target,recording_grants=recording_grants,external_source=external_source)
         if not active_circuit.allow():
             return 503, {"error": "Music provider circuit open. Retry shortly."}
         try:
             status, result = dispatch(source, target, recording_grants=recording_grants,
-                                      cached_recording=cached_recording, external_source=external_source)
+                                      cached_recording=cached_recording, external_source=external_source, dual_only=dual_only)
             if status == 200:
                 active_circuit.record_success()
             elif status >= 500 or status == 429:
@@ -473,7 +486,7 @@ def make_handler(source: YTMusicSource, *,
                 status, result = dispatch(
                     source, self.path,
                     recording_grants=recording_grants,
-                    cache_stats=cache.stats(), external_source=external_source,
+                    cache_stats=cache.stats(), external_source=external_source, dual_only=dual_only,
                 )
             elif (quota := quota_status()):
                 limited = quota == 429
@@ -484,7 +497,7 @@ def make_handler(source: YTMusicSource, *,
                 result = {"error": {401: "Sign in to continue.", 429: "Account request limit reached. Retry shortly.", 503: "Account verification temporarily unavailable."}[status]}
             elif path == "/v1/publisher-tracks/search":
                 status, result = dispatch(source, self.path, recording_grants=recording_grants)
-            elif (self.path.startswith("/v1/playback/") and
+            elif (not dual_only and self.path.startswith("/v1/playback/") and
                   not (external_source is not None and getattr(external_source, "has_recording_link", lambda _: False)(self.path[len("/v1/playback/"):])) and
                   (master := publisher_playback(recording_grants, self.path[len("/v1/playback/"):]))):
                 status, result = 200, master
@@ -581,8 +594,12 @@ def main():
         if approved_addon:
             from .addon_registry import AddonRegistry
             external_source = AddonRegistry(json.loads(approved_addon))
+        engine_mode = os.getenv("BREEZZE_AUDIO_ENGINE", "compatible")
+        if engine_mode not in ("compatible", "dual-only"):
+            raise ValueError("Invalid audio engine mode")
         handler = make_handler(
             public_source, max_upstream=max_upstream, external_source=external_source,
+            dual_only=engine_mode == "dual-only",
             recording_grants=load_recording_grants(os.getenv(
                 "BREEZZE_RECORDING_GRANTS_FILE", str(Path(__file__).with_name("publisher_recordings.json"))
             )),
