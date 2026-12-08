@@ -94,6 +94,28 @@ class AddonRegistryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 AddonRegistry([{"id":"bit","recordingLinks":bad}],factory=LinkedSource)
 
+    def test_dual_only_cutover_blocks_legacy_audio_for_unmapped_tracks(self):
+        from services.ytmusicapi_gateway.server import dispatch, make_handler
+        catalog = "abcdefghijk"
+        registry = AddonRegistry([{"id":"bit","recordingLinks":{catalog:"42"}}], factory=FakeSource)
+        for query in ("", "?catalog=1", "?open-audio=1"):
+            status, result = dispatch(object(), "/v1/playback/"+catalog+query, external_source=registry, dual_only=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(result["status"], "LINKED_SOURCES_UNAVAILABLE")
+            status, result = dispatch(object(), "/v1/playback/zyxwvutsrqp"+query, external_source=registry, dual_only=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(result["status"], "DUAL_ENGINE_UNMAPPED")
+        self.assertEqual(registry.sources["bit"].calls,[("play","addon:bit:42")]*3)
+        with self.assertRaises(ValueError):
+            make_handler(object(), dual_only=True)
+        with self.assertRaises(ValueError):
+            make_handler(object(), external_source=AddonRegistry([{"id":"bit"}],factory=FakeSource), dual_only=True)
+        class VideoSource:
+            def guest_playback(self, identifier):
+                return {"videoId":identifier,"mode":"video"}
+        status, result = dispatch(VideoSource(), "/v1/playback/"+catalog+"?guest=1", external_source=registry, dual_only=True)
+        self.assertEqual((status,result["mode"]),(200,"video"))
+
     def test_duplicate_and_oversized_registries_rejected(self):
         with self.assertRaises(ValueError):
             AddonRegistry([{"id":"a"},{"id":"a"}],factory=FakeSource)
