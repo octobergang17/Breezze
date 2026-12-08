@@ -34,7 +34,7 @@ export function PlaybackTimebar({position,duration,elapsedLabel,endLabel,onSeek,
   const value=Number.isFinite(position)?Math.min(max,Math.max(0,position)):0;
   return <div className="timebar">
     <RollingTime label={elapsedLabel} rolling={rolling}/>
-    <input type="range" aria-label={ariaLabel} min={0} max={max}
+    <input type="range" aria-label={ariaLabel} aria-valuetext={elapsedLabel+" of "+endLabel} min={0} max={max}
       value={value} disabled={!Number.isFinite(duration)||duration<=0}
       onPointerDown={()=>setScrubbing(true)}
       onPointerUp={()=>setScrubbing(false)}

@@ -692,3 +692,24 @@ test("Convx Cupertino timing is active on real catalog artwork and respects redu
   await expect(image).toHaveCSS("transition-property","none");
   await assertNoDocumentOverflow(page);
 });
+
+
+test("fallback player panels retain keyboard focus and restore the trigger",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(HTMLDialogElement.prototype,"showModal",{value:undefined,configurable:true}));
+  await page.setViewportSize({width:390,height:844});
+  await installMockCatalog(page);await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
+  await page.locator("#music-search").fill("Rivers");
+  await page.getByRole("button",{name:"Play Rivers of Sound by Breezze QA Artist"}).first().click();
+  const player=page.getByRole("dialog",{name:"Breezze in-app Now Playing"});
+  const trigger=player.getByRole("button",{name:"Show queue"});
+  await trigger.click();
+  const queue=page.getByRole("dialog",{name:"Now Playing queue"});
+  await expect(queue).toBeVisible();
+  for(let i=0;i<12;i++){
+    await page.keyboard.press(i<6?"Tab":"Shift+Tab");
+    expect(await queue.evaluate(el=>el.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press("Escape");await expect(queue).toHaveCount(0);await expect(trigger).toBeFocused();
+});

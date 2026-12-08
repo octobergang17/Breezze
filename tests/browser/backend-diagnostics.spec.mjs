@@ -6,6 +6,7 @@ test("backend status differentiates saturated gateway from ready gateway without
     status:200,contentType:"application/json",body:"[]",
   }));
   let checks=0, saturated=true;
+  await page.route("**/api/v1/catalog-status",route=>route.fulfill({json:{addonConfigured:false,audioEngine:"compatible"}}));
   await page.route("**/api/ready",route=>{
     checks++;
     return route.fulfill(saturated ? {
@@ -33,7 +34,10 @@ test("backend status differentiates saturated gateway from ready gateway without
   // controls the deterministic simulated provider recovery.
   saturated=false;
   await section.getByRole("button",{name:"Check again"}).click();
-  await expect(section.getByText("Connected")).toBeVisible();
+  await expect(section.getByText("Connected",{exact:true})).toBeVisible();
+  await expect(section.getByText("No external music source configured")).toBeVisible();
+  await expect(section.getByText("Compatibility audio mode")).toBeVisible();
+  await expect(section).toContainText("does not confirm that every recording is playable");
   await expect(section).not.toContainText(/gateway|ytmusicapi|backend/i);
   expect(checks).toBeGreaterThanOrEqual(2);
 });
