@@ -76,5 +76,16 @@ class InternetArchiveAudioTests(unittest.TestCase):
         self.assertEqual(_norm("Beyoncé"), _norm("Beyonce"))
 
 
+    def test_malformed_numeric_metadata_and_traversal_do_not_crash_or_route(self):
+        from services.ytmusicapi_gateway.open_audio import _duration, _safe_identifier
+        for value in (float("inf"),float("nan"),10**400,"9"*400,"0.1","1:99","0:00",True):
+            with self.subTest(value=value):
+                self.assertIsNone(_duration(value))
+        self.assertEqual(_duration("4:04"),244)
+        self.assertEqual(_duration("5000000"),5000000)
+        for identifier in ("..",".","../track","a..b","_file"):
+            self.assertIsNone(_safe_identifier(identifier))
+
+
 if __name__ == "__main__":
     unittest.main()

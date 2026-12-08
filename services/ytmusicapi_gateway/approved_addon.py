@@ -270,6 +270,15 @@ class ApprovedAddon:
         ident = self._identifier(identifier[len(prefix):])
         self._admit()
         answer = self._get("/stream/"+quote(ident,safe=""),{"quality":self._quality,"atmos":"off"})
+        # Some Eclipse responses echo a recording identity. If supplied,
+        # it must agree with the exact requested ID, never silently relabel.
+        for field in ("id", "trackId"):
+            if field in answer:
+                value = answer[field]
+                if type(value) is int and 0 <= value <= 9007199254740991:
+                    value = str(value)
+                if value != ident:
+                    return None
         if self.protocol in ("convx-spine-http", "convx-spine-local"):
             answer = self._spine_stream(answer, ident)
             if answer is None:
@@ -300,6 +309,8 @@ class ApprovedAddon:
         declared = answer.get("mimeType")
         codec = str(answer.get("codec") or answer.get("fileCodec") or answer.get("format") or answer.get("container") or answer.get("containerFormat") or "").lower()
         mime = declared or _MIME.get(codec)
+        if declared and codec in _MIME and _MIME[codec] != declared:
+            return None
         if not isinstance(mime,str) or mime not in _MIMES:
             return None
         expires = answer.get("expiresAt")

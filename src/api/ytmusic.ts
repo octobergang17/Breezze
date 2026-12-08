@@ -148,7 +148,7 @@ async function fetchGatewayJson(apiBase:string,path:string,headers:Record<string
     try {
       res = await fetch(apiBase + path, {
         signal: controller.signal, credentials: apiBase === "/api" ? "same-origin" : "omit",
-        headers,
+        headers, redirect:"error", referrerPolicy:"no-referrer",
       });
     } catch (error) {
       if (signal?.aborted) throw error;
@@ -500,7 +500,7 @@ function publisherAudio(value: unknown): PublisherAudio | undefined {
     bitrate:typeof item.bitrate==="number"&&Number.isSafeInteger(item.bitrate)&&item.bitrate>=8000&&item.bitrate<=20000000?item.bitrate:0,
     credit:item.credit.trim(), sourceUrl, licenseUrl,
     ...(typeof item.expiresAt==="number"?{expiresAt:item.expiresAt}:{}),
-    ...(item.sourceProvider === "internet_archive" ? {sourceProvider:"internet_archive" as const} : {}) };
+    ...(item.sourceProvider === "internet_archive" || item.sourceProvider === "wikimedia_commons" ? {sourceProvider:item.sourceProvider} : {}) };
 }
 
 function parsePlayback(id: string, value: unknown): Playback {

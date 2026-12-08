@@ -38,22 +38,22 @@ async function recordingPage(selector: Record<string, string>, signal?: AbortSig
     ...selector, action: "query", prop: "imageinfo", iiprop: "url|mime|mediatype|size|extmetadata",
     iiextmetadatafilter: "LicenseUrl|Artist", origin: "*", format: "json",
   });
-  const response = await fetch("https://commons.wikimedia.org/w/api.php?" + params, { signal, credentials: "omit" });
+  const response = await fetch("https://commons.wikimedia.org/w/api.php?" + params, { signal, credentials: "omit",redirect:"error",referrerPolicy:"no-referrer" });
   if (!response.ok) throw new Error("Wikimedia Commons could not load recordings.");
   const data = await response.json();
-  if (data.error) throw new Error("Wikimedia Commons could not complete this request.");
+  if (!data || typeof data!=="object" || Array.isArray(data) || data.error) throw new Error("Wikimedia Commons could not complete this request.");
 
   const result: Recording[] = [];
   const pages: Record<string, {title?: string; imageinfo?: FileInfo[]}> = data.query?.pages ?? {};
   for (const [number, page] of Object.entries(pages)) {
     const info = page?.imageinfo?.[0];
     const id = "commons:" + number;
-    if (!isCommonsTrackId(id) || !page?.title?.startsWith("File:") || !info) continue;
+    if (!isCommonsTrackId(id) || typeof page?.title!=="string" || !page.title.startsWith("File:") || !info || typeof info!=="object") continue;
     // Commons also serves Ogg audio and video using a shared container MIME.
     const mime = info.mime === "application/ogg" && info.mediatype === "AUDIO" ? "audio/ogg" : info.mime;
     const license = acceptedLicense(info.extmetadata?.LicenseUrl?.value);
     if (typeof mime !== "string" || !audioFormats.has(mime) ||
-        typeof info.url !== "string" || !info.url.startsWith("https://upload.wikimedia.org/") ||
+        typeof info.url !== "string" || !info.url.startsWith("https://upload.wikimedia.org/") || /[\s\\]/.test(info.url) ||
         typeof info.size !== "number" || !Number.isSafeInteger(info.size) || info.size <= 0 ||
         !license) continue;
 

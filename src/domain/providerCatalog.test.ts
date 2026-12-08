@@ -60,3 +60,12 @@ test("add-on catalog preserves HTTPS artwork and exact source IDs",async()=>{
     assert.equal(tracks[1].artwork,null);
   }finally{globalThis.fetch=before;}
 });
+
+test("gateway requests refuse redirects before transmitting session headers to another origin",async()=>{
+  const before=globalThis.fetch;
+  globalThis.fetch=async(_input,init)=>{
+    assert.equal(init?.redirect,"error");assert.equal(init?.referrerPolicy,"no-referrer");
+    return new Response(JSON.stringify({videoId:"archive:demo-recording",mode:"publisher_audio",publisherAudio:{url:"https://upload.wikimedia.org/audio.ogg",mimeType:"audio/ogg",credit:"Artist",sourceUrl:"https://commons.wikimedia.org/wiki/File:Example.ogg",licenseUrl:"https://creativecommons.org/licenses/by/4.0/",sourceProvider:"wikimedia_commons"}}),{headers:{"content-type":"application/json"}});
+  };
+  try{assert.equal((await getOpenTrackPlayback("archive:demo-recording")).publisherAudio?.sourceProvider,"wikimedia_commons");}finally{globalThis.fetch=before;}
+});
