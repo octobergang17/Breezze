@@ -5,6 +5,8 @@ import {shareableTrack} from "./domain/listenTogether";
 import { LoadingCards, LoadingDetail, LoadingRows, LoadingShelves } from "./ui/LoadingSkeleton";
 import { PlayerPanel } from "./ui/PlayerPanel";
 import { SyncedLyrics } from "./ui/SyncedLyrics";
+import { ExpandableDescription } from "./ui/ExpandableDescription";
+import { getAlternateLyrics } from "./api/ytmusic";
 import { TrackActionsContext, TrackActionsButton } from "./ui/TrackActions";
 import { canInsert, insertTrack, appendCollection } from "./domain/queueInsertion";
 import { AvailabilityBadge, AvailabilityContext, confirmsFullRecording, type Availability } from "./ui/PlaybackAvailability";
@@ -399,6 +401,7 @@ export function App() {
   const [chartVideos,setChartVideos] = useState<Track[]>([]);
   const [relatedShelves, setRelatedShelves] = useState<Shelf[]>([]);
   const [lyrics, setLyrics] = useState<LyricSheet | null>(null);
+  const [lyricsLookup, setLyricsLookup] = useState<{id:number;status:"loading"|"missing"|"failed"}|null>(null);
   const [showLyrics, setShowLyrics] = useState(false);
   const [lyricsFullscreen,setLyricsFullscreen]=useState(false);
   const [spotlight, setSpotlight] = useState<CatalogCard[]>([]);
@@ -1397,7 +1400,7 @@ export function App() {
         setAlternateType(context.counterpartType);
         if (context.lyricsBrowseId) {
           void musicProviders.metadata.getLyrics(context.lyricsBrowseId).then(value => {
-            if (requestId === requestSeq.current) setLyrics(value);
+            if (requestId === requestSeq.current) setLyrics(current=>current?.source==="LRCLIB"?current:value);
           }).catch(() => { /* no lyrics for this source */ });
         }
         if (context.relatedBrowseId) {
@@ -2218,7 +2221,7 @@ export function App() {
           <div className="playlist-head">
             <div className="playlist-large-cover"><PlaylistArtwork playlist={selected} tracks={trackIndex}/></div>
             <div className="playlist-edit"><span className="eyebrow">YOUR PLAYLIST</span>
-              <h2>{selected.name}</h2><p>{selected.trackIds.length} tracks · {profile.name}</p><button type="button" className="action collection-more" aria-label="More playlist options" onClick={openCollectionMenu}><Glyph name="ellipsis"/> More</button>{selected.description&&<p className="playlist-description">{selected.description}</p>}
+              <h2>{selected.name}</h2><p>{selected.trackIds.length} tracks · {profile.name}</p><button type="button" className="action collection-more" aria-label="More playlist options" onClick={openCollectionMenu}><Glyph name="ellipsis"/> More</button>{selected.description&&<ExpandableDescription text={selected.description}/>}
               {selectedTracks.length>0&&<button type="button" className="primary-action"
                 onClick={()=>playCollection(selectedTracks,{id:selected.id,name:selected.name})}><Glyph name="play"/> Play playlist</button>}
               <div className="collection-extra-actions"><button type="button" className="action" disabled={selectedTracks.length<2} onClick={()=>shuffleCollection(selectedTracks,{id:selected.id,name:selected.name})}><Glyph name="shuffle"/> Shuffle playlist</button><button type="button" className="action" disabled={!canQueueCollection(selectedTracks)} onClick={()=>queueCollection(selectedTracks)}><Glyph name="queue"/> Add playlist to queue</button></div>
@@ -2806,6 +2809,21 @@ export function App() {
           {lyrics?.lines.length ? <SyncedLyrics key={active.id} sheet={lyrics} position={session.positionSeconds}
             canSeek={Boolean(session.durationSeconds)} onSeek={seconds=>mediaControlsRef.current?.seekTo(seconds)} reduceMotion={motionReduced}/>:<p className="empty lyrics-empty">Lyrics aren’t available for this song yet.</p>}
           {lyrics?.source&&<p className="lyrics-source">{lyrics.source}</p>}
+          {!isOfflineMediaId(active.id)&&session.durationSeconds&&session.durationSeconds>0&&session.durationSeconds<=3600&&<div className="lyrics-provider-choice">
+            <button type="button" className="action" disabled={lyricsLookup?.id===session.requestId&&lyricsLookup.status==="loading"} onClick={async()=>{
+              const id=requestSeq.current;
+              const duration=session.durationSeconds;
+              if(!duration)return;
+              setLyricsLookup({id,status:"loading"});
+              try {
+                const sheet=await getAlternateLyrics(active.title,active.artist,duration);
+                if(id!==requestSeq.current)return;
+                if(sheet?.lines.length){setLyrics(sheet);setLyricsLookup(null);}
+                else setLyricsLookup({id,status:"missing"});
+              } catch { if(id===requestSeq.current)setLyricsLookup({id,status:"failed"}); }
+            }}>{lyricsLookup?.id===session.requestId&&lyricsLookup.status==="loading"?"Finding lyrics…":"Find lyrics with LRCLIB"}</button>
+            {lyricsLookup?.id===session.requestId&&lyricsLookup.status!=="loading"&&<small role="status">{lyricsLookup.status==="missing"?"No matching lyrics found.":"Lyrics unavailable. Try again later."}</small>}
+          </div>}
           <div className="lyrics-transport"><div className="timebar"><span>{formatClock(session.positionSeconds)}</span><input type="range" min={0} max={Math.max(1,session.durationSeconds||1)} value={Math.min(session.positionSeconds,session.durationSeconds||1)} disabled={!session.durationSeconds} aria-label="Lyrics playback position" onChange={e=>mediaControlsRef.current?.seekTo(Number(e.target.value))}/><span>{formatClock(session.durationSeconds||0)}</span></div>
             <div className="transport" role="group" aria-label="Lyrics playback controls">
               <button type="button" aria-label="Previous song in lyrics" disabled={working||previousIntent==="none"} onClick={()=>mediaControlsRef.current?.previous()}><Glyph name="skip-previous"/></button>
