@@ -42,3 +42,9 @@ test("cancellation prevents stale scan results",async()=>{
   const controller=new AbortController();
   await assert.rejects(scanNetworkLibrary("source",{async list(){controller.abort();return [row("1.mp3")];}},controller.signal),{name:"AbortError"});
 });
+
+test("scanner and playback transport agree on supported file extensions",async()=>{
+  const result=await scanNetworkLibrary("source",{async list(){return [row("mp3"),row("song.wma"),row("jpg"),row("song.MP3"),row("song.oga"),row("cover.jpg")];}});
+  assert.deepEqual(result.tracks.map(track=>track.path),["song.MP3","song.oga"]);
+  assert.ok(result.tracks.every(track=>track.artworkPath==="cover.jpg"));
+});

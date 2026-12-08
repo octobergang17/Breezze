@@ -41,3 +41,9 @@ test("Data Saver caps scalable artwork and requests the smaller public YouTube v
   assert.equal(webpArtworkSrcSet("https://i.ytimg.com/vi/NPdgPZ0u3zQ/maxresdefault.jpg",256),
     "https://i.ytimg.com/vi_webp/NPdgPZ0u3zQ/mqdefault.webp 1x");
 });
+
+test("invalid responsive width never creates a malformed or oversized rendition",()=>{
+  const src="https://lh3.googleusercontent.com/example=w480-h240";
+  for(const width of [NaN,Infinity,-1,0,0.5])assert.deepEqual(webpArtworkVariants(src,width),[]);
+  assert.deepEqual(webpArtworkVariants("https://lh3.googleusercontent.com\\example=s120"),[]);
+});

@@ -5,7 +5,7 @@ const WIDTHS = [96, 160, 256, 384, 640, 960];
 
 /** Artwork only: never rewrite unknown, authenticated, signed, blob, or local URLs. */
 export function webpArtworkVariants(src: string, maxWidth = 960): { url: string; width?: number }[] {
-  if (/[?#,\s]/.test(src)) return [];
+  if (!Number.isFinite(maxWidth) || maxWidth < 1 || /[?#,\s\\]/.test(src)) return [];
   let url: URL;
   try { url = new URL(src); } catch { return []; }
   if (url.protocol !== "https:" || url.username || url.password || url.port)
