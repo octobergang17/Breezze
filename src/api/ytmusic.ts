@@ -514,7 +514,7 @@ function publisherAudio(value: unknown): PublisherAudio | undefined {
 
 function parsePlayback(id: string, value: unknown): Playback {
   const raw = object(value);
-  if (!raw || typeof raw.mode !== "string" || (raw.videoId !== undefined && raw.videoId !== id))
+  if (!raw || typeof raw.mode !== "string" || raw.videoId !== id)
     throw new Error("Invalid playback response");
   return {
     mode: raw.mode,
