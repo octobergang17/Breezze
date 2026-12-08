@@ -74,7 +74,7 @@ class ApprovedAddon:
             raise ValueError("Invalid addon ID")
         self.slug = slug
         self.protocol = config.get("protocol", "eclipse-http")
-        if self.protocol not in ("eclipse-http", "convx-spine-http"):
+        if self.protocol not in ("eclipse-http", "convx-spine-http", "convx-spine-local"):
             raise ValueError("Unknown approved music source protocol")
         self.base = public_https(config.get("baseUrl")).rstrip("/")
         if urlsplit(self.base).query:
@@ -104,8 +104,22 @@ class ApprovedAddon:
             raise ValueError("Invalid approved quality preference")
         # Artwork is permitted only on the configured media hosts or catalog host.
         self.artwork_hosts = self.hosts | {urlsplit(self.base).hostname}
+        self.spine = None
+        if self.protocol == "convx-spine-local":
+            from .spine_runtime import SpineRuntime
+            self.spine = SpineRuntime(config, self.base, self.opener)
 
     def _get(self, path, params=None):
+        if self.spine is not None:
+            if path == "/manifest.json":
+                return {"id":self.slug,"resources":["search","stream"]}
+            if path == "/search":
+                return self.spine.call("searchTracks", [params["q"], 96, {"quality":params["quality"],"atmos":"off"}])
+            if path.startswith("/stream/"):
+                from urllib.parse import unquote
+                identifier = self._identifier(unquote(path[len("/stream/"):]))
+                return self.spine.call("getTrackStreamUrl", [identifier, params["quality"], {"quality":params["quality"],"atmos":"off"}])
+            raise ValueError("Unsupported Spine operation")
         url = self.base + path + ("?" + urlencode(params) if params else "")
         request = Request(url, headers={"Accept":"application/json","User-Agent":"Breezze/1.0"})
         with self.opener(request,timeout=5) as response:
@@ -148,7 +162,7 @@ class ApprovedAddon:
         self._manifest_until = now + 60
 
     def _artwork(self, row):
-        keys = ("albumCover", "artworkURL", "albumArtworkURL") if self.protocol == "convx-spine-http" else ("artworkURL", "albumArtworkURL")
+        keys = ("albumCover", "artworkURL", "albumArtworkURL") if self.protocol in ("convx-spine-http", "convx-spine-local") else ("artworkURL", "albumArtworkURL")
         for key in keys:
             try:
                 url = public_https(row.get(key))
@@ -256,7 +270,7 @@ class ApprovedAddon:
         ident = self._identifier(identifier[len(prefix):])
         self._admit()
         answer = self._get("/stream/"+quote(ident,safe=""),{"quality":self._quality,"atmos":"off"})
-        if self.protocol == "convx-spine-http":
+        if self.protocol in ("convx-spine-http", "convx-spine-local"):
             answer = self._spine_stream(answer, ident)
             if answer is None:
                 return None
