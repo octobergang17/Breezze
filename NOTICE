@@ -81,3 +81,5 @@ Original `CupertinoTween.kt` copied from Convx revision 00377fe3b6ff63dfaa8abb38
 - services/ytmusicapi_gateway/approved_addon.py: HTTP result mapping adapted from Convx `feature/modules/domain/src/commonMain/kotlin/com/music/spine/ModuleResults.kt` and `com/convx/music/modules/ModuleAudioStreamResolver.kt`, GPL-3.0, revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f. Explicitly configured HTTP result contract only; no native module runtime or protected-source access is enabled.
 
 - services/ytmusicapi_gateway/addon_registry.py: ordered independent resolution adapted from BitChord `web/app/src/addons/resolve.ts` and Convx `ModuleAudioStreamResolver.kt` (original GPL-3.0 revisions above). Breezze restricts automatic alternatives to explicit operator-vetted same-master links.
+
+Queue manual-priority/context preservation adapted from BitChord web/app/src/playback/queue/timeline.ts, revision 06b658585891248bb7dafa117000b22540a96673 (GPL-3.0); artwork layer blending informed by Convx HeroArtwork.kt, revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f (GPL-3.0).
