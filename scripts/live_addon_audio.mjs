@@ -56,8 +56,11 @@ try {
   await page.goto(base.href,{waitUntil:"domcontentloaded"});
   await page.getByRole("button",{name:"Explore everything"}).click();
   await page.getByRole("button",{name:"Search songs, artists and albums"}).click();
-  await page.getByLabel("Search music",{exact:true}).fill(query);
+  // Pick the source before typing: a real autocomplete overlay can cover
+  // the provider selector on a small WebKit viewport.
   await page.getByRole("button",{name:"Connected music source",exact:true}).click({timeout:45000});
+  await page.getByLabel("Search music",{exact:true}).fill(query);
+  await page.getByLabel("Search music",{exact:true}).press("Enter");
   const matchesExactId = response => {
     const u = new URL(response.url());
     return u.origin === base.origin && response.request().method() === "GET" &&
