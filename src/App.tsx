@@ -1377,7 +1377,7 @@ export function App() {
           stream:{url:fileUrl,mimeType:offline.entry.mimeType,bitrate:0},
         };
         setCandidates([option]);setCandidateIndex(0);
-        setResumeAt(Math.max(0,Math.floor(atSeconds)));
+        setResumeAt(Number.isFinite(atSeconds)?Math.max(0,atSeconds):0);
         setPlayerId(track.id);
         setSession(previous=>advanceSession(previous,{type:"SWITCH",requestId,mode:resolved.mode}));
         return;
@@ -1389,7 +1389,7 @@ export function App() {
       setCandidateIndex(0);
       currentCandidateRef.current=0;
       attemptedCandidatesRef.current=new Set();
-      setResumeAt(Math.max(0, Math.floor(atSeconds)));
+      setResumeAt(Number.isFinite(atSeconds)?Math.max(0,atSeconds):0);
       setActive(track); setPlayerId(track.id);
       // Queue, counterpart, lyrics and related cards are OPTIONAL metadata.
       // Never hold transport controls in a busy state while those HTTP calls
@@ -1432,14 +1432,14 @@ export function App() {
       }
     } finally { if (requestId === requestSeq.current) setWorking(false); }
   }
-  function selectCandidate(index: number) {
+  function selectCandidate(index: number, atSeconds=session.positionSeconds || resumeAt) {
     if (!candidates[index] || index === currentCandidateRef.current) return;
     const nextOption=candidates[index];
     diagnostics.observe(requestSeq.current,"SWITCH");
     const source=nextOption.credits?.sourceProvider ?? (playbackRoute.current?.provider==="addon"?"addon":nextOption.credits?"publisher":playbackRoute.current?.provider);
     if(source)diagnostics.setProvider(requestSeq.current,source);
     currentCandidateRef.current = index;
-    setResumeAt(session.positionSeconds || resumeAt);
+    setResumeAt(atSeconds);
     setCandidateIndex(index);
     setSession(previous => advanceSession(previous, {
       type:"SWITCH", requestId:previous.requestId,
@@ -1511,18 +1511,20 @@ export function App() {
       }
     }
     if (signal.type==="ERROR" || signal.type==="BLOCKED") {
+      const failurePosition=typeof signal.positionSeconds==="number"&&Number.isFinite(signal.positionSeconds)&&signal.positionSeconds>=0
+        ?signal.positionSeconds:session.positionSeconds||resumeAt;
       attemptedCandidatesRef.current.add(emittedCandidate);
       const fallback = nextCandidate(candidates, attemptedCandidatesRef.current, emittedCandidate);
       if (fallback !== null) {
         diagnostics.retry(emittedRequestId,signal.type==="ERROR"?"media":"blocked");
-        selectCandidate(fallback);
+        selectCandidate(fallback,failurePosition);
         return;
       }
       const route = playbackRoute.current;
       const nextStage = route && (addonRefreshStage(route.provider,session.mode,route.stage,signal,candidates[emittedCandidate]) ?? nextPlaybackStage(route.provider, session.mode, route.stage, candidates[emittedCandidate]));
       if (active && nextStage) {
         diagnostics.retry(emittedRequestId,signal.type==="ERROR"?"media":"blocked");
-        void play(active, session.positionSeconds || resumeAt, true, undefined, false, "audio", nextStage,undefined,undefined,startIntent.current?"automatic":"paused");
+        void play(active, failurePosition, true, undefined, false, "audio", nextStage,undefined,undefined,startIntent.current?"automatic":"paused");
         return;
       }
     }

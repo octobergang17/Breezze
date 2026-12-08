@@ -125,7 +125,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       if (stallTimer !== undefined || element.paused || element.ended) return;
       stallTimer = setTimeout(() => {
         if (!element.paused && !element.ended)
-          signal({ type:"ERROR", mediaFailure:"network", message:"The recording stopped loading. Retry or choose another version." });
+          signal({ type:"ERROR", mediaFailure:"network", ...(didReady&&Number.isFinite(element.currentTime)?{positionSeconds:element.currentTime}:{}), message:"The recording stopped loading. Retry or choose another version." });
       }, 25000);
     };
     let didReady=false;
@@ -208,6 +208,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     };
     const error = () => {if(!rejected)signal({
       type: "ERROR",
+      ...(didReady&&Number.isFinite(element.currentTime)?{positionSeconds:element.currentTime}:{}),
       ...(element.error?.code===2 ? {mediaFailure:"network" as const} : element.error?.code===3||element.error?.code===4 ? {mediaFailure:"decode" as const} : {}),
       message: "This media file could not play on this device. Check the format or try another file.",
     });};

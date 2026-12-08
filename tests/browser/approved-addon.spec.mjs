@@ -10,6 +10,13 @@ for (const scenario of ["play","preview","refresh"]) test({play:"configured BitC
   b.writeUInt16LE(16,34);b.write("data",36);b.writeUInt32LE(samples*2,40);
   for(let i=0;i<samples;i++)b.writeInt16LE(Math.round(1500*Math.sin(2*Math.PI*440*i/8000)),44+i*2);
   const calls=[];
+  await page.addInitScript(()=>{
+    window.refreshStarts=[];
+    document.addEventListener("playing",event=>{
+      if(event.target instanceof HTMLAudioElement&&event.target.currentSrc.includes("/refreshed.wav"))
+        window.refreshStarts.push(event.target.currentTime);
+    },true);
+  });
   await page.route("**/*",route=>{
     const u=new URL(route.request().url());
     if(u.origin==="http://127.0.0.1:5173"){
@@ -24,7 +31,15 @@ for (const scenario of ["play","preview","refresh"]) test({play:"configured BitC
       if(u.pathname==="/api/v1/search")return route.fulfill({status:502,json:{error:"Primary unavailable"}});
       return route.fulfill({json:[]});
     }
-    if(u.href===url||u.href===refreshedUrl)return route.fulfill({contentType:"audio/wav",body:b});
+    if(u.href===url||u.href===refreshedUrl){
+      const range=/^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range??"");
+      if(range){
+        const start=Number(range[1]),end=Math.min(b.length-1,range[2]?Number(range[2]):b.length-1);
+        if(start>end)return route.fulfill({status:416,headers:{"Content-Range":"bytes */"+b.length}});
+        return route.fulfill({status:206,contentType:"audio/wav",headers:{"Accept-Ranges":"bytes","Content-Range":`bytes ${start}-${end}/${b.length}`},body:b.subarray(start,end+1)});
+      }
+      return route.fulfill({contentType:"audio/wav",headers:{"Accept-Ranges":"bytes"},body:b});
+    }
     return route.abort();
   });
   await page.setViewportSize({width:390,height:844});
@@ -52,12 +67,15 @@ for (const scenario of ["play","preview","refresh"]) test({play:"configured BitC
       Object.defineProperty(el,"error",{configurable:true,value:{code:2}});
       el.dispatchEvent(new Event("error"));
     });
+    const failedAt=await audio.evaluate(el=>el.currentTime);
     await networkError();
     await expect.poll(()=>calls.length).toBe(2);
     await expect.poll(()=>audio.evaluate(el=>el.currentSrc)).toBe(refreshedUrl);
     // The refreshed element must seek to the previous position before playback,
     // not simply play from zero until this assertion becomes true.
-    await expect.poll(()=>audio.evaluate(el=>el.currentTime),{timeout:2000}).toBeGreaterThanOrEqual(1.8);
+    await expect.poll(()=>page.evaluate(()=>window.refreshStarts.length)).toBeGreaterThan(0);
+    const firstStart=await page.evaluate(()=>window.refreshStarts[0]);
+    expect(firstStart).toBeGreaterThanOrEqual(failedAt-0.25);
     await expect.poll(()=>audio.evaluate(el=>el.paused)).toBe(false);
     expect(calls).toEqual(["/api/v1/external-tracks/"+id,"/api/v1/external-tracks/"+id]);
     await networkError();
