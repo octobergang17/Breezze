@@ -48,3 +48,9 @@ test("unknown, invalid and unbounded lyric intervals do not invent progress",()=
 });
 
 test("fractional lyric index never throws",()=>assert.equal(lyricLineProgress([{startMs:1},{startMs:2}],0.5,1),null));
+
+test("negative provider timestamps never activate or interpolate lyrics",()=>{
+  assert.equal(currentLyricIndex([{startMs:-1000},{startMs:5000}],0),-1);
+  assert.equal(lyricFollowProgress([{startMs:-1000},{startMs:5000}],0,1000),0);
+  assert.equal(lyricLineProgress([{startMs:-1000},{startMs:5000}],0,1000),null);
+});

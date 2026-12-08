@@ -43,3 +43,17 @@ test("genuine current failure can render a retry action",async()=>{
   await flush();
   assert.deepEqual(seen,["retry"]);
 });
+
+test("a legitimate null result reaches the current view; cancellation still suppresses work",async()=>{
+  const gate=new LatestRequest(),seen:unknown[]=[];
+  gate.run(async()=>null,value=>seen.push(value),error=>seen.push(error));
+  await flush();
+  assert.equal(seen.length,1);
+  assert.equal(seen[0],null);
+  let called=false;
+  gate.run(async()=>{called=true;return null;},value=>seen.push(value),error=>seen.push(error));
+  gate.cancel();
+  await flush();
+  assert.equal(called,false);
+  assert.deepEqual(seen,[null]);
+});
