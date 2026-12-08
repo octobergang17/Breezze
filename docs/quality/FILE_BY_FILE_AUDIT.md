@@ -11,6 +11,8 @@ Baseline: `d18e26d23bc4c3bac47d9e832d7dfa4c057755dd` (4672 tracked files, 476 ou
 - Home/AutoMix: reject malformed imported track metadata and invalid limits.
 - Network storage: use playback transport's supported file types for scanning; reject extensionless artwork.
 
+- Local library: deduplicate restored favorites, history, saved tracks, albums and playlist identities; reject malformed playlist covers and suppress false follow notifications at capacity.
+
 CI pending for this batch. No production deployment or commercial audio entitlement is asserted. All source review statuses refer to the baseline, and subsequent changes require re-review. Partial reads are explicitly identified.
 
 ## Review order
@@ -324,8 +326,8 @@ CI pending for this batch. No production deployment or commercial audio entitlem
 | `src/domain/listenTogether.ts` | `47d128319f0a` | not reviewed |
 | `src/domain/listenTogetherProtocol.test.ts` | `e5e89b3de5cb` | not reviewed |
 | `src/domain/listenTogetherProtocol.ts` | `e326c9470eba` | not reviewed |
-| `src/domain/localLibrary.test.ts` | `8a5bc39e8227` | not reviewed |
-| `src/domain/localLibrary.ts` | `40e2f065dc8c` | partial source read |
+| `src/domain/localLibrary.test.ts` | `8a5bc39e8227` | repair + regression pending CI |
+| `src/domain/localLibrary.ts` | `40e2f065dc8c` | repair + regression pending CI |
 | `src/domain/lyricTiming.test.ts` | `7e3f56da240d` | repair + regression pending CI |
 | `src/domain/lyricTiming.ts` | `02f532d741e9` | repair + regression pending CI |
 | `src/domain/manualQueue.test.ts` | `ff5d7e54f348` | not reviewed |

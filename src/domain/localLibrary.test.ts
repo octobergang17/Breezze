@@ -351,3 +351,29 @@ test("library stores only supported recording metadata and recomputes canonical 
   const favorite=currentProfile(toggleFavorite(emptyLibrary(),{...row,recordingId:undefined})).favorites[0];
   assert.doesNotMatch(JSON.stringify(favorite),/providerAuth|streamUrl/);
 });
+
+test("restore deduplicates library identities before limits and validates playlist covers",()=>{
+  const state=createPlaylist(emptyLibrary(),"Original"),p=currentProfile(state);
+  const second={...song,id:"commons:123",title:"Another recording"};
+  const list={...p.playlists[0],trackIds:[song.id,song.id,second.id],customCover:"data:image/png;base64,not valid"};
+  const restored=currentProfile(sanitizeLibrary({...state,profiles:[{...p,
+    favorites:[...Array(400).fill(song),second],history:[song,song,second],
+    savedTracks:[song,second,song],playlists:[list,{...list,name:"Duplicate"}, {...list,id:"other",name:"Other"}],
+    albums:[{id:"album1",title:"First",artist:"Artist",artwork:null},{id:"album1",title:"Duplicate",artist:"Artist",artwork:null}]
+  }]}));
+  assert.deepEqual(restored.favorites.map(x=>x.id),[song.id,second.id]);
+  assert.deepEqual(restored.history.map(x=>x.id),[song.id,second.id]);
+  assert.deepEqual(restored.savedTracks.map(x=>x.id),[song.id,second.id]);
+  assert.deepEqual(restored.playlists.map(x=>x.name),["Original","Other"]);
+  assert.deepEqual(restored.playlists[0].trackIds,[song.id,second.id]);
+  assert.equal(restored.playlists[0].customCover,undefined);
+  assert.equal(restored.albums.length,1);
+});
+test("following capacity does not emit a false success notification",()=>{
+  const state=emptyLibrary(),profile=currentProfile(state);
+  const full={...state,profiles:[{...profile,following:Array.from({length:200},(_,i)=>"Artist "+i)}]};
+  const after=currentProfile(followArtist(full,"New artist"));
+  assert.equal(after.following.length,200);
+  assert.equal(after.following.includes("New artist"),false);
+  assert.equal(after.notices.length,0);
+});
