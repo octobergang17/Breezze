@@ -8,7 +8,6 @@ device impersonation, login bypass, media proxy or credentials from clients.
 from __future__ import annotations
 
 import json
-import math
 import re
 from time import monotonic, time
 from urllib.parse import quote, urlencode, urlsplit
@@ -29,11 +28,25 @@ _MANIFEST_FORMATS = frozenset(("hls", "m3u8", "application/x-mpegurl",
                                "application/dash+xml"))
 
 
+def _bounded_number(value, maximum):
+    """BitChord accepts numeric strings; avoid coercing booleans or composites.
+
+    Only finite, positive values within the field's domain survive.
+    """
+    if isinstance(value, str):
+        if not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,6})?", value):
+            return None
+        value = float(value)
+    if type(value) not in (int, float) or not 0 < value <= maximum:
+        return None
+    return value
+
+
 def _bitrate_bps(answer):
     """Preserve explicit bps; legacy BitChord bitrate can be bps or kbps."""
     explicit = "bitrateBps" in answer
-    value = answer.get("bitrateBps") if explicit else answer.get("bitrate")
-    if type(value) not in (int, float) or not math.isfinite(value):
+    value = _bounded_number(answer.get("bitrateBps") if explicit else answer.get("bitrate"), 20000000)
+    if value is None:
         return None
     if not explicit and 0 < value <= 3000:
         value *= 1000
@@ -159,19 +172,24 @@ class ApprovedAddon:
             if not isinstance(row,dict):
                 continue
             try:
-                ident = self._identifier(row.get("id"))
+                raw_id = row.get("id")
+                # Preserve exact numeric IDs only when interoperable with JS.
+                # String IDs remain byte-for-byte unchanged (including zeros).
+                if type(raw_id) is int and 0 <= raw_id <= 9007199254740991:
+                    raw_id = str(raw_id)
+                ident = self._identifier(raw_id)
             except ValueError:
                 continue
             title,artist = row.get("title"),row.get("artist")
             if not all(isinstance(x,str) and 1 <= len(x.strip()) <= 200 for x in (title,artist)):
                 continue
-            mix_hint = " ".join(str(row.get(k, ""))[:256] for k in ("audioMode", "audioModes", "audioQuality", "format")).lower()
-            if row.get("atmos") is True or any(x in mix_hint for x in ("atmos", "360ra", "dolby")):
+            mix_hint = " ".join(str(row.get(k, ""))[:256] for k in ("audioMode", "audioModes", "audioQuality", "format", "codec", "fileCodec")).lower()
+            if row.get("atmos", False) not in (False, 0, "0", "false") or re.search(r"atmos|360ra|dolby|eac3[_-]?joc|ec-?3", mix_hint):
                 continue
-            duration = row.get("duration")
+            duration = _bounded_number(row.get("duration"), 86400)
             item = {"id":"addon:"+self.slug+":"+ident,"source":"addon","title":title.strip(),
                     "artist":artist.strip(),"artwork":self._artwork(row),"recordingKind":"song"}
-            if type(duration) in (int,float) and math.isfinite(duration) and 0 < duration <= 86400:
+            if duration is not None and duration >= 1:
                 seconds = int(duration)
                 item["duration"] = f"{seconds//60}:{seconds%60:02}"
             normalized.setdefault(item["id"],item)

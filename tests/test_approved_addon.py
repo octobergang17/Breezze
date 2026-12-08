@@ -158,6 +158,40 @@ class ApprovedAddonTests(unittest.TestCase):
         self.assertIsNone(third["nextPage"])
         self.assertEqual(calls,["/manifest.json","/search"])
 
+    def test_bit_chord_numeric_catalog_fields_preserve_exact_identity(self):
+        addon, calls, _, stream = self.setup_source()
+        original = addon.opener
+        def fetch(request, timeout):
+            if urlsplit(request.full_url).path == "/search":
+                calls.append("/search")
+                rows = [
+                    {"id": 42, "title": "Numeric ID", "artist": "QA", "duration": "210.75"},
+                    {"id": "42", "title": "Duplicate", "artist": "QA", "duration": 210},
+                    {"id": "0042", "title": "Different ID", "artist": "QA", "duration": "0.5"},
+                    {"id": True, "title": "Invalid", "artist": "QA"},
+                    {"id": 9007199254740992, "title": "Unsafe ID", "artist": "QA"},
+                    {"id": 42.5, "title": "Fractional ID", "artist": "QA"},
+                    {"id": "immersive", "title": "Wrong mix", "artist": "QA", "codec": "eac3_joc"},
+                    {"id": "flag", "title": "Wrong mix", "artist": "QA", "atmos": "true"},
+                    {"id": "unknown", "title": "Unknown runtime", "artist": "QA", "duration": "Infinity"},
+                ]
+                return io.BytesIO(json.dumps({"tracks":rows}).encode())
+            return original(request, timeout)
+        addon.opener = fetch
+        rows = addon.search_window("tone")
+        self.assertEqual([r["id"] for r in rows], ["addon:fixture:42", "addon:fixture:0042", "addon:fixture:unknown"])
+        self.assertEqual(rows[0]["duration"], "3:30")
+        self.assertNotIn("duration", rows[1])
+        self.assertNotIn("duration", rows[2])
+        stream["bitrate"] = "320"
+        self.assertEqual(addon.playback(rows[0]["id"])["publisherAudio"]["bitrate"], 320000)
+        self.assertEqual(calls, ["/manifest.json", "/search", "/stream/42"])
+        stream["bitrateBps"] = "128000"
+        self.assertEqual(addon.playback(rows[0]["id"])["publisherAudio"]["bitrate"], 128000)
+        for invalid in ("NaN", "1e6", True, 10**400, float("inf"), "-128000"):
+            stream["bitrateBps"] = invalid
+            self.assertNotIn("bitrate", addon.playback(rows[0]["id"])["publisherAudio"])
+
     def test_missing_authorization_is_refused_at_startup(self):
         with self.assertRaises(ValueError):
             ApprovedAddon({**CONFIG,"scope":"preview"})
