@@ -48,7 +48,8 @@ test("a legitimate null result reaches the current view; cancellation still supp
   const gate=new LatestRequest(),seen:unknown[]=[];
   gate.run(async()=>null,value=>seen.push(value),error=>seen.push(error));
   await flush();
-  assert.deepEqual(seen,[null]);
+  assert.equal(seen.length,1);
+  assert.equal(seen[0],null);
   let called=false;
   gate.run(async()=>{called=true;return null;},value=>seen.push(value),error=>seen.push(error));
   gate.cancel();
