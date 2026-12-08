@@ -1750,3 +1750,8 @@
 .breezze-experience .settings-workspace :focus-visible {outline:2px solid white;outline-offset:4px}
 .breezze-experience .settings-detail-heading h2:focus,.breezze-experience #settings-heading:focus {outline:none}
 @media(max-width:660px){.breezze-experience .settings-workspace .settings-index {grid-template-columns:minmax(0,1fr);gap:6px}.breezze-experience .settings-workspace .settings-index button {min-height:72px;padding:12px}.breezze-experience .settings-workspace .setting-group {min-width:0}}
+
+/* Convx AlbumGradient.kt (GPL-3.0): two artwork colors fading into the surface. */
+.breezze-experience .art-ambient-tint {position:absolute;inset:0;pointer-events:none;animation:breezze-cover-in .8s ease both}
+.breezze-experience.reduce-motion .art-ambient-tint {animation:none}
+@media(prefers-reduced-motion:reduce){.breezze-experience .art-ambient-tint{animation:none}}
