@@ -58,6 +58,9 @@ class ApprovedAddon:
         self.base = public_https(config.get("baseUrl")).rstrip("/")
         if urlsplit(self.base).query:
             raise ValueError("Unexpected addon URL query")
+        self.quality = config.get("quality", "HIGH")
+        if not isinstance(self.quality, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", self.quality):
+            raise ValueError("Invalid configured quality")
         self.credit = config.get("credit")
         if not isinstance(self.credit,str) or not 1 <= len(self.credit.strip()) <= 240:
             raise ValueError("Missing catalog credit")
@@ -109,6 +112,25 @@ class ApprovedAddon:
             manifest.get("bitchordAuth",False) not in (False,0,"0","false") or
             manifest.get("checkValidLossless",False) not in (False,0,"0","false")):
             raise RuntimeError("Addon is not compatible with the approved playback configuration")
+        # BitChord declares supported quality values in its manifest settings.
+        # Only an operator-selected tier is sent, never arbitrary client parameters.
+        settings = manifest.get("settings")
+        tiers = set()
+        quality_declared = False
+        if isinstance(settings, list):
+            for setting in settings[:32]:
+                if not isinstance(setting, dict) or setting.get("key") != "quality":
+                    continue
+                quality_declared = True
+                options = setting.get("options")
+                if isinstance(options, list):
+                    for option in options[:32]:
+                        value = option.get("value") if isinstance(option, dict) else None
+                        if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", value):
+                            tiers.add(value)
+                break
+        if (tiers and self.quality not in tiers) or (self.quality != "HIGH" and (not quality_declared or not tiers)):
+            raise RuntimeError("Configured audio tier is not advertised by the catalog")
         self._manifest_until = now + 60
 
     def _identifier(self, value):
@@ -133,7 +155,7 @@ class ApprovedAddon:
         if type(page) is not int or not 1 <= page <= 50 or type(size) is not int or not 1 <= size <= 24:
             raise ValueError("Invalid addon page")
         self._admit()
-        rows = self._get("/search", {"q":query.strip(),"quality":"HIGH","atmos":"off"}).get("tracks")
+        rows = self._get("/search", {"q":query.strip(),"quality":self.quality,"atmos":"off"}).get("tracks")
         if not isinstance(rows,list):
             raise RuntimeError("Invalid addon search")
         normalized = {}
@@ -166,7 +188,7 @@ class ApprovedAddon:
             return None
         ident = self._identifier(identifier[len(prefix):])
         self._admit()
-        answer = self._get("/stream/"+quote(ident,safe=""),{"quality":"HIGH","atmos":"off"})
+        answer = self._get("/stream/"+quote(ident,safe=""),{"quality":self.quality,"atmos":"off"})
         if (answer.get("error") or answer.get("encrypted",False) not in (False,0,"0","false") or
             answer.get("manifest","none") not in (None,"","none") or
             answer.get("mediaType","none") not in (None,"","none","audio") or
