@@ -5,7 +5,7 @@ import { transportCandidates, type PlaybackFormats, type TransportCandidate } fr
 
 export type SearchMusicProvider = "ytmusic" | "internet_archive" | "wikimedia_commons" | "addon";
 export type PlaybackProvider = SearchMusicProvider | "local";
-export type PlaybackStage = "primary" | "catalog-only" | "open-audio" | "addon-refresh" | "dual-engine";
+export type PlaybackStage = "primary" | "catalog-only" | "open-audio" | "addon-refresh" | "dual-engine" | "dual-refresh";
 type Kind = "audio" | "video";
 type CatalogSearch = (query: string, signal?: AbortSignal) => Promise<Track[]>;
 type CatalogPlayback = PlaybackFormats & { mode: string; status?:string; expiresInSeconds?:number|null };
@@ -94,14 +94,18 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         : await catalogPlayback(stage === "catalog-only");
       signal?.throwIfAborted();
       let options = transportCandidates(info, canDecode, mode);
-      if (mode === "audio" && ["APPROVED_LINKED_STREAM_ATTEMPT","LINKED_SOURCES_UNAVAILABLE","DUAL_ENGINE_UNMAPPED"].includes(info.status ?? "")) {
-        return {provider:"ytmusic",mode,options,stage:"dual-engine",...expiry(info,startedAt,options)};
+      const dualResult=()=>["APPROVED_LINKED_STREAM_ATTEMPT","LINKED_SOURCES_UNAVAILABLE","DUAL_ENGINE_UNMAPPED"].includes(info.status ?? "");
+      const dualStage=stage==="dual-refresh"?"dual-refresh":"dual-engine";
+      if (mode === "audio" && (dualResult()||stage==="dual-refresh")) {
+        // Refresh is allowed only within the linked engine, never legacy media.
+        return {provider:"ytmusic",mode,options:dualResult()?options:[],stage:dualStage,...expiry(info,startedAt,dualResult()?options:[])};
       }
       if (mode === "audio" && stage === "primary" && info.mode === "publisher_audio" && !options.length) {
         info = await catalogPlayback(true);
         signal?.throwIfAborted();
         options = transportCandidates(info, canDecode, mode);
         stage = "catalog-only";
+        if(dualResult())return {provider:"ytmusic",mode,options,stage:"dual-engine",...expiry(info,startedAt,options)};
       }
       // A metadata result without a decodable audio transport is not playable.
       // Try the existing rights-checked, exact-recording lookup once before
@@ -111,6 +115,7 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         signal?.throwIfAborted();
         options = transportCandidates(info, canDecode, mode);
         stage = "open-audio";
+        if(dualResult())return {provider:"ytmusic",mode,options,stage:"dual-engine",...expiry(info,startedAt,options)};
       }
       return {provider:"ytmusic", mode, options, stage,...expiry(info,startedAt,options)};
     },
@@ -121,7 +126,7 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
 export function nextPlaybackStage(
   provider: PlaybackProvider, mode: Kind, stage: PlaybackStage, failed?: TransportCandidate,
 ): PlaybackStage | null {
-  if (provider !== "ytmusic" || mode !== "audio" || stage === "open-audio" || stage === "dual-engine" ||
+  if (provider !== "ytmusic" || mode !== "audio" || stage === "open-audio" || stage === "dual-engine" || stage === "dual-refresh" ||
       failed?.credits?.sourceProvider === "internet_archive") return null;
   return stage === "primary" && failed?.credits ? "catalog-only" : "open-audio";
 }
@@ -131,7 +136,9 @@ export function nextPlaybackStage(
  * as a network failure or try a different recording/provider. */
 export function addonRefreshStage(provider:PlaybackProvider, mode:Kind, stage:PlaybackStage,
   failure:{type:string;mediaFailure?:string}, candidate:TransportCandidate|undefined, now=Date.now()):PlaybackStage|null {
-  if(provider!=="addon"||mode!=="audio"||stage!=="primary"||failure.type!=="ERROR"||candidate?.mode!=="audio")return null;
+  const refresh=provider==="addon"&&stage==="primary"?"addon-refresh":
+    provider==="ytmusic"&&stage==="dual-engine"?"dual-refresh":null;
+  if(!refresh||mode!=="audio"||failure.type!=="ERROR"||candidate?.mode!=="audio")return null;
   const expired=typeof candidate.expiresAt==="number"&&Number.isSafeInteger(candidate.expiresAt)&&candidate.expiresAt<=now;
-  return expired||failure.mediaFailure==="network"?"addon-refresh":null;
+  return expired||failure.mediaFailure==="network"?refresh:null;
 }

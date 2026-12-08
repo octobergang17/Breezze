@@ -245,3 +245,21 @@ test("linked dual engine results never reenter legacy audio stages",async()=>{
   }
   assert.deepEqual(calls,Array(3).fill(["dual",YT,false,undefined]));
 });
+
+
+test("linked dual-engine network recovery refreshes once without falling back to legacy",async()=>{
+  const {calls,deps,router}=setup();
+  deps.youtube.playback=async(id,catalog,s)=>{calls.push(["dual",id,catalog,s]);return {mode:"publisher_audio",status:"APPROVED_LINKED_STREAM_ATTEMPT",publisherAudio:credits};};
+  const first=await router.resolve({...request,id:YT});
+  assert.ok(first.provider==="ytmusic");
+  const failure={type:"ERROR",mediaFailure:"network"};
+  assert.equal(addonRefreshStage("ytmusic","audio","dual-engine",failure,first.options[0]),"dual-refresh");
+  const next=await router.resolve({...request,id:YT,stage:"dual-refresh"});
+  assert.equal(next.stage,"dual-refresh");
+  assert.equal(addonRefreshStage("ytmusic","audio","dual-refresh",failure,first.options[0]),null);
+  assert.equal(nextPlaybackStage("ytmusic","audio","dual-refresh",first.options[0]),null);
+  assert.deepEqual(calls,[["dual",YT,false,undefined],["dual",YT,false,undefined]]);
+  deps.youtube.playback=async()=>({mode:"audio",audio:mp3});
+  const invalid=await router.resolve({...request,id:YT,stage:"dual-refresh"});
+  assert.ok(invalid.provider==="ytmusic");assert.deepEqual(invalid.options,[]);
+});
