@@ -23,6 +23,16 @@ _MIME = {"mp3":"audio/mpeg","flac":"audio/flac","m4a":"audio/mp4",
          "aac":"audio/mp4","ogg":"audio/ogg","opus":"audio/ogg",
          "wav":"audio/wav","webm":"audio/webm"}
 _MIMES = frozenset(_MIME.values())
+_IMMERSIVE = re.compile(r"atmos|dolby|eac3[_-]?joc|ec-?3|360ra", re.I)
+
+
+def immersive_mix(row):
+    # Port of BitChord AddonTrack.isDolbyAtmos, expanded for 360RA.
+    modes = row.get("audioModes")
+    fields = [row.get(key) for key in ("audioQuality", "audioMode", "format", "codec", "fileCodec", "mimeType", "quality", "streamQuality")]
+    if isinstance(modes, list):
+        fields.extend(modes[:16])
+    return row.get("atmos") is True or any(_IMMERSIVE.search(value[:256]) for value in fields if isinstance(value, str))
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -64,6 +74,14 @@ class ApprovedAddon:
                    ("googlevideo.com","youtube.com","youtube-nocookie.com","youtu.be")):
                 raise ValueError("Use authorized independent media hosts")
         self.hosts = frozenset(hosts)
+        artwork_hosts = config.get("artworkHosts", [])
+        if not isinstance(artwork_hosts, list) or len(artwork_hosts) > 16:
+            raise ValueError("Invalid artwork host list")
+        for host in artwork_hosts:
+            if not isinstance(host, str) or not re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,63}", host):
+                raise ValueError("Invalid artwork host")
+            public_https("https://" + host)
+        self.artwork_hosts = frozenset(artwork_hosts)
         self.opener = opener or build_opener(NoRedirect()).open
         self.clock = clock
         self._manifest_until = 0
@@ -98,6 +116,17 @@ class ApprovedAddon:
             raise ValueError("Invalid addon track ID")
         return value
 
+    def _artwork(self, row):
+        # Preserve source artwork in BitChord's track-first, album-second order.
+        for key in ("artworkURL", "albumArtworkURL"):
+            try:
+                url = public_https(row.get(key))
+            except ValueError:
+                continue
+            if urlsplit(url).hostname in self.artwork_hosts:
+                return url
+        return None
+
     def search_page(self, query, page, size):
         if not isinstance(query,str) or not 1 <= len(query.strip()) <= 120:
             raise ValueError("Invalid addon query")
@@ -118,11 +147,11 @@ class ApprovedAddon:
             title,artist = row.get("title"),row.get("artist")
             if not all(isinstance(x,str) and 1 <= len(x.strip()) <= 200 for x in (title,artist)):
                 continue
-            if row.get("atmos") is True or any(x in str(row.get("audioMode","")).lower() for x in ("atmos","360ra","dolby")):
+            if immersive_mix(row):
                 continue
             duration = row.get("duration")
             item = {"id":"addon:"+self.slug+":"+ident,"source":"addon","title":title.strip(),
-                    "artist":artist.strip(),"artwork":None,"recordingKind":"song"}
+                    "artist":artist.strip(),"artwork":self._artwork(row),"recordingKind":"song"}
             if type(duration) in (int,float) and math.isfinite(duration) and 0 < duration <= 86400:
                 seconds = int(duration)
                 item["duration"] = f"{seconds//60}:{seconds%60:02}"
@@ -141,7 +170,7 @@ class ApprovedAddon:
         if (answer.get("error") or answer.get("encrypted",False) not in (False,0,"0","false") or
             answer.get("manifest","none") not in (None,"","none") or
             answer.get("mediaType","none") not in (None,"","none","audio") or
-            str(answer.get("audioMode","")).lower() in ("dolby_atmos","sony_360ra")):
+            immersive_mix(answer)):
             return None
         try:
             url = public_https(answer.get("url"))
