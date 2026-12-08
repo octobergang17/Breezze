@@ -67,6 +67,12 @@ class ApprovedAddon:
         self.opener = opener or build_opener(NoRedirect()).open
         self.clock = clock
         self._manifest_until = 0
+        self._quality = "HIGH"
+        self.preferred_quality = config.get("quality", "HIGH")
+        if not isinstance(self.preferred_quality, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", self.preferred_quality):
+            raise ValueError("Invalid approved quality preference")
+        # Artwork is permitted only on the configured media hosts or catalog host.
+        self.artwork_hosts = self.hosts | {urlsplit(self.base).hostname}
 
     def _get(self, path, params=None):
         url = self.base + path + ("?" + urlencode(params) if params else "")
@@ -91,7 +97,34 @@ class ApprovedAddon:
             manifest.get("bitchordAuth",False) not in (False,0,"0","false") or
             manifest.get("checkValidLossless",False) not in (False,0,"0","false")):
             raise RuntimeError("Addon is not compatible with the approved playback configuration")
+        # Adapted from BitChord AddonClient.settingsFor / AddonModels artwork
+        # (GPL-3.0, 06b658585891248bb7dafa117000b22540a96673).
+        # Only the quality setting is negotiated; no arbitrary settings or auth.
+        settings = manifest.get("settings", [])
+        quality = next((x for x in settings[:64] if isinstance(x, dict) and x.get("key") == "quality"), None) if isinstance(settings, list) else None
+        if quality is not None:
+            raw = quality.get("options", [])
+            options = [x["value"] for x in raw[:64] if isinstance(x, dict)
+                       and isinstance(x.get("value"), str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}", x["value"])] if isinstance(raw, list) else []
+            default = quality.get("default")
+            if options:
+                self._quality = next((x for x in options if x.casefold() == self.preferred_quality.casefold()),
+                                     default if default in options else options[0])
+            else:
+                self._quality = self.preferred_quality
+        else:
+            self._quality = self.preferred_quality
         self._manifest_until = now + 60
+
+    def _artwork(self, row):
+        for key in ("artworkURL", "albumArtworkURL"):
+            try:
+                url = public_https(row.get(key))
+            except ValueError:
+                continue
+            if urlsplit(url).hostname in self.artwork_hosts:
+                return url
+        return None
 
     def _identifier(self, value):
         if not isinstance(value,str) or not _TRACK.fullmatch(value) or ".." in value:
@@ -104,7 +137,7 @@ class ApprovedAddon:
         if type(page) is not int or not 1 <= page <= 50 or type(size) is not int or not 1 <= size <= 24:
             raise ValueError("Invalid addon page")
         self._admit()
-        rows = self._get("/search", {"q":query.strip(),"quality":"HIGH","atmos":"off"}).get("tracks")
+        rows = self._get("/search", {"q":query.strip(),"quality":self._quality,"atmos":"off"}).get("tracks")
         if not isinstance(rows,list):
             raise RuntimeError("Invalid addon search")
         normalized = {}
@@ -118,11 +151,12 @@ class ApprovedAddon:
             title,artist = row.get("title"),row.get("artist")
             if not all(isinstance(x,str) and 1 <= len(x.strip()) <= 200 for x in (title,artist)):
                 continue
-            if row.get("atmos") is True or any(x in str(row.get("audioMode","")).lower() for x in ("atmos","360ra","dolby")):
+            mix_hint = " ".join(str(row.get(k, ""))[:256] for k in ("audioMode", "audioModes", "audioQuality", "format")).lower()
+            if row.get("atmos") is True or any(x in mix_hint for x in ("atmos", "360ra", "dolby")):
                 continue
             duration = row.get("duration")
             item = {"id":"addon:"+self.slug+":"+ident,"source":"addon","title":title.strip(),
-                    "artist":artist.strip(),"artwork":None,"recordingKind":"song"}
+                    "artist":artist.strip(),"artwork":self._artwork(row),"recordingKind":"song"}
             if type(duration) in (int,float) and math.isfinite(duration) and 0 < duration <= 86400:
                 seconds = int(duration)
                 item["duration"] = f"{seconds//60}:{seconds%60:02}"
@@ -137,7 +171,7 @@ class ApprovedAddon:
             return None
         ident = self._identifier(identifier[len(prefix):])
         self._admit()
-        answer = self._get("/stream/"+quote(ident,safe=""),{"quality":"HIGH","atmos":"off"})
+        answer = self._get("/stream/"+quote(ident,safe=""),{"quality":self._quality,"atmos":"off"})
         if (answer.get("error") or answer.get("encrypted",False) not in (False,0,"0","false") or
             answer.get("manifest","none") not in (None,"","none") or
             answer.get("mediaType","none") not in (None,"","none","audio") or
