@@ -192,6 +192,52 @@ class ApprovedAddonTests(unittest.TestCase):
             stream["bitrateBps"] = invalid
             self.assertNotIn("bitrate", addon.playback(rows[0]["id"])["publisherAudio"])
 
+    def test_convx_spine_http_stream_routes_through_shared_gateway(self):
+        from services.ytmusicapi_gateway.addon_registry import AddonRegistry
+        calls = []
+        track = {"id":"42", "title":"Convx tone", "artist":"QA", "duration":5,
+                 "albumCover":"https://media.example/cover.jpg", "streamUrl":"https://untrusted.example/audio"}
+        stream = {"streamUrl":"https://media.example/tone.wav", "streamType":"progressive",
+                  "track":{"id":"42", "codec":"wav", "bitrate":128}}
+        def fetch(request, timeout):
+            path = urlsplit(request.full_url).path
+            calls.append(path)
+            data = {"id":"fixture","resources":["search","stream"]} if path == "/manifest.json" else {"tracks":[track]} if path == "/search" else stream
+            return io.BytesIO(json.dumps(data).encode())
+        config = {**CONFIG, "protocol":"convx-spine-http"}
+        registry = AddonRegistry(config, factory=lambda c: ApprovedAddon(c, opener=fetch))
+        status, page = dispatch(object(), "/v1/external-tracks/search?q=Convx&page=1&pageSize=12", external_source=registry)
+        self.assertEqual(status, 200)
+        row = page["results"][0]
+        self.assertEqual(row["id"], "addon:fixture:42")
+        self.assertEqual(row["artwork"], "https://media.example/cover.jpg")
+        self.assertNotIn("streamUrl", row)
+        status, answer = dispatch(object(), "/v1/external-tracks/"+row["id"], external_source=registry)
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["publisherAudio"]["mimeType"], "audio/wav")
+        self.assertEqual(answer["publisherAudio"]["bitrate"], 128000)
+        self.assertFalse(answer["streamVerified"])
+        self.assertEqual(calls, ["/manifest.json", "/search", "/stream/42"])
+        adapter = registry.sources["fixture"]
+        for key, bad in (("id","43"), ("encrypted",True), ("audioModes",["DOLBY_ATMOS"]), ("format","hls"), ("mimeType","application/dash+xml")):
+            old = stream["track"].get(key)
+            stream["track"][key] = bad
+            self.assertIsNone(adapter.playback(row["id"]), key)
+            if old is None:
+                del stream["track"][key]
+            else:
+                stream["track"][key] = old
+        for key, bad in (("streamType","dash"), ("streamUrl","https://untrusted.example/tone.wav"), ("encrypted",True), ("format","m3u8")):
+            old = stream.get(key)
+            stream[key] = bad
+            self.assertIsNone(adapter.playback(row["id"]), key)
+            if old is None:
+                del stream[key]
+            else:
+                stream[key] = old
+        with self.assertRaises(ValueError):
+            ApprovedAddon({**CONFIG, "protocol":"execute-spine-js"})
+
     def test_missing_authorization_is_refused_at_startup(self):
         with self.assertRaises(ValueError):
             ApprovedAddon({**CONFIG,"scope":"preview"})
