@@ -58,6 +58,26 @@ class ApprovedAddonTests(unittest.TestCase):
             addon.search_page("song",1,12)
         self.assertEqual(calls,["/manifest.json"])
 
+    def test_immersive_metadata_and_approved_artwork(self):
+        from services.ytmusicapi_gateway.approved_addon import immersive_mix
+        for item in ({"audioModes":["STEREO","DOLBY_ATMOS"]},
+                     {"audioQuality":"Dolby Atmos"}, {"codec":"ec-3"},
+                     {"format":"eac3_joc"}, {"audioMode":"SONY_360RA"}):
+            self.assertTrue(immersive_mix(item))
+        self.assertFalse(immersive_mix({"audioMode":"STEREO","format":"flac"}))
+        source = ApprovedAddon({**CONFIG,"artworkHosts":["covers.example"]})
+        self.assertEqual(source._artwork({"artworkURL":"https://covers.example/track.jpg",
+            "albumArtworkURL":"https://covers.example/album.jpg"}), "https://covers.example/track.jpg")
+        self.assertEqual(source._artwork({"artworkURL":"https://unknown.example/a.jpg",
+            "albumArtworkURL":"https://covers.example/album.jpg"}), "https://covers.example/album.jpg")
+        self.assertIsNone(source._artwork({"artworkURL":"http://covers.example/a.jpg"}))
+        self.assertIsNone(ApprovedAddon(CONFIG)._artwork({"artworkURL":"https://covers.example/a.jpg"}))
+        with self.assertRaises(ValueError):
+            ApprovedAddon({**CONFIG,"artworkHosts":["localhost"]})
+        addon,_,_,stream=self.setup_source()
+        stream["audioModes"]=["DOLBY_ATMOS"]
+        self.assertIsNone(addon.playback("addon:fixture:catalog:42"))
+
     def test_missing_authorization_is_refused_at_startup(self):
         with self.assertRaises(ValueError):
             ApprovedAddon({**CONFIG,"scope":"preview"})
