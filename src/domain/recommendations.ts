@@ -24,8 +24,8 @@ const WEEK = 7 * 24 * 60 * 60 * 1000;
 const WEIGHTS: Record<ListeningKind, number> = {
   like: 8, replay: 4, complete: 2, add_to_playlist: 5, skip: -5,
 };
-function artistKey(value: string): string {
-  return value.trim().toLocaleLowerCase("en");
+function artistKey(value: unknown): string {
+  return typeof value==="string" ? value.trim().normalize("NFKC").toLocaleLowerCase("en") : "";
 }
 
 /** This scorer never creates tracks: output is a ranked subset of input. */
@@ -39,16 +39,16 @@ export function rankRecommendations<T extends RecommendationTrack>(
     following?: readonly string[];
   } = {},
 ): RankedTrack<T>[] {
-  const now = options.nowMs ?? Date.now();
+  const now = typeof options.nowMs==="number"&&Number.isFinite(options.nowMs)&&options.nowMs>0 ? options.nowMs : Date.now();
   const limit = Number.isInteger(options.limit) ? Math.max(0, Math.min(options.limit!, 100)) : 24;
   const maxPerArtist = Number.isInteger(options.maxPerArtist)
     ? Math.max(1, Math.min(options.maxPerArtist!, 100)) : 2;
   if (!limit || !candidates.length) return [];
 
-  const favoriteIds = new Set(favorites.filter(f => isCatalogTrackId(f.id)).map(f => f.id));
+  const favoriteIds = new Set(favorites.filter(f => f && isCatalogTrackId(f.id)).map(f => f.id));
   const favoredArtists = new Map<string, number>();
   for (const f of favorites) {
-    if (!isCatalogTrackId(f.id)) continue;
+    if (!f||!isCatalogTrackId(f.id)) continue;
     const key = artistKey(f.artist || "");
     if (key) favoredArtists.set(key, Math.min(5, (favoredArtists.get(key) ?? 0) + 1));
   }
@@ -57,7 +57,7 @@ export function rankRecommendations<T extends RecommendationTrack>(
   const historyArtists = new Map<string, number>();
   const historyTracks = new Set<string>();
   for (const track of (options.history ?? []).slice(0, 50)) {
-    if (!isCatalogTrackId(track.id)) continue;
+    if (!track||!isCatalogTrackId(track.id)) continue;
     historyTracks.add(track.id);
     const key = artistKey(track.artist || "");
     if (key) historyArtists.set(key, Math.min(5, (historyArtists.get(key) ?? 0) + 1));
@@ -65,17 +65,17 @@ export function rankRecommendations<T extends RecommendationTrack>(
   const follows = new Set((options.following ?? []).slice(0, 200).map(artistKey));
   const signalStrength = new Map<string, number>();
   for (const signal of signals.slice(-500)) {
-    if (!isCatalogTrackId(signal.videoId) ||
+    if (!signal||!isCatalogTrackId(signal.videoId) ||
         !Number.isFinite(signal.timestampMs) ||
-        signal.timestampMs > now || now - signal.timestampMs > WEEK * 12 ||
-        !(signal.kind in WEIGHTS)) continue;
+        signal.timestampMs <= 0 || signal.timestampMs > now || now - signal.timestampMs > WEEK * 12 ||
+        !Object.hasOwn(WEIGHTS,signal.kind)) continue;
     const elapsedWeeks = Math.max(0, (now - signal.timestampMs) / WEEK);
     const weighted = WEIGHTS[signal.kind] * Math.pow(0.5, elapsedWeeks / 2);
     signalStrength.set(signal.videoId, (signalStrength.get(signal.videoId) ?? 0) + weighted);
   }
   const seen = new Set<string>();
   const scored = candidates.flatMap((track, index) => {
-    if (!isCatalogTrackId(track.id) || !track.title.trim() || seen.has(track.id)) return [];
+    if (!track||!isCatalogTrackId(track.id) || typeof track.title!=="string"||!track.title.trim() || seen.has(track.id)) return [];
     seen.add(track.id);
     const artist = artistKey(track.artist || "");
     const favorite = favoriteIds.has(track.id);

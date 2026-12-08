@@ -330,3 +330,17 @@ test("stories reveal only supported facts; past-year comparison requires prior l
     false,
   );
 });
+
+
+test("Recap metadata ignores non-scalar years and deduplicates genre capitalization",()=>{
+  assert.deepEqual(recapMetadata({genres:["Jazz","jazz"," JAZZ "],year:{toString:"invalid"}}),{genres:["Jazz"]});
+  assert.equal(recapMetadata({year:["1994"]}).releaseYear,undefined);
+});
+test("Recap daily counters remain reloadable at upper bounds and top track last listen updates",()=>{
+  const older={...entry,seconds:86399,plays:2880};
+  const updated=addRecapEntry([older],{...entry,seconds:2,plays:1});
+  assert.equal(updated[0].seconds,86400);assert.equal(updated[0].plays,2880);
+  assert.equal(sanitizeRecapRows(updated).length,1);
+  const later={...entry,day:recapDay(at+86400000),firstAt:at+86400000,lastAt:at+86460000};
+  const s=summarizeRecap([entry,later],year);assert.equal(s.topTracks[0].lastAt,later.lastAt);
+});

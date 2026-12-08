@@ -133,8 +133,8 @@ export function addRecapEntry(
     ...old,
     ...entry,
     track: { ...old.track, ...entry.track },
-    seconds: old.seconds + entry.seconds,
-    plays: old.plays + entry.plays,
+    seconds: Math.min(86400,old.seconds + entry.seconds),
+    plays: Math.min(2880,old.plays + entry.plays),
     firstAt: Math.min(old.firstAt, entry.firstAt),
     lastAt: Math.max(old.lastAt || old.firstAt, entry.lastAt || entry.firstAt),
   };
@@ -211,10 +211,12 @@ const ranked = (map: ReceiptMap, metric: "seconds" | "plays" = "plays") =>
 export function summarizeRecap(rows: RecapEntry[], year: number) {
   const selected = rows.filter(
     (r) =>
-      r.day.startsWith(year + "-") &&
+      r && typeof r.day==="string" && r.day.startsWith(year + "-") &&
       validDay(r.day) &&
       r.seconds > 0 &&
-      Number.isFinite(r.seconds),
+      Number.isFinite(r.seconds) && r.seconds<=86400 &&
+      Number.isSafeInteger(r.plays)&&r.plays>=0&&r.plays<=2880 &&
+      r.track&&isCatalogTrackId(r.track.id)&&typeof r.track.title==="string"&&typeof r.track.artist==="string",
   );
   const maps: Record<ReceiptKind, ReceiptMap> = {
     songs: new Map(),
@@ -262,6 +264,7 @@ export function summarizeRecap(rows: RecapEntry[], year: number) {
             seconds: old.seconds + r.seconds,
             plays: old.plays + r.plays,
             firstAt: Math.min(old.firstAt, r.firstAt),
+            lastAt: Math.max(old.lastAt||old.firstAt,r.lastAt||r.firstAt),
           }
         : { ...r },
     );
