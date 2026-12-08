@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'services/ytmusicapi_gateway/spine_catalogs/incompetech_cc.js'
+      - 'services/ytmusicapi_gateway/spine_catalogs/commons_vorbis.js'
       - 'scripts/open_spine_catalog.py'
       - 'scripts/live_addon_audio.mjs'
       - 'src/player/YTMusicStreamPlayer.tsx'
@@ -21,6 +22,7 @@ jobs:
         browser: [chromium, firefox, webkit]
     env:
       BREEZZE_BROWSER: ${{ matrix.browser }}
+      BREEZZE_REQUIRE_LIVE_MIRROR: "1"
       BREEZZE_LIVE_ADDON_QUERY: Monkeys Spinning Monkeys
       BREEZZE_LIVE_ADDON_ID: addon:incompetech-cc:USUAN1400011
       BREEZZE_LIVE_ADDON_TITLE: Monkeys Spinning Monkeys
@@ -41,7 +43,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          export BREEZZE_APPROVED_ADDON_CONFIG="$(python scripts/open_spine_catalog.py)"
+          export BREEZZE_APPROVED_ADDON_CONFIG="$(python scripts/open_spine_catalog.py --with-mirror)"
           BREEZZE_AUDIO_ENGINE=dual-only python -m services.ytmusicapi_gateway.server > /tmp/breezze-open-spine.log 2>&1 &
           gateway=$!
           env -u BREEZZE_APPROVED_ADDON_CONFIG npm run dev > /tmp/breezze-open-web.log 2>&1 &

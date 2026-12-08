@@ -151,7 +151,9 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       }
       didReady=true;
       try {
-        if (Number.isFinite(startSeconds) && startSeconds > 0) {
+        // A failed decoder may report a sub-frame position before any audible
+        // progress. Restart at zero instead of seeking a fresh decoder.
+        if (Number.isFinite(startSeconds) && startSeconds >= 0.05) {
           const duration=element.duration;
           element.currentTime=Number.isFinite(duration)&&duration>0
             ? Math.min(startSeconds,Math.max(0,duration-0.25)) : startSeconds;

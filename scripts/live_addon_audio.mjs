@@ -79,33 +79,46 @@ try {
   assert.equal(descriptor.mode,"publisher_audio");
   const media = descriptor.publisherAudio;
   assert.ok(media && typeof media.url === "string" && typeof media.mimeType === "string");
-  const source = new URL(media.url);
-  assert.equal(source.protocol,"https:");
-  assert.ok(!source.username && !source.password);
+  const alternatives = [media,...(descriptor.publisherAudioOptions||[])];
+  const playbackUrls = alternatives.map(candidate=>{
+    assert.equal(typeof candidate.mimeType,"string");
+    const source=new URL(candidate.url);
+    assert.equal(source.protocol,"https:");
+    assert.ok(!source.username&&!source.password);
+    return source.href;
+  });
+  if(process.env.BREEZZE_REQUIRE_LIVE_MIRROR==="1"){
+    assert.ok(alternatives.some(candidate=>candidate.mimeType==="audio/mpeg"),"Expected reviewed MP3 rendition");
+    assert.ok(alternatives.some(candidate=>candidate.mimeType==="audio/ogg"),"Expected reviewed Ogg fallback");
+  }
   await page.getByRole("link",{name:"Recording license"}).waitFor();
-  const playbackUrl = source.href;
-  await page.waitForFunction(url => (window.addonLiveProof[url]?.progress || 0) > 0.1,playbackUrl,{timeout:5000})
+  await page.waitForFunction(urls => urls.some(url=>(window.addonLiveProof[url]?.progress||0)>0.1),playbackUrls,{timeout:5000})
     .catch(async () => {
       const play = page.getByRole("button",{name:"Play",exact:true});
       if (await play.isVisible()) await play.click();
     });
   try {
-    await page.waitForFunction(url => !!window.addonLiveProof[url]?.end,playbackUrl,{timeout:(duration+90)*1000});
+    await page.waitForFunction(urls => urls.some(url=>!!window.addonLiveProof[url]?.end),playbackUrls,{timeout:(duration+90)*1000});
   } catch (error) {
     // Failure evidence only: never expose signed stream URLs or request headers.
-    const diagnostic = await page.evaluate(url => ({
-      exactSource:window.addonLiveProof[url]||null,
+    const diagnostic = await page.evaluate(urls => ({
+      exactSources:urls.map(url=>window.addonLiveProof[url]||null),
       audio:Array.from(document.querySelectorAll("audio"),audio=>({
-        exactSource:audio.currentSrc===url,paused:audio.paused,ended:audio.ended,
+        exactSource:urls.includes(audio.currentSrc),paused:audio.paused,ended:audio.ended,
         currentTime:audio.currentTime,duration:audio.duration,readyState:audio.readyState,
         networkState:audio.networkState,errorCode:audio.error?.code||null,
         muted:audio.muted,volume:audio.volume,rate:audio.playbackRate,
       })),
-    }),playbackUrl).catch(()=>null);
+    }),playbackUrls).catch(()=>null);
     console.error("Live audio failure state:",JSON.stringify(diagnostic));
     throw error;
   }
-  const record = await page.evaluate(url => window.addonLiveProof[url],playbackUrl);
+  const proof = await page.evaluate(urls=>{
+    const index=urls.findIndex(url=>window.addonLiveProof[url]?.end);
+    return {index,record:window.addonLiveProof[urls[index]]};
+  },playbackUrls);
+  const record=proof.record;
+  assert.ok(record,"No approved recording reached its natural end");
   assert.equal(record.seek,false,"Playback sought rather than reaching its natural end");
   assert.equal(record.invalid,false,"Playback was muted, accelerated or started late");
   const tolerance = Math.max(2,duration*0.015);
@@ -113,7 +126,7 @@ try {
   assert.ok(Math.abs(record.end.position-record.end.duration) < 0.6,"Media did not reach its natural end");
   assert.ok(record.progress >= record.end.duration-1.5,"Insufficient decoded playback progress");
   assert.ok(record.end.elapsed >= record.end.duration-2,"Playback elapsed time too short");
-  console.log("Live exact-ID catalog audio passed:",{duration:record.end.duration,elapsed:record.end.elapsed});
+  console.log("Live exact-ID catalog audio passed:",{duration:record.end.duration,elapsed:record.end.elapsed,mimeType:alternatives[proof.index].mimeType});
 } finally {
   await browser.close();
 }
