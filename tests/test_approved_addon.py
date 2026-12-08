@@ -58,6 +58,30 @@ class ApprovedAddonTests(unittest.TestCase):
             addon.search_page("song",1,12)
         self.assertEqual(calls,["/manifest.json"])
 
+    def test_declared_quality_and_artwork_are_preserved_safely(self):
+        addon, calls, manifest, stream = self.setup_source()
+        manifest["settings"] = [{"key":"quality","options":[{"value":"LOW"},{"value":"LOSSLESS"}],"default":"LOW"}]
+        addon.preferred_quality = "lossless"
+        original = addon.opener
+        queries = []
+        from urllib.parse import parse_qs
+        def fetch(request, timeout):
+            parsed = urlsplit(request.full_url)
+            queries.append(parse_qs(parsed.query))
+            answer = json.load(original(request, timeout))
+            if parsed.path == "/search":
+                answer["tracks"][0]["artworkURL"] = "https://unapproved.example/image.jpg"
+                answer["tracks"][0]["albumArtworkURL"] = "https://media.example/cover.jpg"
+                answer["tracks"].append({"id":"immersive","title":"Wrong mix","artist":"QA","audioModes":["DOLBY_ATMOS"]})
+            return io.BytesIO(json.dumps(answer).encode())
+        addon.opener = fetch
+        page = addon.search_page("tone",1,12)
+        self.assertEqual(len(page["results"]),1)
+        self.assertEqual(page["results"][0]["artwork"],"https://media.example/cover.jpg")
+        addon.playback("addon:fixture:catalog:42")
+        self.assertEqual([q.get("quality") for q in queries[1:]],[["LOSSLESS"],["LOSSLESS"]])
+        self.assertEqual([q.get("atmos") for q in queries[1:]],[["off"],["off"]])
+
     def test_missing_authorization_is_refused_at_startup(self):
         with self.assertRaises(ValueError):
             ApprovedAddon({**CONFIG,"scope":"preview"})
