@@ -4,6 +4,9 @@ on:
     paths:
       - 'services/ytmusicapi_gateway/spine_catalogs/incompetech_cc.js'
       - 'scripts/open_spine_catalog.py'
+      - 'scripts/live_addon_audio.mjs'
+      - 'src/player/YTMusicStreamPlayer.tsx'
+      - 'src/domain/mediaProgressWatchdog.ts'
       - '.github/workflows/live-open-spine-audio.yml'
   workflow_dispatch:
 permissions:

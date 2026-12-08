@@ -34,11 +34,12 @@ try {
   await page.addInitScript(() => {
     const records = Object.create(null);
     window.addonLiveProof = records;
-    for (const type of ["playing","timeupdate","seeking","ratechange","volumechange","ended"]) {
+    for (const type of ["playing","timeupdate","seeking","ratechange","volumechange","ended","waiting","stalled","pause","loadedmetadata","durationchange","error"]) {
       document.addEventListener(type,event => {
         const audio = event.target;
         if (!(audio instanceof HTMLAudioElement) || !audio.currentSrc) return;
-        const record = records[audio.currentSrc] ||= {start:null,progress:0,seek:false,invalid:false,end:null};
+        const record = records[audio.currentSrc] ||= {start:null,progress:0,seek:false,invalid:false,end:null,events:{}};
+        record.events[type]=(record.events[type]||0)+1;
         if (type === "playing" && record.start === null) {
           record.start = performance.now();
           if (audio.currentTime > 1) record.invalid = true;
@@ -83,7 +84,22 @@ try {
       const play = page.getByRole("button",{name:"Play",exact:true});
       if (await play.isVisible()) await play.click();
     });
-  await page.waitForFunction(url => !!window.addonLiveProof[url]?.end,playbackUrl,{timeout:(duration+90)*1000});
+  try {
+    await page.waitForFunction(url => !!window.addonLiveProof[url]?.end,playbackUrl,{timeout:(duration+90)*1000});
+  } catch (error) {
+    // Failure evidence only: never expose signed stream URLs or request headers.
+    const diagnostic = await page.evaluate(url => ({
+      exactSource:window.addonLiveProof[url]||null,
+      audio:Array.from(document.querySelectorAll("audio"),audio=>({
+        exactSource:audio.currentSrc===url,paused:audio.paused,ended:audio.ended,
+        currentTime:audio.currentTime,duration:audio.duration,readyState:audio.readyState,
+        networkState:audio.networkState,errorCode:audio.error?.code||null,
+        muted:audio.muted,volume:audio.volume,rate:audio.playbackRate,
+      })),
+    }),playbackUrl).catch(()=>null);
+    console.error("Live audio failure state:",JSON.stringify(diagnostic));
+    throw error;
+  }
   const record = await page.evaluate(url => window.addonLiveProof[url],playbackUrl);
   assert.equal(record.seek,false,"Playback sought rather than reaching its natural end");
   assert.equal(record.invalid,false,"Playback was muted, accelerated or started late");
