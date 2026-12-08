@@ -1,0 +1,57 @@
+name: Resolve imported legacy TLS dependencies
+on:
+  push:
+    branches: ['import/full-bit-chord-convx-20261208']
+    paths: ['.github/workflows/resolve-imported-tls.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: upstream-convx-lock-remediation
+  cancel-in-progress: false
+jobs:
+  resolve:
+    if: github.ref == 'refs/heads/import/full-bit-chord-convx-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: import/full-bit-chord-convx-20261208
+          persist-credentials: false
+      - name: Resolve both lockfiles without building or running imported code
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config core.hooksPath /dev/null
+          for root in upstream/convx/spotify/native upstream/convx/spotify/native/vendor/librespot-core; do
+            (cd "$root" && cargo update --workspace)
+          done
+          python - <<'PY'
+          import tomllib
+          from pathlib import Path
+          for path in (Path("upstream/convx/spotify/native/Cargo.lock"), Path("upstream/convx/spotify/native/vendor/librespot-core/Cargo.lock")):
+              packages = tomllib.loads(path.read_text())["package"]
+              assert any(p["name"] == "hyper-http-proxy" and p["version"] == "1.2.0" for p in packages), path
+              assert not any(p["name"] == "hyper-proxy2" for p in packages), path
+              for p in packages:
+                  if p["name"] in {"rustls-webpki","openssl","quinn-proto"}:
+                      minimum = {"rustls-webpki":(0,103,13),"openssl":(0,10,79),"quinn-proto":(0,11,15)}[p["name"]]
+                      assert tuple(map(int,p["version"].split("."))) >= minimum, (path,p["name"],p["version"])
+              print("Verified dependency resolution:", path)
+          PY
+          test -z "$(git diff --name-only | grep -vE '^upstream/convx/spotify/native/(vendor/librespot-core/)?Cargo.lock$' || true)"
+      - name: Commit generated lockfiles only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'breezze-dependency-remediation[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add upstream/convx/spotify/native/Cargo.lock upstream/convx/spotify/native/vendor/librespot-core/Cargo.lock
+          if ! git diff --cached --quiet; then
+            git commit -m 'Resolve maintained proxy connector and remove legacy vulnerable TLS versions'
+            gh auth setup-git
+            git push origin HEAD:refs/heads/import/full-bit-chord-convx-20261208
+          fi
