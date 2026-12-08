@@ -59,6 +59,7 @@ import { loadSpatialMode, saveSpatialMode, spatialAudioSupported } from "./playe
 import {EqualizerPreferences,useEqualizerPreferences} from "./ui/EqualizerPreferences";
 import { AutoMixTransition } from "./player/autoMixTransition";
 import { YTMusicStreamPlayer } from "./player/YTMusicStreamPlayer";
+import { catalogDurationSeconds } from "./domain/catalogDuration";
 import { type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
@@ -2733,6 +2734,7 @@ export function App() {
                 stream={activeCandidate.stream} transition={transition} equalizerSettings={equalizer.settings}
                 kind={activeCandidate.mode === "audio" ? "audio" : "video"} startSeconds={resumeAt} autoPlay={startIntent.current}
                 volume={volume} playbackRate={room.following?1:playbackRate} artwork={active.artwork}
+                expectedDurationSeconds={isAddonTrackId(active.id) ? catalogDurationSeconds(active.duration) : undefined}
                 onSignal={signal=>{
                   handleMediaSignal(signal,candidateIndex,session.requestId);
                 }}/>

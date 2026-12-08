@@ -1,4 +1,5 @@
 import { normalizePlaybackRate } from "../domain/playbackRate";
+import { recordingDurationMatches } from "../domain/catalogDuration";
 import {equalizerActive,normalizeEqualizer,type EqualizerSettings} from "./equalizer";
 import type { AutoMixTransition } from "./autoMixTransition";
 import { ArtworkImage } from "../ui/ArtworkImage";
@@ -15,6 +16,8 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   transition?: AutoMixTransition;
   kind: "audio" | "video";
   startSeconds?: number;
+  /** Known catalog runtime for an exact provider recording, never a guessed duration. */
+  expectedDurationSeconds?: number;
   autoPlay?: boolean;
   volume?: number;
   playbackRate?: number;
@@ -27,7 +30,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
   onAudioStart?: () => void;
   onSignal: (signal: YouTubePlayerSignal) => void;
 }>(function YTMusicStreamPlayer({
-  equalizerSettings, transition, stream, kind, startSeconds = 0, autoPlay = true, volume = 100, playbackRate = 1, artwork, spatialEnabled = true, nativeAudioControls = false, audioLabel, onAudioStart, onSignal,
+  equalizerSettings, transition, stream, kind, startSeconds = 0, expectedDurationSeconds, autoPlay = true, volume = 100, playbackRate = 1, artwork, spatialEnabled = true, nativeAudioControls = false, audioLabel, onAudioStart, onSignal,
 }, ref) {
   const mediaRef = useRef<HTMLMediaElement | null>(null);
   const nextEqualizer=useRef(equalizerSettings);
@@ -126,8 +129,20 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       }, 25000);
     };
     let didReady=false;
+    let rejected=false;
     const ready = () => {
-      if(didReady)return;
+      if(rejected)return false;
+      if(didReady)return true;
+      if(kind==="audio" && expectedDurationSeconds!==undefined &&
+          !recordingDurationMatches(expectedDurationSeconds,element.duration)){
+        rejected=true;
+        wantsPlayback.current=false;
+        ++attempt.current;
+        clearStall();
+        element.pause();
+        signal({type:"ERROR",message:"This source returned a recording with an unexpected duration. Try another available version."});
+        return false;
+      }
       didReady=true;
       try {
         if (Number.isFinite(startSeconds) && startSeconds > 0) {
@@ -138,8 +153,10 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       } catch { /* unseekable live media */ }
       signal({ type: "READY" });
       timeUpdate();
+      return true;
     };
     const timeUpdate = () => {
+      if(rejected)return;
       const seconds = element.currentTime;
       const durationSeconds = element.duration;
       if (Number.isFinite(seconds) && seconds >= 0)
@@ -148,6 +165,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
             { durationSeconds } : {}) });
     };
     const started = () => {
+      if(rejected){element.pause();return;}
       if(element.paused)return;
       // Native controls, PiP, and the user's hardware button can actually play.
       wantsPlayback.current=true;
@@ -155,10 +173,11 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       watchStall();
     };
     const playing = () => {
-      if(element.paused||element.ended)return;
+      if(element.paused||element.ended||!ready())return;
       clearStall();signal({type:"PLAYING"});
     };
     const paused = () => {
+      if(rejected)return;
       if(element.paused){
         wantsPlayback.current=false;
         ++attempt.current;
@@ -167,21 +186,22 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       }
     };
     const waiting = () => {
-      if(element.paused||element.ended)return;
+      if(rejected||element.paused||element.ended)return;
       watchStall();signal({type:"BUFFERING"});
     };
     const ended = () => {
+      if(rejected)return;
       clearStall();
       const ranges = element.played;
       const complete = kind === "audio" && Number.isFinite(element.duration) &&
         ranges.length === 1 && ranges.start(0) <= 0.1 && ranges.end(0) >= element.duration - 0.1;
       signal({ type: "ENDED", completeAudioSeconds: complete ? element.duration : undefined });
     };
-    const error = () => signal({
+    const error = () => {if(!rejected)signal({
       type: "ERROR",
       ...(element.error?.code===2 ? {mediaFailure:"network" as const} : element.error?.code===3||element.error?.code===4 ? {mediaFailure:"decode" as const} : {}),
       message: "This media file could not play on this device. Check the format or try another file.",
-    });
+    });};
     const handlers: [string, EventListener][] = [
       ["loadedmetadata", ready], ["timeupdate", timeUpdate], ["ratechange",timeUpdate], ["playing", playing],
       ["seeking",()=>signal({type:"SEEKING"})], ["seeked",timeUpdate], ["play",started],
@@ -190,7 +210,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     handlers.forEach(([event, fn]) => element.addEventListener(event, fn));
 
     if (element.readyState >= 1) ready();
-    if (initialAutoPlay.current && wantsPlayback.current) {
+    if (!rejected && initialAutoPlay.current && wantsPlayback.current) {
       const token=++attempt.current;
       void element.play().catch(error => {
         if (wantsPlayback.current && token===attempt.current &&
@@ -203,7 +223,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       handlers.forEach(([event, fn]) => element.removeEventListener(event, fn));
       if (!(element instanceof HTMLAudioElement && released.current === element && transition?.retain(element))) element.pause();
     };
-  }, [stream.url, kind, startSeconds, spatialEnabled]);
+  }, [stream.url, kind, startSeconds, spatialEnabled, expectedDurationSeconds]);
 
   useEffect(() => {
     const element = mediaRef.current;
