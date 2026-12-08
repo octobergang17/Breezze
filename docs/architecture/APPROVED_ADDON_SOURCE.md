@@ -27,3 +27,5 @@ CI tests use a deterministic add-on response and generated audio. A passing fixt
 ### Artwork and stereo compatibility
 
 An optional `artworkHosts` array (up to 16 exact HTTPS hostnames) allows source-supplied `artworkURL` or `albumArtworkURL` to appear on Breezze track rows and cards. Omission preserves the existing no-cover behavior. Only operator-approved artwork origins are admitted; no image proxy is introduced. Immersive mixes declared in the audio mode list, quality, codec, or format are rejected for this progressive stereo route. These changes do not activate a new provider or grant streaming permission.
+
+Optional `quality` selects an operator-approved audio tier (default `HIGH`). When a manifest enumerates quality options, the tier must be advertised; non-default tiers require an explicit declaration. No user-controlled provider parameters or lossless device admission bypass are introduced.
