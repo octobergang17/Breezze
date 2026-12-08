@@ -52,16 +52,15 @@ export function recapMetadata(value: unknown): RecapMetadata {
     : typeof v.genre === "string"
       ? [v.genre]
       : [];
-  const cleaned = [
-    ...new Set(
-      genres
-        .slice(0, 20)
-        .map((g) => text(g, 80))
-        .filter(Boolean),
-    ),
-  ];
+  const cleaned:string[]=[];
+  const seenGenres=new Set<string>();
+  for(const raw of genres.slice(0,20)){
+    const genre=text(raw,80),key=genre.normalize("NFKC").toLocaleLowerCase("en");
+    if(genre&&!seenGenres.has(key)){seenGenres.add(key);cleaned.push(genre);}
+  }
   if (cleaned.length) result.genres = cleaned;
-  const year = Number(v.releaseYear ?? v.year);
+  const rawYear=v.releaseYear??v.year;
+  const year=typeof rawYear==="number"?rawYear:typeof rawYear==="string"&&/^\d{4}$/.test(rawYear.trim())?Number(rawYear):NaN;
   if (
     Number.isInteger(year) &&
     year >= 1800 &&

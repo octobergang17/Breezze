@@ -169,13 +169,13 @@ export function Recap({
     return () => window.clearInterval(timer);
   }, [view, paused, story.id]);
   useEffect(() => {
-    if (progress < 1) return;
+    if (view !== "story" || paused || progress < 1) return;
+    // Reset in the same update as navigation, so the next chapter cannot
+    // inherit a completed progress value and be skipped.
+    setProgress(0);
     if (step < stories.length - 1) setStep((i) => i + 1);
-    else {
-      setAuto(false);
-      setProgress(0);
-    }
-  }, [progress, step, stories.length]);
+    else setAuto(false);
+  }, [progress, step, stories.length, view, paused]);
   const go = (index: number) => {
     setStep(Math.max(0, Math.min(index, stories.length - 1)));
     setProgress(0);
@@ -252,17 +252,19 @@ export function Recap({
       data-reduced={quiet || undefined}
       aria-label="Breezze Recap"
       onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          if(view==="hub")onClose();
+          else {setView("hub");setAuto(false);setProgress(0);}
+          return;
+        }
         if (
           (event.target as HTMLElement).closest(
             "input,select,textarea,button,summary",
           )
         )
           return;
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          setView("hub");
-          setAuto(false);
-        }
         if (view !== "story") return;
         if (event.key === "ArrowRight") {
           event.preventDefault();

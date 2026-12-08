@@ -75,3 +75,12 @@ test("a user skip suppresses previously favored track without affecting other pr
   assert.equal(disliked[0].track.id, b.id);
   assert.equal(other[0].track.id, a.id);
 });
+
+
+test("malformed recommendation signals and metadata cannot poison ranking scores",()=>{
+  const corrupt=[null,{videoId:a.id,kind:"constructor",timestampMs:now},{videoId:a.id,kind:"__proto__",timestampMs:now},{videoId:a.id,kind:"skip",timestampMs:0}] as unknown as Parameters<typeof rankRecommendations>[2];
+  const rows=rankRecommendations([a,b],[],corrupt,{nowMs:now});
+  assert.deepEqual(rows.map(x=>x.track.id),[a.id,b.id]);assert.ok(rows.every(x=>Number.isFinite(x.score)));
+  const malformed=[null,{...a,title:42},{...b,artist:null},c] as unknown as typeof a[];
+  assert.deepEqual(rankRecommendations(malformed,[],[],{nowMs:now}).map(x=>x.track.id),[b.id,c.id]);
+});
