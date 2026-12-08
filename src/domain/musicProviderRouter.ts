@@ -5,7 +5,7 @@ import { transportCandidates, type PlaybackFormats, type TransportCandidate } fr
 
 export type SearchMusicProvider = "ytmusic" | "internet_archive" | "wikimedia_commons" | "addon";
 export type PlaybackProvider = SearchMusicProvider | "local";
-export type PlaybackStage = "primary" | "catalog-only" | "open-audio";
+export type PlaybackStage = "primary" | "catalog-only" | "open-audio" | "addon-refresh";
 type Kind = "audio" | "video";
 type CatalogSearch = (query: string, signal?: AbortSignal) => Promise<Track[]>;
 type CatalogPlayback = PlaybackFormats & { mode: string; expiresInSeconds?:number|null };
@@ -67,7 +67,7 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         const info=await deps.addon.playback(id,signal);
         signal?.throwIfAborted();
         const options=transportCandidates(info,canDecode,mode);
-        return {provider:"addon",mode,options,stage:"primary",...expiry(info,startedAt,options)};
+        return {provider:"addon",mode,options,stage:stage==="addon-refresh"?"addon-refresh":"primary",...expiry(info,startedAt,options)};
       }
       if (isArchiveTrackId(id) || isCommonsTrackId(id)) {
         if (mode === "video") throw new Error("This open recording is audio-only.");
@@ -77,7 +77,7 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
         const options=transportCandidates(info,canDecode,mode);
         return {provider:commons?"wikimedia_commons":"internet_archive", mode, options, stage:"primary",...expiry(info,startedAt,options)};
       }
-      if (!isCatalogTrackId(id)) throw new Error("Invalid track");
+      if (!isCatalogTrackId(id) || stage==="addon-refresh") throw new Error("Invalid track");
       // BitChord SourceResolver treats a failed source as a recovery opportunity.
       // Here only explicit transient upstream failures may enter the existing
       // independently rights-checked open-audio route, never access or quota errors.
@@ -121,4 +121,14 @@ export function nextPlaybackStage(
   if (provider !== "ytmusic" || mode !== "audio" || stage === "open-audio" ||
       failed?.credits?.sourceProvider === "internet_archive") return null;
   return stage === "primary" && failed?.credits ? "catalog-only" : "open-audio";
+}
+
+/** Convx-inspired recovery: one fresh resolution of the exact approved source ID.
+ * Browser MediaError cannot establish an HTTP status. Never reinterpret a block
+ * as a network failure or try a different recording/provider. */
+export function addonRefreshStage(provider:PlaybackProvider, mode:Kind, stage:PlaybackStage,
+  failure:{type:string;mediaFailure?:string}, candidate:TransportCandidate|undefined, now=Date.now()):PlaybackStage|null {
+  if(provider!=="addon"||mode!=="audio"||stage!=="primary"||failure.type!=="ERROR"||candidate?.mode!=="audio")return null;
+  const expired=typeof candidate.expiresAt==="number"&&Number.isSafeInteger(candidate.expiresAt)&&candidate.expiresAt<=now;
+  return expired||failure.mediaFailure==="network"?"addon-refresh":null;
 }

@@ -1,7 +1,7 @@
 import {GatewayHttpError} from "./gatewayErrors.ts";
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {createMusicProviderRouter, nextPlaybackStage} from "./musicProviderRouter.ts";
+import {addonRefreshStage, createMusicProviderRouter, nextPlaybackStage} from "./musicProviderRouter.ts";
 
 const YT = "abcdefghijk";
 const ARCHIVE = "archive:creative-commons-song";
@@ -211,4 +211,25 @@ test("configured add-on rows resolve through their own engine, never YouTube",as
   assert.equal(resolved.options[0].stream?.url,mp3.url);
   await assert.rejects(router.resolve({...request,id,mode:"video"}));
   assert.deepEqual(calls,[["addon",id]]);
+});
+
+test("approved add-on refresh is exact-ID, bounded and never triggered by access blocks or decode errors",async()=>{
+  const {deps,calls,router}=setup();
+  const id="addon:fixture:catalog:42";
+  deps.addon={search:async()=>[],playback:async(value)=>{
+    calls.push(["addon",value]);return {mode:"publisher_audio",publisherAudio:credits};
+  }};
+  const first=await router.resolve({...request,id});
+  assert.ok(first.provider==="addon");
+  const option=first.options[0];
+  const network={type:"ERROR",mediaFailure:"network"};
+  assert.equal(addonRefreshStage("addon","audio","primary",network,option),"addon-refresh");
+  const second=await router.resolve({...request,id,stage:"addon-refresh"});
+  assert.equal(second.stage,"addon-refresh");
+  assert.equal(addonRefreshStage("addon","audio",second.stage,network,option),null);
+  assert.equal(addonRefreshStage("addon","audio","primary",{type:"BLOCKED",mediaFailure:"network"},option),null);
+  assert.equal(addonRefreshStage("addon","audio","primary",{type:"ERROR",mediaFailure:"decode"},option),null);
+  assert.equal(addonRefreshStage("addon","audio","primary",{type:"ERROR"},{...option,expiresAt:1000},1000),"addon-refresh");
+  assert.equal(addonRefreshStage("ytmusic","audio","primary",network,option),null);
+  assert.deepEqual(calls,[["addon",id],["addon",id]]);
 });
