@@ -1,0 +1,47 @@
+name: Live openly licensed native Spine audio
+on:
+  pull_request:
+    paths:
+      - 'services/ytmusicapi_gateway/spine_catalogs/incompetech_cc.js'
+      - 'scripts/open_spine_catalog.py'
+      - '.github/workflows/live-open-spine-audio.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live-open-recording:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      BREEZZE_LIVE_ADDON_QUERY: Monkeys Spinning Monkeys
+      BREEZZE_LIVE_ADDON_ID: addon:incompetech-cc:USUAN1400011
+      BREEZZE_LIVE_ADDON_TITLE: Monkeys Spinning Monkeys
+      BREEZZE_LIVE_ADDON_ARTIST: Kevin MacLeod
+      BREEZZE_LIVE_ADDON_DURATION_SECONDS: '125'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: npm ci --no-audit --no-fund
+      - run: python -m pip install -r services/ytmusicapi_gateway/requirements.txt
+      - run: npx playwright install --with-deps chromium
+      - name: Play actual CC BY publisher recording in dual-only mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          export BREEZZE_APPROVED_ADDON_CONFIG="$(python scripts/open_spine_catalog.py)"
+          BREEZZE_AUDIO_ENGINE=dual-only python -m services.ytmusicapi_gateway.server > /tmp/breezze-open-spine.log 2>&1 &
+          gateway=$!
+          env -u BREEZZE_APPROVED_ADDON_CONFIG npm run dev > /tmp/breezze-open-web.log 2>&1 &
+          web=$!
+          trap 'kill "$gateway" "$web" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8765/health >/dev/null && curl -fsS http://127.0.0.1:5173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8765/v1/catalog-status | jq -e '.addonConfigured == true and .audioEngine == "dual-only"'
+          env -u BREEZZE_APPROVED_ADDON_CONFIG node scripts/live_addon_audio.mjs
