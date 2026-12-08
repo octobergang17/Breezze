@@ -126,3 +126,11 @@ test("rewinding to the start clears old progress without clearing another record
   writer.observe("profile",second,row(0.3,"paused",second.id),[first,second],second.id,now+2300);
   assert.equal(loadPlaybackCheckpoint("profile",store,now+2300)?.track.id,first.id);
 });
+
+
+test("saved playback keeps catalog runtime evidence but never stream metadata",()=>{
+  const track={id:"addon:provider:42",title:"Recording",artist:"Artist",duration:"2:05",streamUrl:"https://private.test/file"};
+  const checkpoint=normalizePlaybackCheckpoint({track,queue:[track],cursorId:track.id,mode:"audio",positionSeconds:12,savedAt:now},now);
+  assert.ok(checkpoint);assert.equal(checkpoint.track.duration,"2:05");assert.equal(checkpoint.queue[0].duration,"2:05");
+  assert.doesNotMatch(JSON.stringify(checkpoint),/streamUrl|private.test/);
+});

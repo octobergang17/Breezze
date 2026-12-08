@@ -43,3 +43,8 @@ test("offline import rejects remote links, unsupported MIME and oversized files"
     {name:".mp3",size:300,type:"audio/mpeg"},
   ]) assert.throws(()=>validateOfflineFile(invalid),/Unsupported|Select|descriptive/);
 });
+
+
+test("generic local file extension must belong to the explicit media allowlist",()=>{
+  for(const extension of ["constructor","__proto__","toString"])assert.throws(()=>validateOfflineFile({name:"file."+extension,size:1024,type:"application/octet-stream"}),/Unsupported/);
+});

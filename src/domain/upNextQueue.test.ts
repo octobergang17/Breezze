@@ -56,3 +56,9 @@ test("previous restarts after three seconds, otherwise navigates to prior song",
   assert.equal(previousAction(0,false),"none");
   assert.equal(previousAction(NaN,true),"previous");
 });
+
+
+test("invalid queue cursor and random values cannot corrupt upcoming tracks",()=>{
+  for(const index of [NaN,Infinity,0.5]){assert.equal(nextQueueTrack(original,index,"all"),null);assert.deepEqual(shuffleUpcoming(original,index),original);}
+  for(const sample of [NaN,-1,1,Infinity])assert.deepEqual(shuffleUpcoming(original,0,()=>sample),original);
+});
