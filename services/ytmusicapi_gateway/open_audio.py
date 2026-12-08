@@ -66,25 +66,29 @@ def _title(value: str) -> str:
 
 
 def _duration(value: object) -> int | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-        return int(value)
+    # Also used for byte counts; reject non-finite, fractional-zero and
+    # impractically large values without raising on malformed provider JSON.
+    limit = 9007199254740991
+    if type(value) in (int, float):
+        return int(value) if 1 <= value <= limit else None
     if isinstance(value, str):
-        try:
-            if re.fullmatch(r"\d+(?:\.\d+)?", value.strip()):
-                return int(float(value))
-            if re.fullmatch(r"\d{1,3}:\d{2}(?::\d{2})?", value.strip()):
-                total = 0
-                for part in value.split(":"):
-                    total = total * 60 + int(part)
-                return total
-        except ValueError:
+        text = value.strip()
+        if len(text) > 32:
             return None
+        if re.fullmatch(r"\d+(?:\.\d+)?", text):
+            number = float(text)
+            return int(number) if 1 <= number <= limit else None
+        if re.fullmatch(r"\d{1,3}:[0-5]\d(?::[0-5]\d)?", text):
+            total = 0
+            for part in text.split(":"):
+                total = total * 60 + int(part)
+            return total or None
     return None
 
 
 def _safe_identifier(value: object) -> str | None:
     value = _text(value)
-    return value if re.fullmatch(r"[A-Za-z0-9._-]{1,100}", value) else None
+    return value if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", value) and ".." not in value else None
 
 
 def _license_url(value: object) -> str | None:

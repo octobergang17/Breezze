@@ -40,3 +40,13 @@ test("deduplicates repeated recording IDs and rechecks rights on playback",async
     await assert.rejects(resolveCommonsTrack("commons:12"),/unavailable/);
   }finally{globalThis.fetch=original;}
 });
+
+test("Commons malformed rows cannot erase an otherwise valid result set",async()=>{
+  const {searchCommonsTracks}=await import("../api/commons.ts");
+  const before=globalThis.fetch;
+  globalThis.fetch=async(_input,init)=>{
+    assert.equal(init?.redirect,"error");
+    return new Response(JSON.stringify({query:{pages:{1:{title:42,imageinfo:[{}]},2:{title:"File:Recording.ogg",imageinfo:[{mime:"audio/ogg",mediatype:"AUDIO",url:"https://upload.wikimedia.org/test.ogg",size:123456,extmetadata:{LicenseUrl:{value:"https://creativecommons.org/licenses/by/4.0/"},Artist:{value:"QA"}}}]}}}}),{headers:{"content-type":"application/json"}});
+  };
+  try{assert.deepEqual((await searchCommonsTracks("Recording")).map(x=>x.id),["commons:2"]);}finally{globalThis.fetch=before;}
+});

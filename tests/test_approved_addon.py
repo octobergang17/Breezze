@@ -51,6 +51,20 @@ class ApprovedAddonTests(unittest.TestCase):
             addon.playback("addon:fixture:../secrets")
         self.assertNotIn("/stream/../secrets",calls)
 
+    def test_conflicting_stream_identity_or_codec_is_rejected(self):
+        addon, _, _, stream = self.setup_source()
+        identifier = "addon:fixture:catalog:42"
+        for field in ("id", "trackId"):
+            stream[field] = "another-recording"
+            self.assertIsNone(addon.playback(identifier))
+            stream[field] = "catalog:42"
+            self.assertIsNotNone(addon.playback(identifier))
+            stream.pop(field)
+        stream["codec"] = "mp3"
+        self.assertIsNone(addon.playback(identifier))
+        stream["codec"] = "wav"
+        self.assertIsNotNone(addon.playback(identifier))
+
     def test_auth_required_manifest_is_not_bypassed(self):
         addon,calls,manifest,_=self.setup_source()
         manifest["bitchordAuth"]=True
