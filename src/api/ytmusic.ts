@@ -433,7 +433,16 @@ function parseOpenSearchTracks(raw:unknown):Track[] {
   });
 }
 
-/** BitChord-compatible catalog search; the operator controls the approved server. */
+/** Configured catalog state, not proof of successful playback. */
+export interface CatalogConnectionStatus {
+  addonConfigured:boolean;
+  audioEngine:"dual-only"|"compatible"|"unknown";
+}
+export async function getCatalogConnectionStatus(signal?:AbortSignal):Promise<CatalogConnectionStatus>{
+  const status=object(await getJson("/v1/catalog-status",signal));
+  if(!status||typeof status.addonConfigured!=="boolean")throw new Error("Music source status is unavailable.");
+  return {addonConfigured:status.addonConfigured,audioEngine:status.audioEngine==="dual-only"||status.audioEngine==="compatible"?status.audioEngine:"unknown"};
+}
 export async function addonConfigured(signal?:AbortSignal):Promise<boolean>{
   const status=object(await getJson("/v1/catalog-status",signal));
   return status?.addonConfigured===true;

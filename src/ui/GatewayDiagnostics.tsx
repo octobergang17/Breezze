@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getGatewayReadiness, type GatewayReadiness } from "../api/ytmusic";
+import { getGatewayReadiness, getCatalogConnectionStatus, type GatewayReadiness, type CatalogConnectionStatus } from "../api/ytmusic";
 
 /** Live, deliberately read-only backend diagnostics.
  * No developer sessions or personal Google credentials are sent.
@@ -9,9 +9,15 @@ export function GatewayDiagnostics(){
   const [loading,setLoading]=useState(false);
   const [result,setResult]=useState<GatewayReadiness|null>(null);
   const [error,setError]=useState<string|null>(null);
+  const [catalog,setCatalog]=useState<CatalogConnectionStatus|null>(null);
+  const [catalogDone,setCatalogDone]=useState(false);
   useEffect(()=>{
     const controller=new AbortController();
-    setLoading(true);setResult(null);setError(null);
+    setLoading(true);setResult(null);setError(null);setCatalog(null);setCatalogDone(false);
+    void getCatalogConnectionStatus(controller.signal)
+      .then(value=>{if(!controller.signal.aborted)setCatalog(value)})
+      .catch(()=>{/* connectivity and catalog status are independent */})
+      .finally(()=>{if(!controller.signal.aborted)setCatalogDone(true)});
     void getGatewayReadiness(controller.signal)
       .then(value=>{if(!controller.signal.aborted)setResult(value)})
       .catch(problem=>{if(!controller.signal.aborted)setError(
@@ -33,6 +39,9 @@ export function GatewayDiagnostics(){
       <div>
         <strong>{loading?"Checking connection…":result?"Connected":error?"Couldn’t connect":"Waiting"}</strong>
         {error&&<small>{error}</small>}
+        {result&&<><small>{!catalogDone?"Checking music sources…":!catalog?"Music source status unavailable":catalog.addonConfigured?"External music source configured":"No external music source configured"}</small>
+          {catalog&&<small>{catalog.audioEngine==="dual-only"?"Dual-engine audio mode":catalog.audioEngine==="compatible"?"Compatibility audio mode":"Audio mode unknown"}</small>}
+          <small>Connection status does not confirm that every recording is playable.</small></>}
       </div>
     </div>
   </section>;
