@@ -461,7 +461,7 @@ export async function getAddonPlayback(id:string,signal?:AbortSignal):Promise<Pl
   if(raw?.provider!=="addon"||raw.videoId!==id||raw.mode!=="publisher_audio")
     throw new Error("Invalid addon playback");
   return parsePlayback(id,{mode:raw.mode,videoId:id,status:raw.status,publisherAudio:raw.publisherAudio,
-    streamVerified:false});
+    publisherAudioOptions:raw.publisherAudioOptions,streamVerified:false});
 }
 /** Revalidate open license and file metadata at the moment Play is selected. */
 export async function getOpenTrackPlayback(id: string, signal?: AbortSignal): Promise<Playback> {

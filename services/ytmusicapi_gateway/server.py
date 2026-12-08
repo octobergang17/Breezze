@@ -171,6 +171,8 @@ def dispatch(source: YTMusicSource, target: str, *,
                 return 200, source.open_audio_playback(video)
             if one("guest") == "1":
                 return 200, source.guest_playback(video)
+            if not q and external_source is not None and getattr(external_source, "has_recording_link", lambda _: False)(video):
+                return 200, external_source.linked_playback(video)
             if not q and (master := publisher_playback(recording_grants, video)):
                 return 200, master
             try:
@@ -293,6 +295,9 @@ def make_handler(source: YTMusicSource, *,
                           archive_circuit if path.startswith("/v1/open-tracks/") or cached_recording is not None else circuit)
         # Registry sources own their independent admission and cooldown state.
         # The outer shared circuit must not suppress healthy siblings.
+        if (re.fullmatch(r"/v1/playback/[A-Za-z0-9_-]{11}", path) and not urlsplit(target).query and
+            external_source is not None and getattr(external_source, "has_recording_link", lambda _: False)(path.rsplit("/", 1)[-1])):
+            return dispatch(source,target,recording_grants=recording_grants,external_source=external_source)
         if path.startswith("/v1/external-tracks/") and hasattr(external_source,"stats"):
             return dispatch(source,target,recording_grants=recording_grants,external_source=external_source)
         if not active_circuit.allow():
@@ -480,6 +485,7 @@ def make_handler(source: YTMusicSource, *,
             elif path == "/v1/publisher-tracks/search":
                 status, result = dispatch(source, self.path, recording_grants=recording_grants)
             elif (self.path.startswith("/v1/playback/") and
+                  not (external_source is not None and getattr(external_source, "has_recording_link", lambda _: False)(self.path[len("/v1/playback/"):])) and
                   (master := publisher_playback(recording_grants, self.path[len("/v1/playback/"):]))):
                 status, result = 200, master
             elif (cached := cache.lookup(self.path, allow_stale=True)) is not None:
