@@ -19,3 +19,12 @@ test("shuffle never rearranges manually queued songs or listening history",()=>{
  assert.deepEqual(shuffleContext([a,b,c,d,e,f],1,new Set(["d","f"]),(tracks,index)=>shuffleUpcoming(tracks,index,()=>0)),[a,b,d,f,e,c]);
  assert.deepEqual(manualUpcoming([a,b,c],b.id,new Set(["a","c"])),[c]);
 });
+
+test("a mixed Play Next batch preserves requested order and never moves played history",()=>{
+  assert.deepEqual(insertManual([a,b,c,d],a.id,[d,e,c,d,f],new Set(),true),[a,d,e,c,f,b]);
+  assert.deepEqual(insertManual([a,b,c,d],b.id,[a,d,c],new Set(),true),[a,b,d,c]);
+  assert.deepEqual(insertManual([a,b,c,d],a.id,[b,e,d],new Set(),true,4),[a,b,d,c]);
+});
+test("duplicate provider history cannot duplicate the queue or crowd out upcoming tracks",()=>{
+  assert.deepEqual(withManualQueue([a,a,c,c,e,f],e,[d],5),[a,c,e,d,f]);
+});

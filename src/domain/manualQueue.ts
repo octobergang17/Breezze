@@ -11,7 +11,13 @@ export function withManualQueue<T extends Track>(context:readonly T[],selected:T
   const index=context.findIndex(t=>t.id===selected.id);
   const seen=new Set<string>([selected.id]),upcoming:T[]=[];
   for(const track of manual)if(!seen.has(track.id)&&upcoming.length<limit-1){seen.add(track.id);upcoming.push(track);}
-  const before=index<0?[]:context.slice(0,index).filter(t=>!seen.has(t.id));
+  // Retain the most recent occurrence of each prior recording. Provider
+  // refreshes can contain duplicates; history must not consume extra slots.
+  const before:T[]=[], prior=new Set(seen);
+  for(let i=index-1;i>=0;i--){
+    const track=context[i];
+    if(!prior.has(track.id)){prior.add(track.id);before.unshift(track);}
+  }
   const after=(index<0?context:context.slice(index+1)).filter(t=>!seen.has(t.id));
   const earlier=before.slice(-Math.min(before.length,limit-1-upcoming.length));
   const history=limit-1-upcoming.length===0?[]:earlier;
@@ -22,18 +28,23 @@ export function withManualQueue<T extends Track>(context:readonly T[],selected:T
 export function insertManual<T extends Track>(queue:readonly T[],cursor:string|null,items:readonly T[],manual:ReadonlySet<string>,next:boolean,max=100):T[]{
   const index=queue.findIndex(t=>t.id===cursor);
   if(index<0)return [...queue];
-  const result=[...queue],seen=new Set(result.map(t=>t.id));
+  const result=[...queue],processed=new Set<string>();
   let at=index+1;
   if(!next)while(at<result.length&&manual.has(result[at].id))at++;
   for(const track of items){
+    if(!track.id||processed.has(track.id))continue;
+    processed.add(track.id);
     const existing=result.findIndex(t=>t.id===track.id);
     if(existing>=0){
-      if(!next||existing<=index+1)continue;
-      result.splice(existing,1);result.splice(index+1,0,track);
+      // Keep played history untouched and preserve the caller's batch order,
+      // including a mix of already queued and newly added recordings.
+      if(!next||existing<at)continue;
+      if(existing!==at){result.splice(existing,1);result.splice(at,0,track);}
+      at++;
       continue;
     }
-    if(result.length>=max||seen.has(track.id))continue;
-    seen.add(track.id);result.splice(at++,0,track);
+    if(result.length>=max)continue;
+    result.splice(at++,0,track);
   }
   return result;
 }
