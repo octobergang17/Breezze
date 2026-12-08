@@ -23,6 +23,7 @@ from .operations import RequestBudget, RedisRequestBudget, QuotaUnavailable, Cir
 from .recording_audio import RecordingGrant, load_recording_grants, search_publisher_recordings
 from .sentry_optional import init_sentry, capture_gateway_error
 from .identity import SupabaseIdentity, AuthUnavailable
+from .lrclib_lyrics import lookup_lyrics
 
 
 def _upstream_http_status(error: BaseException) -> int | None:
@@ -69,6 +70,7 @@ def dispatch(source: YTMusicSource, target: str, *,
             "/ready": frozenset(),
             "/metrics": frozenset(),
             "/v1/catalog-status": frozenset(),
+            "/v1/lyrics-lookup": frozenset(("title", "artist", "duration")),
             "/v1/search": frozenset(("q", "filter", "page", "pageSize")),
             "/v1/open-tracks/search": frozenset(("q", "rights", "page", "pageSize")),
             "/v1/publisher-tracks/search": frozenset(("q",)),
@@ -94,6 +96,9 @@ def dispatch(source: YTMusicSource, target: str, *,
         one = lambda key, default="": q.get(key, [default])[0]
         if uri.path == "/health":
             return 200, {"ok": True, "source": "ytmusicapi", "mediaStored": False, "authentication": "public-only"}
+        if uri.path == "/v1/lyrics-lookup":
+            result = lookup_lyrics(one("title"), one("artist"), one("duration"))
+            return (200, result) if result else (404, {"error": "Matching lyrics unavailable"})
         if uri.path == "/v1/catalog-status":
             native = getattr(getattr(source, "client", None), "native", None)
             stats = native.public_page_stats() if native is not None else {}
@@ -206,7 +211,8 @@ def dispatch(source: YTMusicSource, target: str, *,
         except Exception:
             pass
         return 502, {"error": "External music request failed" if uri.path.startswith("/v1/external-tracks/") else
-                     "Open music request failed" if uri.path.startswith("/v1/open-tracks/") else "YouTube Music request failed"}
+                     "Open music request failed" if uri.path.startswith("/v1/open-tracks/") else
+                     "Lyrics provider request failed" if uri.path == "/v1/lyrics-lookup" else "YouTube Music request failed"}
 
 
 def _json_default(item):
@@ -277,6 +283,7 @@ def make_handler(source: YTMusicSource, *,
     circuit = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
     archive_circuit = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
     external_circuit = CircuitBreaker(failure_threshold=5, recovery_timeout=30.0)
+    lyrics_circuit = CircuitBreaker(failure_threshold=3, recovery_timeout=60.0)
 
     def request_upstream(target):
         # Standalone Archive discovery/playback does not depend on YouTube.
@@ -289,7 +296,8 @@ def make_handler(source: YTMusicSource, *,
         if isinstance(source, YTMusicSource) and re.fullmatch(r"/v1/playback/[A-Za-z0-9_-]{11}", path):
             if urlsplit(target).query == "open-audio=1":
                 cached_recording = source.cached_recording_details(path.rsplit("/", 1)[-1])
-        active_circuit = (external_circuit if path.startswith("/v1/external-tracks/") else
+        active_circuit = (lyrics_circuit if path == "/v1/lyrics-lookup" else
+                          external_circuit if path.startswith("/v1/external-tracks/") else
                           archive_circuit if path.startswith("/v1/open-tracks/") or cached_recording is not None else circuit)
         # Registry sources own their independent admission and cooldown state.
         # The outer shared circuit must not suppress healthy siblings.
@@ -462,7 +470,8 @@ def make_handler(source: YTMusicSource, *,
                     },
                     "circuit": circuit.snapshot(),
                     "providerCircuits": {"ytmusicapi": circuit.snapshot(),
-                                         "internet_archive": archive_circuit.snapshot()},
+                                         "internet_archive": archive_circuit.snapshot(),
+                                         "lrclib": lyrics_circuit.snapshot()},
                 }
             elif path == "/v1/catalog-status":
                 status, result = dispatch(
