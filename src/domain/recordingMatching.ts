@@ -22,7 +22,11 @@ export function compareRecordingEvidence(a:RecordingEvidence,b:RecordingEvidence
   const left=sourceLink(a.id),right=sourceLink(b.id);
   if(!left||!right)return {kind:"none",reason:"invalid"};
   if(left.sourceId===right.sourceId)return {kind:"same-source",source:right};
-  if(left.provider===right.provider)return {kind:"none",reason:"different-provider-recording"};
+  // The add-on registry contains multiple independent operator-approved sources.
+  // The second ID segment is their validated namespace, not a recording ID.
+  const distinctAddons=left.provider==="addon"&&right.provider==="addon"&&
+    left.sourceId.split(":")[1]!==right.sourceId.split(":")[1];
+  if(left.provider===right.provider&&!distinctAddons)return {kind:"none",reason:"different-provider-recording"};
   if(left.provider==="local"||right.provider==="local")return {kind:"none",reason:"invalid"};
   const title=normalize(a.title),artist=normalize(a.artist);
   if(!title||!artist||["unknown","unknown artist","various artists"].includes(artist)||
