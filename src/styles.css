@@ -1218,3 +1218,11 @@
 /* Line-only lyrics show source-bounded progress without fabricating word timing. */
 .breezze-experience .lyric-line-progress{display:block;height:3px;max-width:10rem;background:rgba(255,255,255,.18);border-radius:2px;margin-top:8px;overflow:hidden}
 .breezze-experience .lyric-line-progress>span{display:block;height:100%;background:currentColor;border-radius:2px}
+
+/* Convx collection text and independent lyrics-source choice. */
+.breezze-experience .expandable-description{max-width:46rem;min-width:0;margin:.65rem 0}
+.breezze-experience .expandable-description .playlist-description{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;margin:0;color:var(--muted,#b7b7bd)}
+.breezze-experience .expandable-description .playlist-description:not(.is-expanded){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.breezze-experience .description-toggle{margin-top:.5rem;min-height:44px;border-radius:12px}
+.breezze-experience .lyrics-provider-choice{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem;margin:.5rem 0}
+.breezze-experience .lyrics-provider-choice .action{min-height:44px}
