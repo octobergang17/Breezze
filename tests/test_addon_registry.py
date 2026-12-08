@@ -7,11 +7,12 @@ class FakeSource:
         self.slug=config["id"]
         self.broken=config.get("broken",False)
         self.calls=[]
-    def search_page(self, query, page, size):
+        self.count=config.get("count",24)
+    def search_window(self, query):
         self.calls.append(("search",query))
         if self.broken:
             raise RuntimeError("Provider unavailable")
-        return {"results":[{"id":f"addon:{self.slug}:{i}","title":f"Tone {i}","artist":"QA"} for i in range(24)]}
+        return [{"id":f"addon:{self.slug}:{i}","title":f"Tone {i}","artist":"QA"} for i in range(self.count)]
     def playback(self, identifier):
         self.calls.append(("play",identifier))
         if self.broken:
@@ -32,6 +33,21 @@ class AddonRegistryTests(unittest.TestCase):
         self.assertEqual(registry.sources["b"].calls,[("search","tone"),("play","addon:b:5")])
         self.assertIsNone(registry.playback("addon:unknown:5"))
         self.assertEqual(registry.sources["a"].calls,[("search","tone")])
+
+    def test_more_than_24_rows_are_paginated_without_repeat_searches(self):
+        registry=AddonRegistry([{"id":"a","count":110},{"id":"b","count":50}],factory=FakeSource)
+        rows=[]
+        page=1
+        while page is not None:
+            result=registry.search_page("tone",page,24)
+            rows.extend(row["id"] for row in result["results"])
+            page=result["nextPage"]
+        self.assertEqual(len(rows),146)
+        self.assertEqual(len(set(rows)),146)
+        self.assertEqual(rows[48:52],["addon:a:24","addon:b:24","addon:a:25","addon:b:25"])
+        self.assertEqual(rows[-1],"addon:a:95")
+        self.assertEqual(registry.sources["a"].calls,[("search","tone")])
+        self.assertEqual(registry.sources["b"].calls,[("search","tone")])
 
     def test_broken_source_never_blocks_healthy_sibling(self):
         registry=AddonRegistry([{"id":"bad","broken":True},{"id":"good"}],factory=FakeSource)

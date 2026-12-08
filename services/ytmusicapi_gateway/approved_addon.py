@@ -132,11 +132,10 @@ class ApprovedAddon:
             raise ValueError("Invalid addon track ID")
         return value
 
-    def search_page(self, query, page, size):
+    def search_window(self, query):
+        """Normalize one bounded provider response, without dropping later pages."""
         if not isinstance(query,str) or not 1 <= len(query.strip()) <= 120:
             raise ValueError("Invalid addon query")
-        if type(page) is not int or not 1 <= page <= 50 or type(size) is not int or not 1 <= size <= 24:
-            raise ValueError("Invalid addon page")
         self._admit()
         rows = self._get("/search", {"q":query.strip(),"quality":self._quality,"atmos":"off"}).get("tracks")
         if not isinstance(rows,list):
@@ -162,7 +161,12 @@ class ApprovedAddon:
                 seconds = int(duration)
                 item["duration"] = f"{seconds//60}:{seconds%60:02}"
             normalized.setdefault(item["id"],item)
-        items = list(normalized.values())
+        return list(normalized.values())
+
+    def search_page(self, query, page, size):
+        if type(page) is not int or not 1 <= page <= 50 or type(size) is not int or not 1 <= size <= 24:
+            raise ValueError("Invalid addon page")
+        items = self.search_window(query)
         start = (page-1)*size
         return page_envelope(items[start:start+size],page,size,start+size<len(items))
 
