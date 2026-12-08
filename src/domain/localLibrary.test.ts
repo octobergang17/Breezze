@@ -338,3 +338,16 @@ test("imported profiles cannot alias another profile or restore opted-out listen
   assert.equal(result.profiles.length,1);assert.equal(result.profiles[0].name,"Owner");
   assert.deepEqual(result.profiles[0].history,[]);assert.deepEqual(result.profiles[0].signals,[]);
 });
+
+
+test("library stores only supported recording metadata and recomputes canonical identity",async()=>{
+  const {sanitizeLibrary,createProfile,emptyLibrary,toggleFavorite,currentProfile}=await import("./localLibrary.ts");
+  const row={id:"addon:source:42",title:"Recording",artist:"Artist",artwork:"javascript:alert(1)",duration:"2:05",streamUrl:"https://private.example/audio",providerAuth:{cookie:"private"},recordingId:"forged"};
+  const result=sanitizeLibrary({version:2,activeId:"a",profiles:[{...createProfile("A","a"),favorites:[row],history:[row],savedTracks:[row]}]});
+  for(const item of [...result.profiles[0].favorites,...result.profiles[0].history,...result.profiles[0].savedTracks]){
+    assert.equal(item.artwork,null);assert.equal(item.duration,"2:05");assert.equal(item.recordingId,"brz:v1:addon:addon:source:42");
+    assert.doesNotMatch(JSON.stringify(item),/streamUrl|providerAuth|private.example|forged/);
+  }
+  const favorite=currentProfile(toggleFavorite(emptyLibrary(),{...row,recordingId:undefined})).favorites[0];
+  assert.doesNotMatch(JSON.stringify(favorite),/providerAuth|streamUrl/);
+});

@@ -79,3 +79,13 @@ test("cloud operations reject unauthenticated users before modifying snapshots",
   await assert.rejects(uploadCloudLibrary(client,emptyLibrary()),/Sign in/i);
   await assert.rejects(downloadCloudLibrary(client),/Sign in/i);
 });
+
+
+test("cloud projection strips arbitrary imported provider fields from every track list",()=>{
+  const library=emptyLibrary();
+  const row={id:"abcdefghijk",title:"Recording",artist:"Artist",artwork:null,duration:"2:05",streamUrl:"https://private.example/stream",authHeaders:{cookie:"not-metadata"}};
+  const profile=library.profiles[0];profile.favorites=[row];profile.history=[row];profile.savedTracks=[row];
+  const document=cloudLibraryDocument(library);
+  assert.equal(document.profiles[0].favorites[0].duration,"2:05");
+  assert.doesNotMatch(JSON.stringify(document),/authHeaders|streamUrl|not-metadata|private.example/);
+});
