@@ -11,7 +11,8 @@ import re
 import sys
 from time import monotonic
 from uuid import uuid4
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from .bounded_http import BoundedHTTPServer
 from pathlib import Path
 from threading import BoundedSemaphore, Lock
 from urllib.parse import parse_qs, urlsplit
@@ -470,6 +471,7 @@ def make_handler(source: YTMusicSource, *,
                     "ok": True,
                     "gateway": "breezze-public-metadata",
                     "metrics": metrics.snapshot(),
+                    "connections": self.server.connection_stats() if hasattr(self.server, "connection_stats") else None,
                     "cache": cache.stats(),
                     "discoveryRefresh": discovery_jobs.stats(),
                     "publicSharedCalls": shared_calls.stats(),
@@ -577,6 +579,7 @@ def main():
         public_client, direct_audio=direct, audio_fallback=InternetArchiveAudioSource(),
     )
     try:
+        max_connections = int(os.getenv("BREEZZE_GATEWAY_MAX_CONNECTIONS", "96"))
         max_upstream = int(os.getenv("BREEZZE_GATEWAY_MAX_UPSTREAM", "8"))
         max_response_bytes = int(os.getenv("BREEZZE_GATEWAY_MAX_RESPONSE_BYTES", "3000000"))
         per_minute = int(os.getenv("BREEZZE_GATEWAY_REQUESTS_PER_MINUTE", "120"))
@@ -613,7 +616,11 @@ def main():
         )
     except (OSError, ValueError):
         raise SystemExit("Invalid gateway limits or publisher recording grant file") from None
-    httpd = ThreadingHTTPServer((host, port), handler)
+    try:
+        httpd = BoundedHTTPServer((host, port), handler, max_connections=max_connections)
+    except (OSError, ValueError):
+        handler.close_discovery_jobs()
+        raise SystemExit("Invalid gateway connection limits or bind address") from None
     print(f"Breezze public music gateway listening at http://{host}:{port} (public catalog, no media storage)")
     try:
         httpd.serve_forever()

@@ -4,7 +4,7 @@ import json
 import os
 import statistics
 import threading
-from http.server import ThreadingHTTPServer
+from services.ytmusicapi_gateway.bounded_http import BoundedHTTPServer
 from time import monotonic
 from uuid import uuid4
 from services.ytmusicapi_gateway.operations import RedisRequestBudget
@@ -19,7 +19,7 @@ async def main():
     key = "breezze:capacity:" + uuid4().hex
     # Test-only settings; production provider quota stays unchanged.
     budgets = [RedisRequestBudget(url, 6000, 600, namespace=key) for _ in range(2)]
-    servers = [ThreadingHTTPServer(("127.0.0.1", 0), make_handler(
+    servers = [BoundedHTTPServer(("127.0.0.1", 0), make_handler(
         Source(), shared_budget=b, max_upstream=8)) for b in budgets]
     threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in servers]
     for t in threads:
