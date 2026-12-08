@@ -841,7 +841,20 @@ export interface LyricLine { text: string; startMs?: number; endMs?: number; wor
 export interface LyricSheet {
   lines: LyricLine[]; source: string | null; synchronized: boolean;
 }
-/** Source-provided lyrics; no lyrics database, scraping or invented timings. */
+/** Explicit, exact-signature lookup against the independent LRCLIB adapter. */
+export async function getAlternateLyrics(title:string,artist:string,duration:number,signal?:AbortSignal):Promise<LyricSheet|null> {
+  const seconds=Math.round(duration);
+  if(!title.trim()||!artist.trim()||title.length>200||artist.length>200||!Number.isFinite(seconds)||seconds<1||seconds>3600)return null;
+  const query=new URLSearchParams({title,artist,duration:String(seconds)});
+  const raw=object(await getJson("/v1/lyrics-lookup?"+query,signal));
+  if(raw?.source!=="LRCLIB"||typeof raw.lyrics!=="string"||!raw.lyrics.trim())return null;
+  const timed=raw.hasTimestamps===true?parseTimedLyrics(raw.lyrics):[];
+  if(timed.length)return {lines:timed,source:"LRCLIB",synchronized:true};
+  if(raw.hasTimestamps===true)return null;
+  const lines=raw.lyrics.split(/\r?\n/).slice(0,400).map(text=>({text:text.slice(0,400)}));
+  return {lines,source:"LRCLIB",synchronized:false};
+}
+/** Primary source-provided lyrics; no invented timings. */
 export async function getLyrics(browseId: string, signal?: AbortSignal): Promise<LyricSheet | null> {
   if (!/^MPLYt[A-Za-z0-9_-]{3,150}$/.test(browseId)) return null;
   const raw = object(await getJson("/v1/lyrics/" + browseId, signal));
