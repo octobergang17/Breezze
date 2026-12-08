@@ -45,7 +45,7 @@ export type YouTubePlayerSignal =
   | { type: "ENDED"; completeAudioSeconds?: number }
   | { type: "SEEKING" }
   | { type: "POSITION"; seconds: number; durationSeconds?: number; playbackRate?: number }
-  | { type: "BLOCKED" | "ERROR" | "AUTOPLAY_BLOCKED"; message: string; videoUnavailable?: boolean };
+  | { type: "BLOCKED" | "ERROR" | "AUTOPLAY_BLOCKED"; message: string; videoUnavailable?: boolean; mediaFailure?: "network" | "decode" };
 
 export interface YouTubePlayerHandle {
   releaseAudioTail?(): HTMLAudioElement | null;

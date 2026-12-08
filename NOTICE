@@ -67,3 +67,7 @@ Original `CupertinoTween.kt` copied from Convx revision 00377fe3b6ff63dfaa8abb38
 ## Imported BitChord progressive stream metadata
 
 - services/ytmusicapi_gateway/approved_addon.py: progressive codec aliases and immersive-mix checks adapted from upstream/bit_chord/web/app/src/addons/models.ts and media.ts (BitChord contributors, GPL-3.0, original revision 06b658585891248bb7dafa117000b22540a96673). No new manifest transport, authentication or proxy behavior is enabled.
+
+## Convx playback error recovery
+
+- src/domain/musicProviderRouter.ts and src/player/YTMusicStreamPlayer.tsx: recovery classification adapted from upstream/convx/app/src/main/kotlin/com/convx/music/playback/PlaybackErrorClassifier.kt at 00377fe3b6ff63dfaa8abb385c6035eb137a596f (GPL-3.0). Modified for browser MediaError, known grant expiry and one exact-ID authorized add-on re-resolution. Browser errors do not reveal HTTP status; explicit access blocks remain terminal for this retry policy.
