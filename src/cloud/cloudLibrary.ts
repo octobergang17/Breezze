@@ -48,7 +48,7 @@ export function readCloudLibraryDocument(value: unknown): LocalLibrary {
       rawProfiles.length > 5 ||
       typeof activeId !== "string" ||
       !rawProfiles.every(profile=>profile && typeof profile==="object" &&
-        typeof profile.id==="string" && profile.id.length>0 &&
+        typeof profile.id==="string" && profile.id.trim().length>0 && profile.id.length<=150 &&
         typeof profile.name==="string") ||
       !rawProfiles.some(profile=>profile.id===activeId) ||
       new Set(rawProfiles.map(profile=>profile.id)).size!==rawProfiles.length)
@@ -56,7 +56,13 @@ export function readCloudLibraryDocument(value: unknown): LocalLibrary {
   const raw = JSON.stringify(value);
   if (new TextEncoder().encode(raw).byteLength > CLOUD_MAX_BYTES)
     throw new Error("Cloud library exceeds the safe import limit.");
-  return cloudLibraryDocument(value as LocalLibrary);
+  const document=cloudLibraryDocument(value as LocalLibrary);
+  // A restore is destructive after confirmation. Never accept a sanitized
+  // snapshot that silently dropped profiles or switched the active identity.
+  if(document.activeId!==activeId || document.profiles.length!==rawProfiles.length ||
+      document.profiles.some((profile,index)=>profile.id!==rawProfiles[index].id))
+    throw new Error("Cloud profile data is invalid. Local data is unchanged.");
+  return document;
 }
 
 let shared: SupabaseClient | null = null;
@@ -77,17 +83,19 @@ export function requireCloudClient(): SupabaseClient {
   return client;
 }
 
-export async function cloudUser(client: SupabaseClient): Promise<User> {
+export async function cloudUser(client: SupabaseClient, expectedUserId?:string): Promise<User> {
   // getUser makes a fresh request to Supabase Auth; unverified browser
   // metadata/local-profile IDs must never authorize cloud access.
   const {data,error}=await client.auth.getUser();
   if(error || !data.user) throw new Error("Sign in to your cloud account first.");
+  if(expectedUserId!==undefined && data.user.id!==expectedUserId)
+    throw new Error("Your cloud account changed. Review the active account and try again.");
   return data.user;
 }
 
-export async function uploadCloudLibrary(client: SupabaseClient, library: LocalLibrary):
+export async function uploadCloudLibrary(client: SupabaseClient, library: LocalLibrary, expectedUserId?:string):
   Promise<void> {
-  const user=await cloudUser(client);
+  const user=await cloudUser(client,expectedUserId);
   const document=cloudLibraryDocument(library);
   const {error}=await client.from("breezze_library_snapshots").upsert({
     user_id:user.id,
@@ -97,9 +105,9 @@ export async function uploadCloudLibrary(client: SupabaseClient, library: LocalL
   if(error) throw new Error("Your backup couldn’t be saved. Try again.");
 }
 
-export async function downloadCloudLibrary(client: SupabaseClient):
+export async function downloadCloudLibrary(client: SupabaseClient, expectedUserId?:string):
   Promise<LocalLibrary | null> {
-  const user=await cloudUser(client);
+  const user=await cloudUser(client,expectedUserId);
   const {data,error}=await client.from("breezze_library_snapshots")
     .select("document")
     .eq("user_id",user.id)
@@ -112,8 +120,8 @@ export async function downloadCloudLibrary(client: SupabaseClient):
 /** Delete only the signed-in user's remote metadata snapshot. Local library
  * and login remain untouched; deletion is always initiated by the user.
  */
-export async function deleteCloudLibrary(client: SupabaseClient): Promise<void> {
-  const user=await cloudUser(client);
+export async function deleteCloudLibrary(client: SupabaseClient, expectedUserId?:string): Promise<void> {
+  const user=await cloudUser(client,expectedUserId);
   const {error}=await client.from("breezze_library_snapshots")
     .delete().eq("user_id",user.id);
   if(error) throw new Error("Your backup couldn’t be deleted. Try again.");
