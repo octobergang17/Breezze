@@ -82,6 +82,29 @@ class ApprovedAddonTests(unittest.TestCase):
         self.assertEqual([q.get("quality") for q in queries[1:]],[["LOSSLESS"],["LOSSLESS"]])
         self.assertEqual([q.get("atmos") for q in queries[1:]],[["off"],["off"]])
 
+    def test_stream_codec_aliases_and_mix_rejection(self):
+        addon, _, _, stream = self.setup_source()
+        identifier = "addon:fixture:catalog:42"
+        stream.pop("mimeType")
+        for codec, expected in (("he-aac", "audio/mp4"), ("vorbis", "audio/ogg"),
+                                ("flac", "audio/flac"), ("mp4", "audio/mp4")):
+            with self.subTest(codec=codec):
+                stream["codec"] = codec
+                self.assertEqual(addon.playback(identifier)["publisherAudio"]["mimeType"], expected)
+        stream["codec"] = "eac3_joc"
+        stream["mimeType"] = "audio/mp4"
+        self.assertIsNone(addon.playback(identifier))
+        stream["codec"] = "aac"
+        stream["audioModes"] = ["DOLBY_ATMOS"]
+        self.assertIsNone(addon.playback(identifier))
+        stream.pop("audioModes")
+        stream["manifest"] = "hls"
+        self.assertIsNone(addon.playback(identifier))
+        stream.pop("manifest")
+        stream.pop("mimeType")
+        stream["codec"] = "unknown"
+        self.assertIsNone(addon.playback(identifier))
+
     def test_missing_authorization_is_refused_at_startup(self):
         with self.assertRaises(ValueError):
             ApprovedAddon({**CONFIG,"scope":"preview"})
