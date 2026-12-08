@@ -131,6 +131,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     let didReady=false;
     let rejected=false;
     let audioStarted=false;
+    let hasPlayed=false;
     const ready = () => {
       if(rejected)return false;
       if(didReady)return true;
@@ -176,6 +177,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     const playing = () => {
       if(element.paused||element.ended||!ready())return;
       clearStall();
+      hasPlayed=true;
       if(kind==="audio"&&!audioStarted){
         audioStarted=true;
         audioStartRef.current?.();
@@ -197,7 +199,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       watchStall();signal({type:"BUFFERING"});
     };
     const ended = () => {
-      if(rejected||!didReady||!audioStarted&&kind==="audio")return;
+      if(rejected||!didReady||!hasPlayed)return;
       clearStall();
       const ranges = element.played;
       const complete = kind === "audio" && Number.isFinite(element.duration) &&
