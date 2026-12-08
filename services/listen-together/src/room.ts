@@ -80,14 +80,14 @@ const MAX_QUEUE = 50;
 const MAX_POSITION = 86400000;
 const MAX_MESSAGES = 60;
 const MESSAGE_WINDOW = 10000;
-const TRACK_ID = /^(?:[A-Za-z0-9_-]{11}|archive:[A-Za-z0-9][A-Za-z0-9._-]{0,99}|commons:[1-9][0-9]{0,11})$/;
+const TRACK_ID = /^(?:[A-Za-z0-9_-]{11}|archive:[A-Za-z0-9][A-Za-z0-9._-]{0,99}|commons:[1-9][0-9]{0,11}|addon:[a-z][a-z0-9-]{0,19}:[A-Za-z0-9][A-Za-z0-9._:-]{0,119})$/;
 function validTrackId(v: unknown): v is string { return typeof v === 'string' && TRACK_ID.test(v) && !v.includes('..'); }
 function validPosition(v: unknown): v is number { return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_POSITION; }
 function cleanTrack(v: unknown): TrackInfo | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const t = v as Record<string, unknown>;
   if (!validTrackId(t.id) || typeof t.title !== 'string' || !t.title.trim() || t.title.length > 200 ||
-      typeof t.artist !== 'string' || !t.artist.trim() || t.artist.length > 200 || !validPosition(t.duration)) return null;
+      typeof t.artist !== 'string' || !t.artist.trim() || t.artist.length > 200 || (!validPosition(t.duration) || t.duration <= 0)) return null;
   return { id:t.id, title:t.title, artist:t.artist, duration:t.duration };
 }
 

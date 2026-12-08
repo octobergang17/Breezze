@@ -50,3 +50,11 @@ test("clock projection respects pause, expiry, duration and stale state",()=>{
   assert.equal(roomTargetSeconds(event.state,50000,0),null);
   assert.equal(roomTargetSeconds(event.state,100000,0),null);
 });
+
+test("connected provider room track IDs survive and private/zero-duration tracks fail closed",()=>{
+  const addon={...song,id:"addon:spine:42"};
+  const cmd=roomPlaybackCommand("change_track",0,addon);
+  assert.ok(cmd);assert.equal(JSON.parse(cmd).payload.track_id,addon.id);
+  assert.equal(roomPlaybackCommand("change_track",0,{...addon,duration:0}),null);
+  assert.equal(parseRoomFrame(frame("sync_state",{...state,queue:Array(51).fill(song)})),null);
+});

@@ -32,7 +32,7 @@ export function isRoomCode(value:unknown):value is string{return typeof value===
 
 function track(value:unknown):RoomTrack|null{
   const t=object(value);
-  if(!t||!isCatalogTrackId(t.id)||!label(t.title,200)||!label(t.artist,200)||!position(t.duration))return null;
+  if(!t||!isCatalogTrackId(t.id)||!label(t.title,200)||!label(t.artist,200)||!position(t.duration)||t.duration<=0)return null;
   // Do not carry arbitrary artwork URLs, stream URLs, account IDs or local file paths.
   return {id:t.id,title:t.title,artist:t.artist,duration:t.duration};
 }
@@ -41,7 +41,7 @@ function snapshot(value:unknown):RoomSnapshot|null{
   if(!s||!isRoomCode(s.room_code)||!uid(s.host_id)||typeof s.is_playing!=="boolean"||
      !position(s.position)||!time(s.last_update)||!time(s.expires_at)||
      (s.control_mode!=="owner"&&s.control_mode!=="everyone")||
-     !Array.isArray(s.users)||s.users.length>20||!Array.isArray(s.queue)||s.queue.length>200)return null;
+     !Array.isArray(s.users)||s.users.length>20||!Array.isArray(s.queue)||s.queue.length>50)return null;
   const members:RoomMember[]=[];
   for(const value of s.users){
     const m=object(value);

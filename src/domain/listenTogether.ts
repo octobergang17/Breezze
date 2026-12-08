@@ -13,7 +13,7 @@ const text=(v:unknown,max:number):v is string=>typeof v==="string"&&!!v.trim()&&
 const time=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=86400000;
 export function roomTrack(v:unknown):RoomTrack|null{
   const t=record(v);
-  return t&&isCatalogTrackId(t.id)&&text(t.title,200)&&text(t.artist,200)&&time(t.duration)?
+  return t&&isCatalogTrackId(t.id)&&text(t.title,200)&&text(t.artist,200)&&time(t.duration)&&t.duration>0?
     {id:t.id,title:t.title,artist:t.artist,duration:t.duration}:null;
 }
 export function shareableTrack(track:Track|null,session:SessionState):RoomTrack|null{
@@ -44,11 +44,13 @@ export function roomPlaybackTarget(snapshot:RoomSnapshot):{track:Track;seconds:n
   if(!t)return null;
   // The host periodically publishes its actual media position. Do not extrapolate
   // from different devices' wall clocks or assume media started successfully.
-  return {track:{id:t.id,title:t.title,artist:t.artist,artwork:null,recordingKind:"song"},
+  const seconds=Math.round(t.duration/1000);
+  const duration=seconds>0?Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"):undefined;
+  return {track:{id:t.id,title:t.title,artist:t.artist,artwork:null,recordingKind:"song",duration},
     seconds:Math.min(snapshot.position,t.duration)/1000,playing:snapshot.is_playing};
 }
 export function decodeRoomMessage(raw:unknown):{type:string;payload:Record<string,unknown>}|null{
-  if(typeof raw!=="string"||raw.length>65536)return null;
+  if(typeof raw!=="string"||raw.length>65536||new TextEncoder().encode(raw).length>65536)return null;
   try{const m=record(JSON.parse(raw));if(!m||!text(m.type,64))return null;
     const payload=record(m.payload??{});return payload?{type:m.type,payload}:null;
   }catch{return null;}
