@@ -154,3 +154,13 @@ test("expired publisher grants cannot enter selection or later fallback",()=>{
   assert.equal(nextCandidate(candidates,new Set(),-1,2000),1);
   assert.equal(nextCandidate(candidates,new Set(),-1,3000),null);
 });
+
+test("ordinary direct formats cannot enter selection with expired or malformed grants",()=>{
+  const expired={...mp4,expiresAt:1000};
+  const malformed={...mp4,url:"https://media.example/invalid",expiresAt:NaN};
+  const valid={...mp4,expiresAt:2000};
+  const candidates=transportCandidates({audioOptions:[expired,malformed,valid]},()=>true,"audio",1000);
+  assert.equal(candidates.length,1);
+  assert.equal(candidates[0].expiresAt,2000);
+  assert.equal(nextCandidate(candidates,new Set(),-1,2000),null);
+});

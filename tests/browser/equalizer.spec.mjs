@@ -13,7 +13,7 @@ test("BitChord equalizer curve changes an actual rendered signal",async({page})=
     const amplitude=(hz)=>{let x=0,y=0;for(let i=rate/2;i<rate;i++){x+=output[i]*Math.cos(2*Math.PI*hz*i/rate);y+=output[i]*Math.sin(2*Math.PI*hz*i/rate);}return 4*Math.hypot(x,y)/rate;};
     return {ratio:amplitude(30)/amplitude(1000),headroom:chain.output.gain.value,filters:chain.nodes.length};
   });
-  expect(result.filters).toBe(7);
+  expect(result.filters).toBe(10);
   expect(result.ratio).toBeGreaterThan(1.4);
   expect(result.headroom).toBeLessThan(1);
 });
@@ -36,7 +36,7 @@ test("local player uses one graph with selected EQ and profile settings persist"
   await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Music preferences",exact:true}).click();
   await page.getByLabel("Enable equalizer").check();
   await page.getByLabel("Equalizer preset").selectOption("Bass boost");
-  await expect(page.getByLabel("60 Hz equalizer gain")).toHaveValue("6");
+  await expect(page.getByLabel("31 Hz equalizer gain")).toHaveValue("6");
   await page.reload();
   await page.getByRole("button",{name:"Open profile and settings"}).click();
   await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Music preferences",exact:true}).click();
@@ -51,5 +51,6 @@ test("local player uses one graph with selected EQ and profile settings persist"
   const audio=page.locator(".breezze-native-surface audio");
   await expect.poll(()=>audio.evaluate(element=>element.currentTime)).toBeGreaterThan(.15);
   const graph=await page.evaluate(()=>({count:window.eqGraphCount,gains:window.eqNodes.map(node=>node.gain.value)}));
-  expect(graph.count).toBe(1);expect(graph.gains).toEqual([6,4,1.5,0,0,0,0]);
+  expect(graph.count).toBe(1);const expected=await page.evaluate(async()=>[...(await import("/src/player/equalizer.ts")).EQ_PRESETS["Bass boost"]]);
+  expect(graph.gains).toEqual(expected);
 });

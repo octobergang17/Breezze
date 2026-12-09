@@ -7,6 +7,7 @@ export interface FormatCandidate {
   url: string;
   mimeType: string;
   bitrate: number;
+  expiresAt?:number;
 }
 export interface TransportCandidate {
   mode: TransportMode;
@@ -33,6 +34,8 @@ export function transportCandidates(
 ): TransportCandidate[] {
   const result: TransportCandidate[] = [];
   const used = new Set<string>();
+  const current=(candidate:FormatCandidate)=>candidate.expiresAt===undefined||
+    Number.isSafeInteger(candidate.expiresAt)&&candidate.expiresAt>now;
   if (requested === "video") {
     // Video playback always belongs to YouTube's visible embed player.
     // Direct provider media descriptors remain audio-only in Breezze's UX.
@@ -46,14 +49,13 @@ export function transportCandidates(
     for (const candidate of all) {
       if (!candidate || typeof candidate.url !== "string" ||
           typeof candidate.mimeType !== "string" || !candidate.mimeType.startsWith(kind + "/") ||
-          used.has(candidate.url) || !canPlay(kind, candidate.mimeType)) continue;
+          used.has(candidate.url) || !current(candidate) || !canPlay(kind, candidate.mimeType)) continue;
       used.add(candidate.url);
-      result.push({ mode: kind, key: kind + ":" + result.length, stream: candidate });
+      result.push({ mode: kind, key: kind + ":" + result.length, stream: candidate, ...(candidate.expiresAt!==undefined?{expiresAt:candidate.expiresAt}:{}) });
     }
   };
   for (const master of [info.publisherAudio, ...(info.publisherAudioOptions ?? [])]) {
-    if (!master || used.has(master.url) || !canPlay("audio", master.mimeType) ||
-        (master.expiresAt!==undefined&&(!Number.isSafeInteger(master.expiresAt)||master.expiresAt<=now))) continue;
+    if (!master || typeof master.url!=="string" || typeof master.mimeType!=="string" || !master.mimeType.startsWith("audio/") || used.has(master.url) || !current(master) || !canPlay("audio", master.mimeType)) continue;
     used.add(master.url);
     result.push({mode:"audio", key:"publisher-audio:" + result.length, stream:master, credits:master, ...(master.expiresAt!==undefined?{expiresAt:master.expiresAt}:{})});
   }
