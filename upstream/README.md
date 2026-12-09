@@ -40,3 +40,9 @@ provider access, physical devices, and notices before deploying.
 ## Security maintenance after import
 
 The exact original snapshot trees are preserved in import commit `54a04d0df31f6a04338919952e48d8a001fbee85`. Subsequent commits retain the complete project file inventory but modify Convx's two Rust dependency lockfiles and the vendored librespot-core manifest pair to replace legacy `hyper-proxy2` with `hyper-http-proxy` 1.2.0. Dependency resolution is checked against minimum patched versions; source/native compilation and release acceptance remain separate. The original tree hashes apply to the original import commit, not to the patched Convx tree. No upstream provider has been newly activated by this remediation.
+
+## Active direct-source UI integration
+
+BitChord's canonical `web/app/src/components/LiquidSwitch.tsx` is imported directly by Breezze's `src/App.tsx` for five profile preferences (crossfade, ambient effects, reduced motion, history, activity). The original file is not copied or rewritten. A scoped compatibility style in `src/styles.css` supplies the original component's utility-class layout and Breezze's monochrome colors; its drag and pulse logic is upstream code. The Docker build allowlists this file only. Profile persistence and side effects remain Breezze-owned. Browser and Docker build verification are required before release. No new provider is enabled.
+
+Convx's `listen-together-server/src/guard.ts` and `protocol.ts` already have byte-identical counterparts in the active service; the other three service source files are adapted. Deployment remains a separate acceptance gate.
