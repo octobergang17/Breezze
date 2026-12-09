@@ -1,0 +1,51 @@
+name: Breezze upstream-native integration
+on:
+  pull_request:
+    paths:
+      - scripts/prepare-convx-native.py
+      - .github/workflows/upstream-native-integration.yml
+      - upstream/convx/**
+      - upstream/bit_chord/shared/**
+      - public/brand/**
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: upstream-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare original Convx sources and BitChord settings model
+        run: |
+          python3 scripts/prepare-convx-native.py "$RUNNER_TEMP/breezze-native"
+          cmp upstream/bit_chord/shared/src/commonMain/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt "$RUNNER_TEMP/breezze-native/app/src/main/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
+      - name: Install native prerequisites
+        run: sdkmanager 'platforms;android-37' 'ndk;27.0.12077973' 'cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Compile and test the actual integrated Android application
+        run: |
+          cd "$RUNNER_TEMP/breezze-native"
+          chmod +x gradlew
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
+          fi
+          ./gradlew :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --no-daemon --console=plain
+      # Intentionally no upload, deploy, sign for release, provider access, or device launch.
