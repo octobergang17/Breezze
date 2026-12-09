@@ -114,3 +114,18 @@ test("previous and next are separate directional vector assets; rewind is distin
   assert.match(app,/name="rewind-ten"/);
   assert.match(app,/name="chevron-up"/);
 });
+
+test("responsive branding uses the original symbol in compact desktop rails and local Roboto", () => {
+  const css = readFileSync("src/brand-typography.css", "utf8");
+  const app = readFileSync("src/App.tsx", "utf8");
+  const main = readFileSync("src/main.tsx", "utf8");
+  assert.match(app, /<source media="\(max-width: 610px\)" srcSet="\/brand\/breezze-symbol-white\.svg"\/>/);
+  assert.match(css, /font-family: "Roboto"/);
+  assert.match(css, /font-weight: 100 900/);
+  assert.match(css, /object-fit: contain/);
+  assert.doesNotMatch(css, /object-fit:\s*cover|https?:\/\//);
+  assert.ok(main.indexOf('import "./brand-typography.css"') > main.indexOf('import "./cupertino-motion.css"'));
+  const font = readFileSync("public/fonts/roboto/Roboto-variable.ttf");
+  assert.equal(font.readUInt32BE(0), 0x00010000);
+  assert.match(readFileSync("public/fonts/roboto/OFL.txt", "utf8"), /SIL Open Font License, Version 1\.1/);
+});
