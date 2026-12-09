@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.convx.storage"
-    compileSdk = 37
+    compileSdk = project.providers.gradleProperty("breezzeCompileSdk").map { it.toInt() }.orElse(37).get()
     defaultConfig { minSdk = 26 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21

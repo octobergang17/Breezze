@@ -13,7 +13,7 @@ compose.resources {
 kotlin {
     android {
         namespace = "com.convx.shared.design.system"
-        compileSdk = 37
+        compileSdk = project.providers.gradleProperty("breezzeCompileSdk").map { it.toInt() }.orElse(37).get()
         minSdk = 26
     }
 

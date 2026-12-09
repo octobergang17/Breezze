@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.convx.music.client.androidhost"
-    compileSdk = 37
+    compileSdk = project.providers.gradleProperty("breezzeCompileSdk").map { it.toInt() }.orElse(37).get()
 
     defaultConfig {
         applicationId = "com.convx.music.client.androidhost"

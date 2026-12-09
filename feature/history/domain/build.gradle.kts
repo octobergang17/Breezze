@@ -9,7 +9,7 @@ version = "0.1.0"
 kotlin {
     android {
         namespace = "com.convx.shared.history"
-        compileSdk = 37
+        compileSdk = project.providers.gradleProperty("breezzeCompileSdk").map { it.toInt() }.orElse(37).get()
         minSdk = 26
     }
 

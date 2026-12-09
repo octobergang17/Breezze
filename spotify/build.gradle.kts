@@ -8,7 +8,7 @@ val nativeJniOut = layout.buildDirectory.dir("generated/jniLibs")
 android {
     namespace = "com.convx.spotify"
     sourceSets { getByName("main") { jniLibs.srcDir(file("build/generated/jniLibs")) } }
-    compileSdk = 37
+    compileSdk = project.providers.gradleProperty("breezzeCompileSdk").map { it.toInt() }.orElse(37).get()
     defaultConfig {
         minSdk = 26
         consumerProguardFiles("consumer-rules.pro")

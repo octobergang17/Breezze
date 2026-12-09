@@ -1,4 +1,4 @@
-name: Breezze Convx native acceptance
+name: Breezze Convx native compatibility (SDK 36)
 on:
   pull_request:
   workflow_dispatch:
@@ -30,16 +30,16 @@ jobs:
           cmp upstream/bit_chord/shared/src/commonMain/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt app/src/main/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt
       - name: Prepare Android toolchain
         run: |
-          sdkmanager --channel=3 'platforms;android-37' 'build-tools;36.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
           mkdir -p "$HOME/.android"
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
           fi
       - name: Build and test
-        run: ./gradlew :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --tests com.convx.music.data.settings.BitChordSettingsLinkageTest --no-configuration-cache --console=plain
+        run: ./gradlew -PbreezzeCompileSdk=36 :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --tests com.convx.music.data.settings.BitChordSettingsLinkageTest --no-configuration-cache --console=plain
       - uses: actions/upload-artifact@v4
         with:
-          name: breezze-android-debug
+          name: breezze-android-sdk36-compat-debug
           path: app/build/outputs/apk/universalFoss/debug/*.apk
   shared:
     runs-on: ubuntu-latest
@@ -55,4 +55,4 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: true
-      - run: ./gradlew -p clients/kmp :design-system:desktopTest :playback-core:desktopTest :catalog-core:desktopTest :shared:desktopTest --no-configuration-cache --console=plain
+      - run: ./gradlew -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :playback-core:desktopTest :catalog-core:desktopTest :shared:desktopTest --no-configuration-cache --console=plain

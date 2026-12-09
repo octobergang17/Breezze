@@ -28,7 +28,7 @@ plugins {
 
 android {
     namespace = "com.convx.music"
-    compileSdk = 37
+    compileSdk = project.providers.gradleProperty("breezzeCompileSdk").map { it.toInt() }.orElse(37).get()
     ndkVersion = "27.0.12077973"
 
     defaultConfig {

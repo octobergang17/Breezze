@@ -7,7 +7,7 @@ plugins {
 kotlin {
     android {
         namespace = "com.music.innertube"
-        compileSdk = 37
+        compileSdk = project.providers.gradleProperty("breezzeCompileSdk").map { it.toInt() }.orElse(37).get()
         minSdk = 26
     }
 

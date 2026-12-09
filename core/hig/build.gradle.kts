@@ -12,7 +12,7 @@ version = "0.1.0"
 kotlin {
     androidLibrary {
         namespace = "com.convx.music.hig"
-        compileSdk = 37
+        compileSdk = project.providers.gradleProperty("breezzeCompileSdk").map { it.toInt() }.orElse(37).get()
         minSdk = 26
     }
 
