@@ -275,7 +275,9 @@ export function recordRecap(library: LocalLibrary, profileId: string, track: Lib
     if (!p.preferences.historyEnabled) return p;
     let rows = p.recap || [];
     if (before > 0) rows = addRecapEntry(rows, { track: metadata, day: recapDay(start), seconds: before,
-      plays: 0, firstAt: sample.firstAt, lastAt: midnight.getTime() - 1,
+      // A sample ending exactly at midnight belongs wholly to the previous day.
+      plays: before === sample.seconds ? sample.plays : 0,
+      firstAt: sample.firstAt, lastAt: midnight.getTime() - 1,
       playlist: recapPlaylist(context.playlist), mode: context.mode });
     if (sample.seconds - before > 0) rows = addRecapEntry(rows, { track: metadata, day: recapDay(at),
       seconds: sample.seconds - before, plays: sample.plays, firstAt: Math.max(sample.firstAt, midnight.getTime()),
