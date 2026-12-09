@@ -33,12 +33,22 @@ export function uniqueHomeTracks<T extends HomeTrack>(source: readonly T[], limi
 export function autoMixOrder<T extends HomeTrack>(tracks: readonly T[]): T[] {
   const remaining = uniqueHomeTracks(tracks, 100);
   const ordered: T[] = [];
+  const artistKey=(track:T)=>track.artist.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu," ");
+  const counts=new Map<string,number>();
+  for(const track of remaining){const key=artistKey(track);counts.set(key,(counts.get(key)??0)+1);}
   let lastArtist = "";
   while (remaining.length) {
-    const other = remaining.findIndex(track => track.artist.trim().toLowerCase() !== lastArtist);
-    const [track] = remaining.splice(ordered.length ? Math.max(0, other) : 0, 1);
+    let index=0,best=-1;
+    // Preserve the selected opening recording. Then prioritize the most
+    // represented eligible artist so rare artists are not exhausted early.
+    if(ordered.length)for(let i=0;i<remaining.length;i++){
+      const key=artistKey(remaining[i]),count=counts.get(key)??0;
+      if(key!==lastArtist&&count>best){index=i;best=count;}
+    }
+    const [track] = remaining.splice(index, 1);
     ordered.push(track);
-    lastArtist = track.artist.trim().toLowerCase();
+    lastArtist = artistKey(track);
+    counts.set(lastArtist,(counts.get(lastArtist)??1)-1);
   }
   return ordered;
 }
@@ -73,11 +83,13 @@ export function makeHomeMixes<T extends HomeTrack>(args: {
 }): HomeMix<T>[] {
   const {favorites,history,personalDiscovery,fresh,publicDiscovery,signals,following} = args;
   const familiar = uniqueHomeTracks([...favorites,...history], 100);
-  const knownIds = new Set(familiar.map(t=>t.id));
+  // The visible familiar shelf is capped, but discovery must exclude all
+  // known recordings, including those beyond the first hundred.
+  const knownIds = new Set([...favorites,...history].filter(t=>t&&isCatalogTrackId(t.id)).map(t=>t.id));
   const rated = (tracks: readonly T[], limit=24) =>
     rankRecommendations(uniqueHomeTracks(tracks,120),favorites,signals,
       {history,following,maxPerArtist:3,limit}).map(x=>x.track);
-  const discover = rated([...personalDiscovery,...publicDiscovery].filter(t=>!knownIds.has(t.id)));
+  const discover = rated([...personalDiscovery,...publicDiscovery].filter(t=>t&&!knownIds.has(t.id)));
   const freshRated = rated(fresh);
   const mixes: HomeMix<T>[] = [];
   if (familiar.length) mixes.push({

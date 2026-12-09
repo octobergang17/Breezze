@@ -51,3 +51,23 @@ test("corrupt imported metadata cannot crash Home or AutoMix",()=>{
   assert.deepEqual(autoMixOrder(invalid),[c]);
   assert.deepEqual(uniqueHomeTracks([a,b],NaN),[]);
 });
+
+
+test("AutoMix does not exhaust scarce artists before repeated artists",()=>{
+  const repeated=[c,{...c,id:"commons:42"},{...c,id:"commons:43",artist:"  ARTIST   C "}];
+  const order=autoMixOrder([a,b,...repeated.slice(0,2)]);
+  assert.deepEqual(order.map(t=>t.id),[a.id,c.id,b.id,"commons:42"]);
+  const longer=autoMixOrder([a,b,...repeated]);
+  assert.equal(longer[0].id,a.id);
+  assert.equal(new Set(longer.map(t=>t.id)).size,5);
+  assert.equal(longer.filter((t,i)=>i>0&&t.artist.trim().toLowerCase().replace(/\s+/g," ")===longer[i-1].artist.trim().toLowerCase().replace(/\s+/g," ")).length,1);
+});
+
+test("Discover Mix excludes known recordings beyond the familiar shelf and tolerates corrupt rows",()=>{
+  const favorites=Array.from({length:101},(_,i)=>({...a,id:"commons:"+(i+1)}));
+  const known=favorites[100];
+  const discovery=[null,known,b] as unknown as HomeTrack[];
+  const mixes=makeHomeMixes({favorites,history:[],personalDiscovery:discovery,fresh:[],publicDiscovery:[c],
+    signals:[],following:[]});
+  assert.deepEqual(mixes.find(m=>m.id==="discover")?.tracks.map(t=>t.id),[b.id,c.id]);
+});
