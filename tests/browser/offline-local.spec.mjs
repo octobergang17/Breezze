@@ -330,3 +330,29 @@ test("saved local audio plays with the browser network disconnected",async({page
     await expect.poll(()=>audio.evaluate(el=>el.ended),{timeout:10000}).toBe(true);
   }finally{await context.setOffline(false);}
 });
+
+
+test("offline import rejects a license changed after search without fetching audio",async({page})=>{
+  const bytes=ownToneWav(),media="https://upload.wikimedia.org/license-change.wav";
+  let mediaRequests=0,resolutions=0;
+  await page.route("**/api/v1/**",route=>route.fulfill({json:[]}));
+  await page.route("https://commons.wikimedia.org/w/api.php?**",route=>{
+    const id=new URL(route.request().url()).searchParams.get("pageids");
+    if(id)resolutions++;
+    return route.fulfill({json:{query:{pages:{19:{title:"File:Changing license.wav",imageinfo:[{
+      url:media,mime:"audio/wav",size:bytes.length,extmetadata:{
+        Artist:{value:"Fixture Artist"},LicenseUrl:{value:id?"https://creativecommons.org/licenses/by/4.0/":"https://creativecommons.org/publicdomain/zero/1.0/"}
+      }}]}}}}});
+  });
+  await page.route(media,route=>{mediaRequests++;return route.fulfill({body:bytes,contentType:"audio/wav"});});
+  await page.setViewportSize({width:375,height:812});
+  await page.goto("/");
+  await openOfflineLibrary(page);
+  await page.getByLabel("Search Wikimedia Commons audio").fill("Changing license");
+  await page.getByRole("button",{name:"Search Commons"}).click();
+  await page.getByRole("button",{name:"Save offline"}).click();
+  await expect(page.getByText("Commons could not complete the request. Try again.")).toBeVisible();
+  await expect(page.locator(".offline-library-row")).toHaveCount(0);
+  expect(resolutions).toBe(1);
+  expect(mediaRequests).toBe(0);
+});
