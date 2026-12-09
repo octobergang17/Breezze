@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {EQ_FREQUENCIES,EQ_TEN_FREQUENCIES,EQ_PRESETS,resizeEqualizerBands,normalizeEqualizer,matchingPreset,equalizerActive} from "../player/equalizer.ts";
+import {EQ_FREQUENCIES,EQ_PRESETS,normalizeEqualizer,matchingPreset,equalizerActive} from "../player/equalizer.ts";
 test("BitChord preset curves retain the original seven centres and gains",()=>{
   assert.deepEqual(EQ_FREQUENCIES,[60,150,400,1000,2500,6000,14000]);
   assert.equal(Object.keys(EQ_PRESETS).length,16);
@@ -17,18 +17,4 @@ test("malformed settings are bounded and flat/off never attach an unnecessary gr
   assert.equal(equalizerActive(normalizeEqualizer({enabled:true,bands:[0,0,0,0,0,0,0]})),false);
   assert.equal(equalizerActive(normalizeEqualizer({enabled:false,bands:EQ_PRESETS.Rock})),false);
   assert.equal(equalizerActive(normalizeEqualizer({enabled:true,bands:EQ_PRESETS.Rock})),true);
-});
-
-test("advanced EQ preserves classic profiles and supports all ten controls",()=>{
-  assert.equal(EQ_TEN_FREQUENCIES.length,10);
-  for(const [name,curve] of Object.entries(EQ_PRESETS)){
-    const bands=resizeEqualizerBands(curve,10);
-    assert.equal(bands.length,10);
-    assert.equal(matchingPreset(bands),name);
-    assert.deepEqual(normalizeEqualizer({enabled:true,bands}).bands,bands);
-  }
-  const flat=resizeEqualizerBands(EQ_PRESETS.Flat,10);
-  assert.equal(equalizerActive({enabled:true,bands:flat}),false);
-  assert.deepEqual(resizeEqualizerBands(flat,7),[...EQ_PRESETS.Flat]);
-  assert.equal(normalizeEqualizer({enabled:true,bands:[99,-99,0,0,0,0,0,0,0,0]}).bands[0],12);
 });

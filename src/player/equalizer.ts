@@ -4,8 +4,6 @@
 // Copyright BitChord contributors. Modified 2026-12-07 for Web Audio and
 // conservative full-boost attenuation without claiming a native peak limiter.
 export const EQ_FREQUENCIES=[60,150,400,1000,2500,6000,14000] as const;
-export const EQ_TEN_FREQUENCIES=[31,62,125,250,500,1000,2000,4000,8000,16000] as const;
-export function equalizerFrequencies(bands:readonly number[]){return bands.length===10?EQ_TEN_FREQUENCIES:EQ_FREQUENCIES;}
 export const EQ_PRESETS={
   Flat:[0,0,0,0,0,0,0],
   Acoustic:[3,1.5,0,1.5,2.5,2,1],
@@ -26,37 +24,23 @@ export const EQ_PRESETS={
 } as const;
 export type EqualizerPreset=keyof typeof EQ_PRESETS;
 export interface EqualizerSettings {enabled:boolean;bands:number[]}
-/** Resample existing curves in log-frequency space; keep saved seven-band settings intact. */
-export function resizeEqualizerBands(bands:readonly number[],count:7|10):number[]{
-  const source=equalizerFrequencies(bands),target=count===10?EQ_TEN_FREQUENCIES:EQ_FREQUENCIES;
-  if(bands.length!==source.length)return target.map(()=>0);
-  if(source.length===target.length)return [...bands];
-  return target.map(hz=>{
-    const upper=source.findIndex(value=>value>=hz);
-    if(upper===0)return bands[0];
-    if(upper===-1)return bands[bands.length-1];
-    const mix=Math.log(hz/source[upper-1])/Math.log(source[upper]/source[upper-1]);
-    return Math.round((bands[upper-1]+mix*(bands[upper]-bands[upper-1]))*2)/2;
-  });
-}
 export function normalizeEqualizer(value:unknown):EqualizerSettings{
   const row=value&&typeof value==="object"?value as Partial<EqualizerSettings>:{};
-  const bands=Array.isArray(row.bands)&&(row.bands.length===7||row.bands.length===10)?
+  const bands=Array.isArray(row.bands)&&row.bands.length===7?
     row.bands.map(v=>typeof v==="number"&&Number.isFinite(v)?Math.round(Math.max(-12,Math.min(12,v))*2)/2:0):[...EQ_PRESETS.Flat];
   return {enabled:row.enabled===true,bands};
 }
 export function matchingPreset(bands:readonly number[]):EqualizerPreset|"Custom"{
-  return (Object.keys(EQ_PRESETS) as EqualizerPreset[]).find(name=>(bands.length===7||bands.length===10)&&resizeEqualizerBands(EQ_PRESETS[name],bands.length===10?10:7).every((v,i)=>Math.abs(v-bands[i])<.05))??"Custom";
+  return (Object.keys(EQ_PRESETS) as EqualizerPreset[]).find(name=>bands.length===7&&EQ_PRESETS[name].every((v,i)=>Math.abs(v-bands[i])<.05))??"Custom";
 }
 export function equalizerActive(settings:EqualizerSettings):boolean{
   return settings.enabled&&settings.bands.some(v=>v!==0);
 }
 export function createEqualizerChain(context:BaseAudioContext,settings:EqualizerSettings){
   const normalized=normalizeEqualizer(settings);
-  const frequenciesForBands=equalizerFrequencies(normalized.bands);
-  const nodes=frequenciesForBands.map((hz,i)=>{
+  const nodes=EQ_FREQUENCIES.map((hz,i)=>{
     const filter=context.createBiquadFilter();
-    filter.type=i===0?"lowshelf":i===frequenciesForBands.length-1?"highshelf":"peaking";
+    filter.type=i===0?"lowshelf":i===6?"highshelf":"peaking";
     filter.frequency.value=Math.min(hz,context.sampleRate*.45);
     filter.Q.value=1;
     filter.gain.value=normalized.enabled?normalized.bands[i]:0;
