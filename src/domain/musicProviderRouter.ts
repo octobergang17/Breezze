@@ -46,11 +46,14 @@ function expiry(info:CatalogPlayback,startedAt:number,options:readonly Transport
 /** Route by provider-owned ID; never send Archive or local IDs to YouTube. */
 export function createMusicProviderRouter(deps: ResolverDeps) {
   return {
-    search(provider: SearchMusicProvider, query: string, signal?: AbortSignal, publicDomainOnly = false) {
+    async search(provider: SearchMusicProvider, query: string, signal?: AbortSignal, publicDomainOnly = false) {
       signal?.throwIfAborted();
-      if(provider==="addon")return deps.addon?.search(query,signal)??Promise.resolve([]);
-      if(provider==="wikimedia_commons")return deps.commons.search(query,signal);
-      return provider === "internet_archive" ? deps.archive.search(query, signal, publicDomainOnly) : deps.youtube.search(query, signal);
+      const results=await (provider==="addon"?(deps.addon?.search(query,signal)??Promise.resolve([])):
+        provider==="wikimedia_commons"?deps.commons.search(query,signal):
+        provider==="internet_archive"?deps.archive.search(query,signal,publicDomainOnly):deps.youtube.search(query,signal));
+      // A provider may finish after navigation has already aborted the search.
+      signal?.throwIfAborted();
+      return results;
     },
     async resolve({id, profileId, mode, stage = "primary", signal, canDecode}: ResolveRequest): Promise<ResolvedPlayback> {
       signal?.throwIfAborted();
@@ -58,6 +61,8 @@ export function createMusicProviderRouter(deps: ResolverDeps) {
       if (deps.isLocalId(id)) {
         const recording = await deps.openLocal(id, profileId);
         signal?.throwIfAborted();
+        if (recording.entry.id !== id)
+          throw new Error("Local media identity mismatch.");
         if (!canDecode(recording.entry.kind, recording.entry.mimeType))
           throw new Error("This device cannot decode the selected local media format.");
         return {provider:"local", mode:recording.entry.kind, recording, stage:"primary"};
