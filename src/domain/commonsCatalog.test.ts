@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {resolveCommonsTrack,searchCommonsTracks} from "../api/commons.ts";
+import {resolveCommonsTrack,searchCommonsTracks,searchCommonsDownloads,resolveCommonsDownload} from "../api/commons.ts";
 
 const file=(license:string,artist="Original Artist")=>({title:"File:Original song.ogg",imageinfo:[{
   url:"https://upload.wikimedia.org/example/song.ogg",mime:"audio/ogg",size:100000,
@@ -49,4 +49,23 @@ test("Commons malformed rows cannot erase an otherwise valid result set",async()
     return new Response(JSON.stringify({query:{pages:{1:{title:42,imageinfo:[{}]},2:{title:"File:Recording.ogg",imageinfo:[{mime:"audio/ogg",mediatype:"AUDIO",url:"https://upload.wikimedia.org/test.ogg",size:123456,extmetadata:{LicenseUrl:{value:"https://creativecommons.org/licenses/by/4.0/"},Artist:{value:"QA"}}}]}}}}),{headers:{"content-type":"application/json"}});
   };
   try{assert.deepEqual((await searchCommonsTracks("Recording")).map(x=>x.id),["commons:2"]);}finally{globalThis.fetch=before;}
+});
+
+
+test("offline search filters CC BY and revalidates the exact CC0 license before download",async()=>{
+  const original=globalThis.fetch;
+  let changed=false;
+  globalThis.fetch=async input=>{
+    const url=new URL(String(input));
+    if(url.searchParams.has("pageids"))return answer({12:file(changed?by:cc0),13:file(cc0)});
+    assert.match(url.searchParams.get("gsrsearch")??"",/Q6938433/);
+    return answer({12:file(cc0),13:file(by)});
+  };
+  try{
+    assert.deepEqual((await searchCommonsDownloads("Song")).map(row=>row.id),["commons:12"]);
+    assert.equal((await resolveCommonsDownload("commons:12")).licenseUrl,cc0);
+    changed=true;
+    await assert.rejects(resolveCommonsDownload("commons:12"),/CC0 offline recording is unavailable/);
+    await assert.rejects(resolveCommonsDownload("commons:99"),/unavailable/);
+  }finally{globalThis.fetch=original;}
 });

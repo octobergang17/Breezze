@@ -125,6 +125,24 @@ export async function searchCommonsTracksPage(query:string,cursor:CommonsCursor|
     retryPending:succeeded<active.length};
 }
 
+/** Offline import is intentionally CC0-only. Do not reuse a streaming grant. */
+export async function searchCommonsDownloads(query:string,signal?:AbortSignal):Promise<Recording[]> {
+  const term=query.trim();
+  if(!term||term.length>120)return [];
+  const rows=await recordings({generator:"search",gsrnamespace:"6",gsrsearch:term+" filetype:audio haswbstatement:P275=Q6938433",gsrlimit:"25"},signal);
+  signal?.throwIfAborted();
+  return rows.filter(row=>row.licenseUrl===cc0License);
+}
+
+/** Re-read exact file metadata and license immediately before downloading. */
+export async function resolveCommonsDownload(id:string,signal?:AbortSignal):Promise<Recording> {
+  if(!isCommonsTrackId(id))throw new Error("Invalid Commons recording.");
+  const row=(await recordings({pageids:id.slice(8)},signal)).find(item=>item.id===id&&item.licenseUrl===cc0License);
+  signal?.throwIfAborted();
+  if(!row)throw new Error("CC0 offline recording is unavailable.");
+  return row;
+}
+
 export async function searchCommonsTracks(query: string, signal?: AbortSignal): Promise<Track[]> {
   return (await searchCommonsRecordings(query, signal)).map(({id, title, artist}) => ({
     id, title, artist, artwork: null, source: "wikimedia_commons",
