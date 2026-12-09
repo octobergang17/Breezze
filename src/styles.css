@@ -1218,3 +1218,13 @@
 /* Line-only lyrics show source-bounded progress without fabricating word timing. */
 .breezze-experience .lyric-line-progress{display:block;height:3px;max-width:10rem;background:rgba(255,255,255,.18);border-radius:2px;margin-top:8px;overflow:hidden}
 .breezze-experience .lyric-line-progress>span{display:block;height:100%;background:currentColor;border-radius:2px}
+
+/* BitChord LiquidSwitch: compatibility for its utility classes, scoped to the
+   original component. Breezze owns the monochrome interaction palette. */
+.breezze-experience .setting-row .breezze-upstream-switch{display:inline-flex;flex:none;align-items:center;justify-content:center;min-height:44px;min-width:64px;--systemGreen:#a8a8a8;--systemQuaternary:#343434;--spring-hero:cubic-bezier(.2,.8,.2,1);filter:grayscale(1)}
+.breezze-experience .setting-row .breezze-upstream-switch>span{position:relative;display:inline-flex;flex:none;align-items:center;touch-action:none;user-select:none;contain:layout style;cursor:pointer}
+.breezze-experience .setting-row .breezze-upstream-switch input[type=checkbox]{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.breezze-experience .setting-row .breezze-upstream-switch input:focus-visible+span{outline:2px solid #fff;outline-offset:4px}
+.breezze-experience .setting-row .breezze-upstream-switch input+span{position:absolute;inset:0;border-radius:999px;transition:background-color .25s ease-out,box-shadow .25s ease-out}
+.breezze-experience .setting-row .breezze-upstream-switch input+span+span{position:absolute;pointer-events:none;border-radius:999px}
+@media(prefers-reduced-motion:reduce){.breezze-experience .setting-row .breezze-upstream-switch span{transition:none!important}}
