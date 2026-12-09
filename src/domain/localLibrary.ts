@@ -415,8 +415,9 @@ export function followArtist(library: LocalLibrary, artist: string): LocalLibrar
   const name = max(artist, 100);
   if (!name) return library;
   return updateActive(library, p => {
+    if(!p.following.includes(name)&&p.following.length>=200)return p;
     const following = p.following.includes(name)
-      ? p.following.filter(x => x !== name) : [...p.following, name].slice(0, 200);
+      ? p.following.filter(x => x !== name) : [...p.following, name];
     return { ...p, following,
       notices: p.following.includes(name) || !p.preferences.notificationsEnabled ? p.notices :
         [notice("Following " + name), ...p.notices].slice(0, 100) };
@@ -442,6 +443,16 @@ function sanitizeFolders(value:unknown):PlaylistFolder[]{
   }
   return result;
 }
+/** Preserve first valid identity, applying caps after duplicates are removed. */
+function uniqueById<T extends {id:string}>(rows:readonly T[],limit:number):T[]{
+  const seen=new Set<string>(),result:T[]=[];
+  for(const row of rows){
+    if(seen.has(row.id))continue;
+    seen.add(row.id);result.push(row);
+    if(result.length>=limit)break;
+  }
+  return result;
+}
 export function sanitizeLibrary(value: unknown): LocalLibrary {
   if (!value || typeof value !== "object") return emptyLibrary();
   const obj = value as Partial<LocalLibrary>;
@@ -462,27 +473,27 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
       ? [...new Set(p.interests.filter((genre): genre is Genre => GENRES.includes(genre as Genre)))].slice(0,4)
       : [],
     onboarded: p.onboarded === true,
-    favorites: Array.isArray(p.favorites) ? p.favorites.filter(allowedTrack).slice(0, 400).map(libraryTrack) : [],
-    history: p.preferences?.historyEnabled !== false && Array.isArray(p.history) ? p.history.filter(allowedTrack).slice(0, 200).map(libraryTrack) : [],
+    favorites: Array.isArray(p.favorites) ? uniqueById(p.favorites.filter(allowedTrack),400).map(libraryTrack) : [],
+    history: p.preferences?.historyEnabled !== false && Array.isArray(p.history) ? uniqueById(p.history.filter(allowedTrack),200).map(libraryTrack) : [],
     recap: p.preferences?.historyEnabled === false ? [] : sanitizeRecapRows(p.recap),
     signals: p.preferences?.historyEnabled !== false && Array.isArray(p.signals) ? p.signals.filter((e): e is ListeningSignal =>
       !!e && typeof e.videoId === "string" && validVideoId(e.videoId) &&
       SIGNAL_TYPES.includes(e.kind) && Number.isFinite(e.timestampMs) &&
       e.timestampMs > 0 && e.timestampMs <= Date.now()
       && Date.now() - e.timestampMs <= SIGNAL_TTL_MS).slice(-MAX_SIGNALS) : [],
-    albums: Array.isArray(p.albums) ? p.albums.slice(0,400).flatMap(normalizeAlbum) : [],
-    savedTracks: Array.isArray(p.savedTracks) ? p.savedTracks.filter(allowedTrack).slice(0, 1000).map(libraryTrack) : [],
+    albums: Array.isArray(p.albums) ? uniqueById(p.albums.flatMap(normalizeAlbum),400) : [],
+    savedTracks: Array.isArray(p.savedTracks) ? uniqueById(p.savedTracks.filter(allowedTrack),1000).map(libraryTrack) : [],
     pinnedTrackIds: Array.isArray(p.pinnedTrackIds) ?
       [...new Set(p.pinnedTrackIds.filter((id): id is string =>
         typeof id === "string" && validVideoId(id)))].slice(0,27) : [],
-    playlists: Array.isArray(p.playlists) ? p.playlists.filter(x => x && typeof x.id === "string" &&
-      typeof x.name === "string" && Array.isArray(x.trackIds)).slice(0, 150).map(x => ({
+    playlists: Array.isArray(p.playlists) ? uniqueById(p.playlists.filter(x => x && typeof x.id === "string" && x.id.trim() && x.id.length<=160 &&
+      typeof x.name === "string" && x.name.trim() && Array.isArray(x.trackIds)),150).map(x => ({
       id: x.id, name: max(x.name, 80),
       ...(typeof x.description==="string"&&max(x.description,500)?{description:max(x.description,500)}:{}),
       ...(folders.some(f=>f.id===x.folderId)?{folderId:x.folderId}:{}),
-      trackIds: x.trackIds.filter((id: string) => typeof id === "string" && validVideoId(id)).slice(0, 1000),
-      customCover: typeof x.customCover === "string" && x.customCover.length < 360000 &&
-        /^data:image\/(?:jpeg|png|webp);base64,/.test(x.customCover) ? x.customCover : undefined,
+      trackIds: [...new Set(x.trackIds.filter((id: string) => typeof id === "string" && validVideoId(id)))].slice(0, 1000),
+      customCover: typeof x.customCover === "string" && x.customCover.length <= 360000 &&
+        /^data:image\/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(x.customCover) ? x.customCover : undefined,
       createdAt: Number.isFinite(x.createdAt) ? x.createdAt : Date.now(),
     })) : [],
     following: Array.isArray(p.following) ? p.following.filter(x => typeof x === "string").slice(0, 200) : [],

@@ -20,9 +20,9 @@ export interface HomeMix<T extends HomeTrack> {
 export function uniqueHomeTracks<T extends HomeTrack>(source: readonly T[], limit = 60): T[] {
   const seen = new Set<string>();
   const result: T[] = [];
-  if (limit <= 0) return result;
+  if (!Number.isSafeInteger(limit) || limit <= 0) return result;
   for (const item of source) {
-    if (!item || !isCatalogTrackId(item.id) || !item.title?.trim() || seen.has(item.id)) continue;
+    if (!item || !isCatalogTrackId(item.id) || typeof item.title !== "string" || !item.title.trim() || typeof item.artist !== "string" || seen.has(item.id)) continue;
     seen.add(item.id);
     result.push(item);
     if (result.length >= Math.max(0, limit)) break;

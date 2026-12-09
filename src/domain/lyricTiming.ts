@@ -5,7 +5,7 @@ export function currentLyricIndex(lines:readonly {startMs?:number;endMs?:number}
   let latest=-Infinity;
   for(let i=0;i<lines.length;i++){
     const start=lines[i].startMs;
-    if(typeof start==="number"&&Number.isFinite(start)&&start<=positionMs&&start>=latest){
+    if(typeof start==="number"&&Number.isFinite(start)&&start>=0&&start<=positionMs&&start>=latest){
       latest=start;selected=i;
     }
   }
@@ -20,7 +20,7 @@ export function lyricFollowProgress(lines:readonly {startMs?:number;endMs?:numbe
   if(!Number.isInteger(active)||active<0||active+1>=lines.length||!Number.isFinite(positionMs))return 0;
   const {startMs:start,endMs:end}=lines[active];
   const next=lines[active+1].startMs;
-  if(typeof start!=="number"||typeof next!=="number"||!Number.isFinite(start)||!Number.isFinite(next)||next<=start)return 0;
+  if(typeof start!=="number"||typeof next!=="number"||!Number.isFinite(start)||!Number.isFinite(next)||start<0||next<=start)return 0;
   if(typeof end==="number"&&Number.isFinite(end)&&end<next)return 0;
   return Math.min(1,Math.max(0,(positionMs-start)/(next-start)));
 }

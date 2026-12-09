@@ -14,10 +14,10 @@ export class LatestRequest {
     const controller = new AbortController();
     this.current = controller;
     void Promise.resolve().then(() => {
-      if (controller.signal.aborted) return null;
+      controller.signal.throwIfAborted();
       return load(controller.signal);
     }).then(result => {
-      if (result !== null && !controller.signal.aborted &&
+      if (!controller.signal.aborted &&
           this.current === controller) success(result);
     }).catch(error => {
       if (!controller.signal.aborted && this.current === controller) failure(error);

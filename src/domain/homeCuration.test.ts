@@ -44,3 +44,10 @@ test("AutoMix keeps track metadata, separates artists and accepts open-catalog p
   assert.deepEqual(speedDialTracks([archive.id],[archive],[],[]),[archive]);
   assert.deepEqual(autoMixOrder([archive]),[archive]);
 });
+
+test("corrupt imported metadata cannot crash Home or AutoMix",()=>{
+  const invalid=[null,{...a,title:42},{...b,artist:null},c] as unknown as HomeTrack[];
+  assert.deepEqual(uniqueHomeTracks(invalid),[c]);
+  assert.deepEqual(autoMixOrder(invalid),[c]);
+  assert.deepEqual(uniqueHomeTracks([a,b],NaN),[]);
+});

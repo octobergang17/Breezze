@@ -13,6 +13,10 @@ export function resolveGatewayBase(
   }
   // Named local route only for browser-hosted development.
   if (text==="/api" && !nativeRuntime) return "/api";
+  // Require an actual absolute HTTPS spelling before URL() can silently
+  // normalize backslashes, embedded whitespace or empty query/fragment markers.
+  if (!/^https:\/\/[^/?#\\\s]+(?:\/[^?#\\\s]*)?$/i.test(text))
+    throw new Error("Invalid Breezze music gateway URL. An absolute HTTPS endpoint is required.");
   // Validate the raw path too: URL() normalizes ../ segments before
   // url.pathname is checked and would otherwise conceal path traversal.
   if(/\/(?:\.|%2e){1,2}(?:\/|$|\?|#)/i.test(text))

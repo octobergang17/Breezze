@@ -29,3 +29,9 @@ test("never send native music requests to arbitrary protocol, local HTTP or URLs
     assert.throws(()=>resolveGatewayBase(input,true),/HTTPS|unsafe|Invalid/,input);
   }
 });
+
+test("raw gateway spelling cannot be silently normalized into another endpoint",()=>{
+  for(const value of ["https:music.example.org/api","https:/music.example.org/api","https://music.example.org\\api","https://music.example.org/a\\..\\secret","https://music.example.org/a\tb","https://music.example.org/api?","https://music.example.org/api#"]){
+    assert.throws(()=>resolveGatewayBase(value,true),/HTTPS|unsafe|Invalid/,value);
+  }
+});

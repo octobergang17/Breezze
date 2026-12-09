@@ -2,14 +2,13 @@
 // Adapted from Convx NetworkLibraryScanner.kt and NetworkMedia.kt, revision
 // 00377fe3b6ff63dfaa8abb385c6035eb137a596f. Copyright Convx contributors.
 // Modified 2026-12-07 for TypeScript, bounded queues and strict path containment.
-import {pathSegments,type NetworkEntry,type NetworkStorageAdapter} from "./networkStorage.ts";
+import {pathSegments,networkAudioMime,type NetworkEntry,type NetworkStorageAdapter} from "./networkStorage.ts";
 
 export interface NetworkTrack {
   id:string; path:string; title:string; artist:string|null; album:string|null;
   artworkPath:string|null; size:number|null;
 }
 export interface NetworkLibrary {tracks:NetworkTrack[];truncated:boolean;foldersScanned:number}
-const AUDIO=new Set(["mp3","m4a","flac","ogg","oga","opus","aac","wav","wma","aif","aiff","webm"]);
 const IMAGE=new Set(["jpg","jpeg","png","webp"]);
 const COVER_PRIORITY=["cover","folder","front","albumart"];
 const extension=(name:string)=>name.split(".").at(-1)?.toLowerCase()??"";
@@ -67,10 +66,10 @@ export async function scanNetworkLibrary(sourceId:string,adapter:Pick<NetworkSto
         if(queued.has(entry.path))continue;
         if(queued.size>=maxFolders){truncated=true;continue;}
         queued.add(entry.path);folders.push(entry.path);
-      }else if(AUDIO.has(extension(entry.name))&&!files.has(entry.path)){
+      }else if(networkAudioMime(entry.path)!==null&&!files.has(entry.path)){
         if(files.size>=maxTracks){truncated=true;break scan;}
         files.set(entry.path,entry);
-      }else if(IMAGE.has(extension(entry.name))){
+      }else if(entry.name.includes(".")&&IMAGE.has(extension(entry.name))){
         const rows=images.get(folder)??[];
         if(rows.length<100&&!rows.some(row=>row.path===entry.path)){rows.push(entry);images.set(folder,rows);}
       }

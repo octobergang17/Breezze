@@ -1,3 +1,4 @@
+import { MediaProgressWatchdog } from "../domain/mediaProgressWatchdog";
 import { normalizePlaybackRate } from "../domain/playbackRate";
 import { recordingDurationMatches } from "../domain/catalogDuration";
 import {equalizerActive,normalizeEqualizer,type EqualizerSettings} from "./equalizer";
@@ -119,14 +120,16 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     const signal = (message: YouTubePlayerSignal) => {
       if (!destroyed) notifyRef.current(message);
     };
-    let stallTimer: ReturnType<typeof setTimeout> | undefined;
-    const clearStall = () => { clearTimeout(stallTimer); stallTimer = undefined; };
+    // Monitor actual decoded progress, not just the presence of a waiting event.
+    // Some decoders resume timeupdates without another playing event; others
+    // silently stop advancing without emitting waiting.
+    const watchdog = new MediaProgressWatchdog(() => {
+      if (!element.paused && !element.ended && !rejected)
+        signal({ type:"ERROR", mediaFailure:"network", ...(didReady&&Number.isFinite(element.currentTime)?{positionSeconds:element.currentTime}:{}), message:"The recording stopped loading. Retry or choose another version." });
+    });
+    const clearStall = () => watchdog.clear();
     const watchStall = () => {
-      if (stallTimer !== undefined || element.paused || element.ended) return;
-      stallTimer = setTimeout(() => {
-        if (!element.paused && !element.ended)
-          signal({ type:"ERROR", mediaFailure:"network", ...(didReady&&Number.isFinite(element.currentTime)?{positionSeconds:element.currentTime}:{}), message:"The recording stopped loading. Retry or choose another version." });
-      }, 25000);
+      if (!rejected && !element.paused && !element.ended) watchdog.arm(element.currentTime);
     };
     let didReady=false;
     let rejected=false;
@@ -148,7 +151,9 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       }
       didReady=true;
       try {
-        if (Number.isFinite(startSeconds) && startSeconds > 0) {
+        // A failed decoder may report a sub-frame position before any audible
+        // progress. Restart at zero instead of seeking a fresh decoder.
+        if (Number.isFinite(startSeconds) && startSeconds >= 0.05) {
           const duration=element.duration;
           element.currentTime=Number.isFinite(duration)&&duration>0
             ? Math.min(startSeconds,Math.max(0,duration-0.25)) : startSeconds;
@@ -159,7 +164,9 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       return true;
     };
     const timeUpdate = () => {
-      if(rejected||!didReady)return;
+      if(rejected)return;
+      if(!element.paused&&!element.ended) watchdog.observe(element.currentTime);
+      if(!didReady)return;
       const seconds = element.currentTime;
       const durationSeconds = element.duration;
       if (Number.isFinite(seconds) && seconds >= 0)
@@ -176,7 +183,7 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
     };
     const playing = () => {
       if(element.paused||element.ended||!ready())return;
-      clearStall();
+      watchStall();
       hasPlayed=true;
       if(kind==="audio"&&!audioStarted){
         audioStarted=true;
@@ -199,14 +206,14 @@ export const YTMusicStreamPlayer = forwardRef<YouTubePlayerHandle, {
       watchStall();signal({type:"BUFFERING"});
     };
     const ended = () => {
-      if(rejected||!didReady||!hasPlayed)return;
       clearStall();
+      if(rejected||!didReady||!hasPlayed)return;
       const ranges = element.played;
       const complete = kind === "audio" && Number.isFinite(element.duration) &&
         ranges.length === 1 && ranges.start(0) <= 0.1 && ranges.end(0) >= element.duration - 0.1;
       signal({ type: "ENDED", completeAudioSeconds: complete ? element.duration : undefined });
     };
-    const error = () => {if(!rejected)signal({
+    const error = () => {clearStall();if(!rejected)signal({
       type: "ERROR",
       ...(didReady&&Number.isFinite(element.currentTime)?{positionSeconds:element.currentTime}:{}),
       ...(element.error?.code===2 ? {mediaFailure:"network" as const} : element.error?.code===3||element.error?.code===4 ? {mediaFailure:"decode" as const} : {}),
