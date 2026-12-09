@@ -12,5 +12,11 @@ dist
 playwright-report
 test-results
 
-# Complete upstream source snapshots are not runtime build inputs.
-upstream/
+# Exclude upstream trees except the audited, directly imported UI source.
+upstream/**
+!upstream/bit_chord/
+!upstream/bit_chord/web/
+!upstream/bit_chord/web/app/
+!upstream/bit_chord/web/app/src/
+!upstream/bit_chord/web/app/src/components/
+!upstream/bit_chord/web/app/src/components/LiquidSwitch.tsx
