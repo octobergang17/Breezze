@@ -1,0 +1,83 @@
+name: Live diverse recording browser acceptance
+on:
+  pull_request:
+    paths:
+      - 'services/ytmusicapi_gateway/spine_catalogs/**'
+      - 'scripts/diverse_spine_catalog.py'
+      - 'scripts/open_spine_catalog.py'
+      - 'scripts/live_addon_audio.mjs'
+      - 'src/player/**'
+      - 'src/domain/playbackRecovery.ts'
+      - '.github/workflows/live-diverse-spine-audio.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live-recording:
+    name: ${{ matrix.recording.slug }} / ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+        recording:
+          - slug: commons-wav
+            query: "Scheming Weasel"
+            id: "addon:commons-wav:USUAN1100085"
+            title: "Scheming Weasel (faster version)"
+            artist: "Kevin MacLeod"
+            duration: '89'
+          - slug: commons-guitarviol
+            query: "Broken Hands Improvisation"
+            id: "addon:commons-guitarviol:broken-hands-improvisation"
+            title: "Broken Hands Improvisation"
+            artist: "Thomas Brunkard"
+            duration: '163'
+    env:
+      BREEZZE_BROWSER: ${{ matrix.browser }}
+      BREEZZE_LIVE_ADDON_QUERY: ${{ matrix.recording.query }}
+      BREEZZE_LIVE_ADDON_ID: ${{ matrix.recording.id }}
+      BREEZZE_LIVE_ADDON_TITLE: ${{ matrix.recording.title }}
+      BREEZZE_LIVE_ADDON_ARTIST: ${{ matrix.recording.artist }}
+      BREEZZE_LIVE_ADDON_DURATION_SECONDS: ${{ matrix.recording.duration }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: npm ci --no-audit --no-fund
+      - run: python -m pip install -r services/ytmusicapi_gateway/requirements.txt
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Configure Linux audio output for live decoding
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl info
+          pactl load-module module-null-sink sink_name=breezze_ci rate=48000 channels=2
+          pactl set-default-sink breezze_ci
+          pactl set-sink-mute breezze_ci 0
+          pactl set-sink-volume breezze_ci 100%
+          pactl list short sinks | grep -F breezze_ci
+      - name: Decode full recording at normal speed in Breezze
+        shell: bash
+        run: |
+          set -euo pipefail
+          export BREEZZE_APPROVED_ADDON_CONFIG="$(python -m scripts.diverse_spine_catalog)"
+          BREEZZE_AUDIO_ENGINE=dual-only python -m services.ytmusicapi_gateway.server > /tmp/breezze-diverse-gateway.log 2>&1 &
+          gateway=$!
+          env -u BREEZZE_APPROVED_ADDON_CONFIG npm run dev > /tmp/breezze-diverse-web.log 2>&1 &
+          web=$!
+          trap 'kill "$gateway" "$web" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8765/health >/dev/null && curl -fsS http://127.0.0.1:5173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8765/v1/catalog-status | jq -e '.addonConfigured == true and .audioEngine == "dual-only"'
+          env -u BREEZZE_APPROVED_ADDON_CONFIG node scripts/live_addon_audio.mjs
