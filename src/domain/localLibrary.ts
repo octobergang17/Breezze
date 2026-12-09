@@ -50,6 +50,7 @@ export interface UserPreferences {
   playbackRate?: PlaybackRate;
   repeatMode?: "off"|"all"|"one";
   crossfade?: boolean;
+  crossfadeSeconds?: number;
   historyEnabled: boolean;
   ambientEffects: boolean;
   notificationsEnabled: boolean;
@@ -154,11 +155,18 @@ export function toggleInterest(library: LocalLibrary, genre: Genre): LocalLibrar
       : p.interests.length >= 4 ? p.interests : [...p.interests, genre],
   }));
 }
-export function setPreference(library: LocalLibrary, key: Exclude<keyof UserPreferences,"volume"|"repeatMode"|"playbackRate">, enabled: boolean): LocalLibrary {
+export function setPreference(library: LocalLibrary, key: Exclude<keyof UserPreferences,"volume"|"repeatMode"|"playbackRate"|"crossfadeSeconds">, enabled: boolean): LocalLibrary {
   return updateActive(library, p => ({ ...p,
     preferences: { ...p.preferences, [key]: Boolean(enabled) },
     ...(key === "historyEnabled" && !enabled ? { history: [], signals: [], recap: [] } : {}),
   }));
+}
+export function normalizeCrossfadeSeconds(value:unknown):number {
+  return typeof value==="number"&&Number.isInteger(value)&&value>=2&&value<=12?value:3;
+}
+export function setCrossfadeSeconds(library:LocalLibrary,value:number):LocalLibrary {
+  if(normalizeCrossfadeSeconds(value)!==value||(currentProfile(library).preferences.crossfadeSeconds??3)===value)return library;
+  return updateActive(library,p=>({...p,preferences:{...p.preferences,crossfadeSeconds:value}}));
 }
 export function setPlaybackVolume(library:LocalLibrary,value:number):LocalLibrary {
   if(!Number.isFinite(value))return library;
@@ -509,6 +517,7 @@ export function sanitizeLibrary(value: unknown): LocalLibrary {
       ...(["off","all","one"].includes(p.preferences?.repeatMode??"")?{repeatMode:p.preferences.repeatMode}:{}),
       ...(p.preferences?.playbackRate!==undefined&&normalizePlaybackRate(p.preferences.playbackRate)===p.preferences.playbackRate?{playbackRate:p.preferences.playbackRate}:{}),
       crossfade: p.preferences?.crossfade !== false,
+      ...(p.preferences?.crossfadeSeconds!==undefined?{crossfadeSeconds:normalizeCrossfadeSeconds(p.preferences.crossfadeSeconds)}:{}),
       historyEnabled: p.preferences?.historyEnabled !== false,
       ambientEffects: p.preferences?.ambientEffects !== false,
       notificationsEnabled: p.preferences?.notificationsEnabled !== false,
