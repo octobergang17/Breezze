@@ -87,6 +87,24 @@ export async function searchCommonsRecordings(query: string, signal?: AbortSigna
   return [...new Map(successful.flatMap(row=>row.value).map(row=>[row.id,row])).values()];
 }
 
+/** The device store currently does not retain CC BY attribution, so the
+ * offline import policy is deliberately narrower than streaming. */
+export async function searchCommonsDownloads(query:string,signal?:AbortSignal):Promise<Recording[]>{
+  const term=query.trim();
+  if(!term||term.length>120)return [];
+  const rows=await recordings({generator:"search",gsrnamespace:"6",
+    gsrsearch:term+" filetype:audio haswbstatement:P275=Q6938433",gsrlimit:"25"},signal);
+  signal?.throwIfAborted();
+  return [...new Map(rows.filter(row=>row.licenseUrl===cc0License).map(row=>[row.id,row])).values()];
+}
+export async function resolveCommonsDownload(id:string,signal?:AbortSignal):Promise<Recording>{
+  if(!isCommonsTrackId(id))throw new Error("Invalid Commons recording.");
+  const row=(await recordings({pageids:id.slice(8)},signal)).find(row=>row.id===id&&row.licenseUrl===cc0License);
+  signal?.throwIfAborted();
+  if(!row)throw new Error("This recording is no longer available for CC0 import.");
+  return row;
+}
+
 export async function searchCommonsTracksPage(query:string,cursor:CommonsCursor|null,signal?:AbortSignal):
   Promise<{items:Track[];nextCursor:CommonsCursor|null;retryPending:boolean}> {
   const term=query.trim();

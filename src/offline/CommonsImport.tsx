@@ -1,8 +1,8 @@
-import { searchCommonsRecordings } from "../api/commons";
+import { searchCommonsDownloads, resolveCommonsDownload } from "../api/commons";
 import { useEffect, useRef, useState } from "react";
 import { MAX_LOCAL_FILE_BYTES } from "./offlineMedia";
 
-interface Recording { title: string; url: string; mime: string; size: number }
+type Recording = Awaited<ReturnType<typeof resolveCommonsDownload>>;
 export function CommonsImport({onImport, disabled}: {onImport: (file: File) => void; disabled: boolean}) {
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<Recording[]>([]);
@@ -23,23 +23,31 @@ export function CommonsImport({onImport, disabled}: {onImport: (file: File) => v
   }
   async function search(signal: AbortSignal) {
     setRows([]);
-    const matches=(await searchCommonsRecordings(query,signal)).filter(row=>row.size<=MAX_LOCAL_FILE_BYTES);
+    const matches=(await searchCommonsDownloads(query,signal)).filter(row=>row.size<=MAX_LOCAL_FILE_BYTES);
     if (signal.aborted) return;
     setRows(matches);
     if (!matches.length) setMessage("No supported CC0 audio among these results. Try another title.");
   }
-  async function save(row: Recording, signal: AbortSignal) {
-    const response = await fetch(row.url, {signal, redirect:"error"});
+  async function save(selected: Recording, signal: AbortSignal) {
+    const row=await resolveCommonsDownload(selected.id,signal);
+    if(row.size>MAX_LOCAL_FILE_BYTES)throw new Error("Recording exceeds device import limit.");
+    signal.throwIfAborted();
+    const response = await fetch(row.url, {signal, redirect:"error",credentials:"omit",referrerPolicy:"no-referrer"});
     if (!response.ok || !response.body) throw Error();
     const reader = response.body.getReader();
     const parts: ArrayBuffer[] = [];
     let size = 0;
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      size += chunk.value.length;
-      if (size > row.size) { await reader.cancel(); throw Error(); }
-      parts.push(new Uint8Array(chunk.value).buffer);
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        size += chunk.value.length;
+        if (size > row.size) throw Error("Recording exceeded verified size.");
+        parts.push(new Uint8Array(chunk.value).buffer);
+      }
+    } finally {
+      try { await reader.cancel(); } catch { /* already closed or aborted */ }
+      reader.releaseLock();
     }
     if (size !== row.size) throw Error();
     if (!signal.aborted) await onImport(new File(parts, row.title, {type:row.mime}));

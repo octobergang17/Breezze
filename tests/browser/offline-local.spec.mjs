@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import {readFile} from "node:fs/promises";
 
 /** Original non-silent PCM WAV created only for this test. This checks
  * actual decoder timing and playback, not copyrighted catalog streaming. */
@@ -51,6 +52,7 @@ test("own audio file persists offline and plays only inside Breezze",async({page
   await row.getByRole("button",{name:"Export local copy of My Original Recording"}).click();
   const download=await saving;
   expect(download.suggestedFilename()).toBe("My Original Recording.wav");
+  expect(await readFile(await download.path())).toEqual(ownToneWav());
 
   await page.reload();
   await openOfflineLibrary(page,false);
@@ -306,4 +308,51 @@ test("prefer lossless selects explicit PCM over an unknown WAV container in actu
   await page.getByRole("button",{name:"Play Lossless Tone by QA"}).first().click();
   await expect.poll(()=>page.locator(".player audio").evaluate(el=>el.currentTime)).toBeGreaterThan(.5);
   expect(served[0]).toBe(pcm);expect(served).not.toContain(unknown);
+});
+
+
+test("saved local audio plays with the browser network disconnected",async({page,context})=>{
+  await page.setViewportSize({width:375,height:812});
+  await page.route("**/api/v1/**",route=>route.fulfill({json:[]}));
+  await page.goto("/");
+  await openOfflineLibrary(page);
+  await page.getByLabel("Choose your own audio or video file").setInputFiles({name:"Offline network proof.wav",mimeType:"audio/wav",buffer:ownToneWav()});
+  const row=page.locator(".offline-library-row");
+  await expect(row).toHaveCount(1);
+  await context.setOffline(true);
+  try{
+    await row.getByRole("button",{name:"Play in Breezze"}).click();
+    const audio=page.locator(".breezze-native-surface audio");
+    await expect(audio).toHaveAttribute("src",/^blob:/);
+    const transport=page.locator(".play-toggle");
+    if(await transport.getAttribute("aria-label")==="Play")await transport.click();
+    await expect.poll(()=>audio.evaluate(el=>el.currentTime)).toBeGreaterThan(0.2);
+    await expect.poll(()=>audio.evaluate(el=>el.ended),{timeout:10000}).toBe(true);
+  }finally{await context.setOffline(false);}
+});
+
+
+test("offline import rejects a license changed after search without fetching audio",async({page})=>{
+  const bytes=ownToneWav(),media="https://upload.wikimedia.org/license-change.wav";
+  let mediaRequests=0,resolutions=0;
+  await page.route("**/api/v1/**",route=>route.fulfill({json:[]}));
+  await page.route("https://commons.wikimedia.org/w/api.php?**",route=>{
+    const id=new URL(route.request().url()).searchParams.get("pageids");
+    if(id)resolutions++;
+    return route.fulfill({json:{query:{pages:{19:{title:"File:Changing license.wav",imageinfo:[{
+      url:media,mime:"audio/wav",size:bytes.length,extmetadata:{
+        Artist:{value:"Fixture Artist"},LicenseUrl:{value:id?"https://creativecommons.org/licenses/by/4.0/":"https://creativecommons.org/publicdomain/zero/1.0/"}
+      }}]}}}}});
+  });
+  await page.route(media,route=>{mediaRequests++;return route.fulfill({body:bytes,contentType:"audio/wav"});});
+  await page.setViewportSize({width:375,height:812});
+  await page.goto("/");
+  await openOfflineLibrary(page);
+  await page.getByLabel("Search Wikimedia Commons audio").fill("Changing license");
+  await page.getByRole("button",{name:"Search Commons"}).click();
+  await page.getByRole("button",{name:"Save offline"}).click();
+  await expect(page.getByText("Commons could not complete the request. Try again.")).toBeVisible();
+  await expect(page.locator(".offline-library-row")).toHaveCount(0);
+  expect(resolutions).toBe(1);
+  expect(mediaRequests).toBe(0);
 });

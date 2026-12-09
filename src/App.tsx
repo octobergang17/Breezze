@@ -359,6 +359,18 @@ export function App() {
   const [offlineRevision,setOfflineRevision] = useState(0);
   const [offlineLoading,setOfflineLoading] = useState(false);
   const [offlineBusy,setOfflineBusy] = useState(false);
+  const offlineOperation=useRef<symbol|null>(null);
+  function beginOfflineOperation(){
+    if(offlineOperation.current!==null)return null;
+    const ticket=Symbol();
+    offlineOperation.current=ticket;
+    setOfflineBusy(true);setOfflineError(null);
+    return ticket;
+  }
+  function finishOfflineOperation(ticket:symbol){
+    if(offlineOperation.current!==ticket)return;
+    offlineOperation.current=null;setOfflineBusy(false);
+  }
   const [offlineError,setOfflineError] = useState<string|null>(null);
   useEffect(()=>{
     let alive=true;
@@ -1166,22 +1178,25 @@ export function App() {
       artist:entry.artist,artwork:null};
   }
   async function importOfflineFile(file:File) {
-    if(offlineBusy)return;
-    setOfflineBusy(true);setOfflineError(null);
+    const ticket=beginOfflineOperation();
+    if(!ticket)return;
     try{
       await importLocalMedia(file,profile.id);
-      setOfflineRevision(value=>value+1);
+      if(offlineOperation.current===ticket)setOfflineRevision(value=>value+1);
     }catch(problem){
-      setOfflineError(problem instanceof Error?problem.message:"Offline import failed.");
-    }finally{setOfflineBusy(false)}
+      if(offlineOperation.current===ticket)setOfflineError(problem instanceof Error?problem.message:"Offline import failed.");
+    }finally{finishOfflineOperation(ticket)}
   }
   async function deleteOfflineFile(entry:OfflineMediaEntry) {
+    if(offlineOperation.current!==null||entry.ownerProfileId!==profile.id)return;
     if(!window.confirm("Permanently remove this local file from this device?"))return;
+    const ticket=beginOfflineOperation();
+    if(!ticket)return;
     const deletingRequestId=requestSeq.current;
-    setOfflineBusy(true);setOfflineError(null);
     try{
       await removeLocalMedia(entry.id,profile.id);
       checkpointWriter.complete(profile.id,entry.id);
+      if(offlineOperation.current!==ticket)return;
       setSavedPlayback(snapshot=>snapshot?.track.id===entry.id?null:snapshot);
       setQueue(current=>current.filter(track=>track.id!==entry.id));
       if(active?.id===entry.id&&requestSeq.current===deletingRequestId){
@@ -1198,20 +1213,23 @@ export function App() {
       }
       setOfflineRevision(value=>value+1);
     }catch(problem){
-      setOfflineError(problem instanceof Error?problem.message:"Offline delete failed.");
-    }finally{setOfflineBusy(false)}
+      if(offlineOperation.current===ticket)setOfflineError(problem instanceof Error?problem.message:"Offline delete failed.");
+    }finally{finishOfflineOperation(ticket)}
   }
   function playOfflineFile(entry:OfflineMediaEntry) {
-    const tracks=offlineEntries.map(offlineTrack);
+    if(entry.ownerProfileId!==profile.id||offlineOperation.current!==null)return;
+    const tracks=offlineEntries.filter(item=>item.ownerProfileId===profile.id).map(offlineTrack);
     void play(offlineTrack(entry),0,false,tracks);
   }
   async function exportOfflineFile(entry:OfflineMediaEntry) {
     // Only export the original media explicitly imported into this profile.
     // Never turn a ytmusicapi metadata result or video URL into a download.
-    if(offlineBusy)return;
-    setOfflineBusy(true);setOfflineError(null);
+    if(entry.ownerProfileId!==profile.id)return;
+    const ticket=beginOfflineOperation();
+    if(!ticket)return;
     try {
       const saved=await openLocalMedia(entry.id,profile.id);
+      if(offlineOperation.current!==ticket)return;
       const suffix:Record<string,string>={
         "audio/mpeg":".mp3","audio/mp4":".m4a","audio/x-m4a":".m4a",
         "audio/ogg":".ogg","audio/webm":".webm","audio/wav":".wav",
@@ -1230,8 +1248,8 @@ export function App() {
         window.setTimeout(()=>URL.revokeObjectURL(objectUrl),30_000);
       }
     }catch(problem){
-      setOfflineError(problem instanceof Error?problem.message:"Local copy export failed.");
-    }finally{setOfflineBusy(false)}
+      if(offlineOperation.current===ticket)setOfflineError(problem instanceof Error?problem.message:"Local copy export failed.");
+    }finally{finishOfflineOperation(ticket)}
   }
   async function startSongRadio() {
     if(!active||isOfflineMediaId(active.id)||isIndependentAudioRecording(active.id)||radioLoading)return;
@@ -1652,6 +1670,7 @@ export function App() {
     setSampleError(null);setSampleLoading(false);setCategory("songs");setSearchProvider("all");setPublicDomainOnly(false);setPlaylistPicker(null);
     setSelectedPlaylist(null);setRenameValue("");setNewPlaylistName("");setOnboardName("");
     setNewProfileName("");setLibraryFilter("");setLibrarySort("default");setEditProfileName("");setDetailTarget(null);setDetailError(null);setProviderPlaylistDetail(null);
+    offlineOperation.current=null;setOfflineBusy(false);
     setOfflineEntries([]);setOfflineError(null);setArtistMoreLoading(null);
     pairedModes.current=null;radioQueueOverrideRef.current=false;
     recapMeter.current=new RecapMeter();recapTrack.current=null;recapContext.current=undefined;
