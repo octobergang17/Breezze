@@ -38,7 +38,7 @@ import { PlaybackDiagnosticsPanel } from "./ui/PlaybackDiagnosticsPanel";
 import { GatewayDiagnostics } from "./ui/GatewayDiagnostics";
 import { OfflineLibraryPanel } from "./offline/OfflineLibraryPanel";
 import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
-  removeLocalMedia, type OfflineMediaEntry } from "./offline/offlineMedia";
+  removeLocalMedia, removeProfileLocalMedia, type OfflineMediaEntry } from "./offline/offlineMedia";
 import { selectPlatformShell } from "./domain/platformShell";
 import { bindPlaybackCheckpointLifecycle, loadPlaybackCheckpoint, PlaybackCheckpointWriter } from "./domain/playbackResume";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
@@ -1677,7 +1677,19 @@ export function App() {
     setLibrary(snapshot);switchPage("home");
   }
   function changeProfile(id: string) {
-    if(id!==library.activeId) activateLibrary(switchLocalProfile(library,id));
+    if(offlineOperation.current===null&&id!==library.activeId) activateLibrary(switchLocalProfile(library,id));
+  }
+  async function removeCurrentProfile(){
+    if(offlineOperation.current!==null||library.profiles.length<=1)return;
+    if(!window.confirm("Remove "+profile.name+" and its library, including imported audio and video, from this device?"))return;
+    const ticket=beginOfflineOperation();
+    if(!ticket)return;
+    try{
+      await removeProfileLocalMedia(profile.id);
+      if(offlineOperation.current===ticket)activateLibrary(removeLocalProfile(library,profile.id));
+    }catch(problem){
+      if(offlineOperation.current===ticket)setOfflineError(problem instanceof Error?problem.message:"Could not remove profile media. Try again.");
+    }finally{finishOfflineOperation(ticket)}
   }
   function beginDetail(card:CatalogCard,remember:boolean) {
     if(!onDetailPage){setDetailOrigin(page);detailTrail.current=[];detailLibraryOrigin.current={view:libraryView,playlist:selectedPlaylist};}
@@ -2561,20 +2573,20 @@ export function App() {
         <section id="profile-switch" className="setting-group" hidden={settingsView!=="profile-switch"}><h3>Switch profile</h3>
           <p>Choose who’s listening on this device.</p>
           <div className="profile-list">{library.profiles.map(p=><button type="button" key={p.id}
-            className={p.id===profile.id?"active-profile":""} aria-pressed={p.id===profile.id} onClick={()=>changeProfile(p.id)}>
+            className={p.id===profile.id?"active-profile":""} aria-pressed={p.id===profile.id} disabled={offlineBusy} onClick={()=>changeProfile(p.id)}>
             <Glyph name="account-switch"/>{p.name}{p.id===profile.id?" · Current":""}</button>)}</div>
-          <form onSubmit={event=>{event.preventDefault();if(newProfileName.trim()&&library.profiles.length<5) {
+          <form onSubmit={event=>{event.preventDefault();if(offlineOperation.current===null&&newProfileName.trim()&&library.profiles.length<5) {
             activateLibrary(addLocalProfile(library,newProfileName));
           }}} className="create-inline">
             <label htmlFor="profile-create">New local profile (up to 5)</label>
             <div><input id="profile-create" maxLength={40} value={newProfileName}
               onChange={e=>setNewProfileName(e.target.value)} placeholder="Profile name"/>
-              <button type="submit" className="action" disabled={library.profiles.length>=5||!newProfileName.trim()}>
+              <button type="submit" className="action" disabled={offlineBusy||library.profiles.length>=5||!newProfileName.trim()}>
                 <Glyph name="plus"/> Add</button></div>
           </form>
-          {library.profiles.length>1&&<button className="danger-action" type="button"
-            onClick={()=>{if(window.confirm("Remove "+profile.name+" and its library from this device?"))
-              activateLibrary(removeLocalProfile(library,profile.id));}}>
+          {offlineError&&<p role="alert">{offlineError}</p>}
+          {library.profiles.length>1&&<button className="danger-action" type="button" disabled={offlineBusy}
+            onClick={()=>void removeCurrentProfile()}>
             Remove current local profile</button>}
         </section>
         <section id="profile-preferences" className="setting-group" hidden={settingsView!=="profile-preferences"}><h3>Music preferences</h3>
