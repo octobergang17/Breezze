@@ -713,3 +713,30 @@ test("fallback player panels retain keyboard focus and restore the trigger",asyn
   }
   await page.keyboard.press("Escape");await expect(queue).toHaveCount(0);await expect(trigger).toBeFocused();
 });
+
+
+test("original BitChord glass switch changes and persists Breezze preferences",async({page})=>{
+  await page.setViewportSize({width:1280,height:850});
+  await installMockCatalog(page);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  const openPlayback=async()=>{
+    await page.getByRole("button",{name:"Open profile and settings"}).click();
+    await page.getByRole("navigation",{name:"Settings sections"}).getByRole("button",{name:"Playback & appearance",exact:true}).click();
+  };
+  await openPlayback();
+  const row=page.locator("#profile-playback .setting-row").filter({hasText:"Reduce animations"});
+  const checkbox=row.getByRole("checkbox");
+  await expect(row.locator(".breezze-upstream-switch .rounded-pill")).toHaveCount(2);
+  const before=await checkbox.isChecked();
+  await row.getByText("Reduce animations",{exact:true}).click();
+  await expect(checkbox).toBeChecked({checked:!before});
+  await checkbox.focus();
+  await page.keyboard.press("Space");
+  await expect(checkbox).toBeChecked({checked:before});
+  await row.getByText("Reduce animations",{exact:true}).click();
+  await expect(checkbox).toBeChecked({checked:!before});
+  await page.reload();
+  await openPlayback();
+  await expect(checkbox).toBeChecked({checked:!before});
+});
