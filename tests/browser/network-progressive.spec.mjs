@@ -1,6 +1,6 @@
 import {test,expect} from "@playwright/test";
 
-test("authenticated WebDAV audio above 16 MiB uses bounded ranges via the private worker",async({page})=>{
+test("authenticated WebDAV audio with split properties above 16 MiB uses bounded ranges via the private worker",async({page})=>{
   const size=18*1024*1024;
   const header=Buffer.alloc(44);
   header.write("RIFF",0);header.writeUInt32LE(size-8,4);header.write("WAVEfmt ",8);
@@ -26,7 +26,7 @@ test("authenticated WebDAV audio above 16 MiB uses bounded ranges via the privat
     if(request.method()==="OPTIONS")return route.fulfill({status:204,headers:cors});
     expect(request.headers().authorization).toBe("Basic dXNlcjpwYXNz");
     if(request.method()==="PROPFIND")return route.fulfill({status:207,headers:{...cors,"Content-Type":"application/xml"},body:
-      '<d:multistatus xmlns:d="DAV:"><d:response><d:href>/music/Long.wav</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>'+size+'</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>'});
+      '<d:multistatus xmlns:d="DAV:"><d:response><d:href>/music/Long.wav</d:href><d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat><d:propstat><d:prop><d:getcontentlength>1</d:getcontentlength></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat><d:propstat><d:prop><d:getcontentlength>'+size+'</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>'});
     const match=/^bytes=(\d+)-(\d+)$/.exec(request.headers().range??"");
     if(!match){fullGets++;return route.fulfill({status:400,headers:cors});}
     const start=Number(match[1]),end=Number(match[2]);
