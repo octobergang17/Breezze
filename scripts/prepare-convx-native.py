@@ -54,6 +54,18 @@ def prepare(target):
     colors = target / TOKENS / "ui/ios/foundation/IosColors.kt"
     replace_once(colors, "import androidx.compose.ui.graphics.Color\n", "import androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.graphics.luminance\n")
     replace_once(colors, "val onAccent: Color get() = Color.White", "val onAccent: Color get() = if (accent.luminance() > 0.179f) Color.Black else Color.White")
+    # OLED is the initial setting, not a broken/dead appearance switch. All
+    # existing Convx appearance routes remain available.
+    root = target / PKG / "AppRootContent.kt"
+    replace_once(root, "rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.AUTO)", "rememberEnumPreference(DarkModeKey, defaultValue = DarkMode.ON)")
+    replace_once(root, "rememberPreference(PureBlackKey, defaultValue = false)", "rememberPreference(PureBlackKey, defaultValue = true)")
+    settings = target / PKG / "ui/screens/settings"
+    replace_once(settings / "ThemeScreen.kt", "rememberEnumPreference(DarkModeKey, DarkMode.AUTO)", "rememberEnumPreference(DarkModeKey, DarkMode.ON)")
+    for screen in ("ThemeScreen.kt", "AppearanceAdvancedSettings.kt"):
+        replace_once(settings / screen, "rememberPreference(PureBlackKey, defaultValue = false)", "rememberPreference(PureBlackKey, defaultValue = true)")
+    vm = target / PKG / "viewmodels/ThemeViewModel.kt"
+    replace_once(vm, "MutableStateFlow(DarkMode.AUTO)", "MutableStateFlow(DarkMode.ON)")
+    replace_once(vm, "private val _pureBlack = MutableStateFlow(false)", "private val _pureBlack = MutableStateFlow(true)")
     res = target / APP / "res"
     paths = ET.parse(ROOT / "public/brand/breezze-symbol-white.svg").getroot().findall("{http://www.w3.org/2000/svg}path")
     if not paths:
