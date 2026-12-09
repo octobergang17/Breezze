@@ -344,13 +344,9 @@ export function summarizeRecap(rows: RecapEntry[], year: number) {
     >((a, r) => (!a || r.firstAt < a.firstAt ? r : a), undefined);
   const topShare =
     topArtists[0]?.[1] / Math.max(1, seconds - podcastSeconds) || 0;
-  const repeatShare =
-    1 -
-    topTracks.length /
-      Math.max(
-        1,
-        topTracks.reduce((a, r) => a + r.plays, 0),
-      );
+  const qualifyingSongPlays = topTracks.reduce((a, r) => a + r.plays, 0);
+  const repeatShare = qualifyingSongPlays > 0
+    ? 1 - topTracks.length / qualifyingSongPlays : 0;
   const identity =
     topShare >= 0.5
       ? { name: "The Devoted", detail: "One artist kept bringing you home." }

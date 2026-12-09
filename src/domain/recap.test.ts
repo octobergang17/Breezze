@@ -344,3 +344,26 @@ test("Recap daily counters remain reloadable at upper bounds and top track last 
   const later={...entry,day:recapDay(at+86400000),firstAt:at+86400000,lastAt:at+86460000};
   const s=summarizeRecap([entry,later],year);assert.equal(s.topTracks[0].lastAt,later.lastAt);
 });
+
+
+test("no qualifying song plays means zero repeat share, including podcast-only listening",()=>{
+  for(const rows of [[],[{...entry,seconds:5,plays:0}],
+    [{...entry,track:{...track,recordingKind:"episode" as const}}]]){
+    const summary=summarizeRecap(rows,year);
+    assert.equal(summary.repeatShare,0);
+    assert.equal(summary.topTracks.length,0);
+    assert.notEqual(summary.identity.name,"The Repeat Romantic");
+  }
+  assert.equal(summarizeRecap([entry],year).repeatShare,0.5);
+});
+
+test("qualifying play at exactly midnight is retained in the preceding year's final interval",()=>{
+  const midnight=new Date(year,0,1).getTime();
+  const state=recordRecap(library(),"one",track,{
+    seconds:1,plays:1,firstAt:midnight-30000,from:midnight-1000,
+  },midnight);
+  const rows=currentProfile(state).recap!;
+  assert.equal(summarizeRecap(rows,year-1).seconds,1);
+  assert.equal(summarizeRecap(rows,year-1).plays,1);
+  assert.equal(summarizeRecap(rows,year).plays,0);
+});
