@@ -3,6 +3,7 @@ import {useListenTogether} from "./ui/useListenTogether";
 import {ListenTogetherPanel} from "./ui/ListenTogetherPanel";
 import {shareableTrack} from "./domain/listenTogether";
 import { LoadingCards, LoadingDetail, LoadingRows, LoadingShelves } from "./ui/LoadingSkeleton";
+import { LiquidSwitch } from "../upstream/bit_chord/web/app/src/components/LiquidSwitch";
 import { PlayerPanel } from "./ui/PlayerPanel";
 import { PlaybackTimebar } from "./ui/PlaybackTimebar";
 import { SyncedLyrics } from "./ui/SyncedLyrics";
@@ -2625,12 +2626,12 @@ export function App() {
             ["reduceMotion","Reduce animations","Minimize transitions and effects"],
           ] as const).map(([key,title,help])=><label key={key} className="setting-row">
             <span><strong>{title}</strong><small>{help}</small></span>
-            <input type="checkbox" checked={profile.preferences[key]}
-              onChange={e=>apply(l=>setPreference(l,key,e.target.checked))}/>
+            <span className="breezze-upstream-switch"><LiquidSwitch checked={profile.preferences[key]}
+              onChange={checked=>apply(l=>setPreference(l,key,checked))}/></span>
           </label>)}
         </section>
         <section id="profile-privacy" className="setting-group" hidden={settingsView!=="profile-privacy"}><h3>Privacy & activity</h3>
-          {([["historyEnabled","Save listening history","Keep local listening history and a resume point after playback starts"],["notificationsEnabled","Local activity notifications","Show playlist and follow events inside Breezze"]] as const).map(([key,title,help])=><label key={key} className="setting-row"><span><strong>{title}</strong><small>{help}</small></span><input type="checkbox" checked={profile.preferences[key]} onChange={e=>{if(key==="historyEnabled"){recapMeter.current=new RecapMeter();if(!e.target.checked)clearSavedPlayback();}apply(l=>setPreference(l,key,e.target.checked));}}/></label>)}
+          {([["historyEnabled","Save listening history","Keep local listening history and a resume point after playback starts"],["notificationsEnabled","Local activity notifications","Show playlist and follow events inside Breezze"]] as const).map(([key,title,help])=><label key={key} className="setting-row"><span><strong>{title}</strong><small>{help}</small></span><span className="breezze-upstream-switch"><LiquidSwitch checked={profile.preferences[key]} onChange={checked=>{if(key==="historyEnabled"){recapMeter.current=new RecapMeter();if(!checked)clearSavedPlayback();}apply(l=>setPreference(l,key,checked));}}/></span></label>)}
           <div className="inline-actions"><button type="button" className="action"
             onClick={()=>{if(window.confirm("Clear listening history and the saved resume point for this profile?")){recapMeter.current=new RecapMeter();clearSavedPlayback();apply(l=>clearHistory(l));}}}><Glyph name="trash"/> Clear history</button>
             <button type="button" className="action"
