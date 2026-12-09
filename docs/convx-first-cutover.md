@@ -38,3 +38,7 @@ Run 48308892588 passed BitChord web/backend jobs and shared desktop compilation,
 ## Sixth implementation slice
 
 Run 48309999148 passed BitChord desktop source checks on all three OSes, as well as BitChord web/backend. Real design-system tests exposed the old default-red assertion; it now explicitly checks both Breezze monochrome accents and their contrasting foregrounds, retaining all platform metric and contrast checks. The Electron fallback's window, tray and installer identity are rebranded without changing internal IPC protocol identifiers or upstream copyright. CI generates Breezze desktop icons from the original SVG and bundles main/preload/renderer on all three systems. This does not package or distribute the app, migrate previous desktop data, or approve upstream provider credentials. Existing legacy release paths are unchanged.
+
+## Seventh implementation slice
+
+BitChord desktop bundles passed across Windows/macOS/Linux in run 48310847962; these are not installers. Ported the BitChord Android sleep timer's five-minute duration selection and twelve-hour maximum into Convx common playback code, using it in the existing Convx dialog. Added exhaustive duration round-trip and invalid-input tests. The BitChord web fallback now uses the same twelve-hour cap and handles nonfinite durations and unavailable local storage. This is a real shared playback-policy integration, not a claim of complete settings or engine unification. Android runtime acceptance still requires its platform build and device checks.
