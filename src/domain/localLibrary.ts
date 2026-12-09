@@ -325,6 +325,20 @@ export function createPlaylist(library: LocalLibrary, name: string): LocalLibrar
     notices: p.preferences.notificationsEnabled ? [notice("Created playlist " + trimmed), ...p.notices].slice(0, 100) : p.notices,
   }));
 }
+/** Atomically import a metadata-only playlist without evicting existing saved tracks. */
+export function importPortablePlaylist(library:LocalLibrary,name:string,tracks:readonly LibraryTrack[]):LocalLibrary {
+  const profile=currentProfile(library),title=max(name,80);
+  if(!title||profile.playlists.length>=150||tracks.length>1000)return library;
+  const seen=new Set<string>();
+  const valid=tracks.filter(t=>allowedTrack(t)&&!seen.has(t.id)&&(seen.add(t.id),true)).map(libraryTrack);
+  if(!valid.length)return library;
+  const existing=new Set(profile.savedTracks.map(t=>t.id));
+  const added=valid.filter(t=>!existing.has(t.id));
+  if(profile.savedTracks.length+added.length>1000)return library;
+  return updateActive(library,p=>({...p,playlists:[...p.playlists,{
+    id:generateId(),name:title,trackIds:valid.map(t=>t.id),createdAt:Date.now()
+  }],savedTracks:[...p.savedTracks,...added]}));
+}
 export function createPlaylistFolder(library:LocalLibrary,name:string):LocalLibrary {
   const trimmed=max(name,80),folders=currentProfile(library).folders??[];
   if(!trimmed||folders.length>=50||folders.some(f=>f.name.toLocaleLowerCase()===trimmed.toLocaleLowerCase()))return library;
