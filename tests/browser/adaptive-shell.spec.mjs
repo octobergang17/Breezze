@@ -718,7 +718,9 @@ test("playlist portability works within a 320px viewport and survives reload",as
   await page.setViewportSize({width:320,height:800});
   await installMockCatalog(page);
   await page.goto("/");
-  await page.getByRole("navigation",{name:"Primary"}).getByRole("button",{name:"Library",exact:true}).click();
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await expect(page.locator(".app")).toHaveAttribute("data-shell","mobile");
+  await page.getByRole("navigation",{name:"Mobile navigation"}).getByRole("button",{name:"Library",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Your Library",level:1})).toBeVisible();
   await assertNoDocumentOverflow(page);
   const picker=page.getByLabel("Import Breezze JSPF playlist");
@@ -726,7 +728,7 @@ test("playlist portability works within a 320px viewport and survives reload",as
   const playlist=page.locator(".playlist-grid").getByRole("button",{name:/Portable QA mix/});
   await expect(playlist).toBeVisible();
   await page.reload();
-  await page.getByRole("navigation",{name:"Primary"}).getByRole("button",{name:"Library",exact:true}).click();
+  await page.getByRole("navigation",{name:"Mobile navigation"}).getByRole("button",{name:"Library",exact:true}).click();
   await playlist.click();
   await expect(page.locator(".playlist-detail .track-row")).toContainText("Portable recording");
   await assertNoDocumentOverflow(page);
