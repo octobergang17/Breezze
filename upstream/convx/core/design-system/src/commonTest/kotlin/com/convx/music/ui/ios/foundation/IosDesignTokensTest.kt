@@ -20,8 +20,12 @@ class IosDesignTokensTest {
 
         assertEquals(Color.White, light.systemBackground)
         assertEquals(Color.Black, dark.systemBackground)
-        assertEquals(ConvxDesignTokens.Colors.AccentRed, light.accent)
-        assertEquals(ConvxDesignTokens.Colors.AccentRed, dark.accent)
+        assertEquals(ConvxDesignTokens.Colors.BrandAccentLight, light.accent)
+        assertEquals(Color.Black, light.accent)
+        assertEquals(Color.White, light.onAccent)
+        assertEquals(ConvxDesignTokens.Colors.BrandAccentDark, dark.accent)
+        assertEquals(Color.White, dark.accent)
+        assertEquals(Color.Black, dark.onAccent)
         assertEquals(44f, IosMetrics.ListRowHeight.value)
         assertEquals(26f, IosMetrics.GroupedCornerRadius.value)
     }

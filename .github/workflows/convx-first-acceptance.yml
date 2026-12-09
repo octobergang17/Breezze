@@ -154,3 +154,11 @@ jobs:
         run: corepack pnpm@12.11.2 --filter @bitchord/desktop typecheck
       - working-directory: upstream/bit_chord/web
         run: corepack pnpm@12.11.2 --filter @bitchord/desktop test
+      - name: Generate desktop icons from original Breezze mark
+        working-directory: upstream/bit_chord/web
+        run: corepack pnpm@12.11.2 --filter @bitchord/desktop icon
+      - name: Bundle desktop process, preload and renderer (no packaging or signing)
+        working-directory: upstream/bit_chord/web
+        env:
+          VITE_PARTY_SERVER_URL: http://127.0.0.1:8787
+        run: corepack pnpm@12.11.2 --filter @bitchord/desktop build:app

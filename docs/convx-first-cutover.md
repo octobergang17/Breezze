@@ -34,3 +34,7 @@ The imported web fallback's aggregate listener-count telemetry is now opt-in and
 ## Fifth implementation slice
 
 Run 48308892588 passed BitChord web/backend jobs and shared desktop compilation, but `:shared:desktopTest` reported NO-SOURCE. The Android build reached AAR metadata checking and failed because 15 dependencies require API 37. Do not disable dependency metadata validation or claim API 36 is a release build. Added real domain/design desktop tests with an executed-test report gate, Breezze palette regressions, iOS simulator framework linkage and desktop fallback source checks across Windows/macOS/Linux. These checks are not installers, physical device acceptance, or proof of unified playback.
+
+## Sixth implementation slice
+
+Run 48309999148 passed BitChord desktop source checks on all three OSes, as well as BitChord web/backend. Real design-system tests exposed the old default-red assertion; it now explicitly checks both Breezze monochrome accents and their contrasting foregrounds, retaining all platform metric and contrast checks. The Electron fallback's window, tray and installer identity are rebranded without changing internal IPC protocol identifiers or upstream copyright. CI generates Breezze desktop icons from the original SVG and bundles main/preload/renderer on all three systems. This does not package or distribute the app, migrate previous desktop data, or approve upstream provider credentials. Existing legacy release paths are unchanged.
