@@ -19,7 +19,7 @@ export function useEqualizerPreferences(profileId:string){
 export function EqualizerPreferences({settings,update}:{settings:EqualizerSettings;update:(value:EqualizerSettings)=>void}){
   const preset=matchingPreset(settings.bands);
   return <section className="setting-group" aria-label="Audio equalizer">
-    <h3>Equalizer</h3>
+    <h3>10-band equalizer</h3>
     <p>Shape the sound of your next local audio recording. Remote catalog streams remain unchanged. Settings are saved on this device for this profile.</p>
     <label className="setting-row"><span>Enable equalizer</span><input type="checkbox" checked={settings.enabled} onChange={event=>update({...settings,enabled:event.target.checked})}/></label>
     <label className="setting-row"><span>Equalizer preset</span><select value={preset} disabled={!settings.enabled} onChange={event=>{
