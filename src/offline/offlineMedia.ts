@@ -169,3 +169,28 @@ export async function removeLocalMedia(id:string,ownerProfileId:string):Promise<
     });
   });
 }
+
+/** Delete a profile's local media and metadata together, without loading media bytes. */
+export async function removeProfileLocalMedia(ownerProfileId:string):Promise<void>{
+  if(!ownerProfileId)throw new Error("Choose a valid local profile first.");
+  await inDatabase(async db=>{
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction([ENTRY_STORE,BLOB_STORE],"readwrite");
+      const entries=tx.objectStore(ENTRY_STORE);
+      const media=tx.objectStore(BLOB_STORE);
+      const request=entries.openCursor();
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error||new Error("Could not remove profile media."));
+      request.onsuccess=()=>{
+        const cursor=request.result;
+        if(!cursor)return;
+        const value=cursor.value;
+        if(value&&typeof value==="object"&&value.ownerProfileId===ownerProfileId){
+          media.delete(cursor.primaryKey);
+          cursor.delete();
+        }
+        cursor.continue();
+      };
+    });
+  });
+}
