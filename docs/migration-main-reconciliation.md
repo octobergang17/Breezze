@@ -1,9 +1,10 @@
 # Main reconciliation
 
-Main changes through dd2cf5929e2157fd967bb904a660e54c6c857ddb are reconciled into the Convx replacement.
+Main changes through 1411cd2d65d9a6e8330819b7ae16863bfe7ee147 are accounted for on the Convx replacement branch.
 
-- PR #131: retain the Trivy filesystem/dependency/secret scan and CodeQL SARIF v4 upload verbatim. New source must pass this gate.
-- PR #193: retain the intentional deletion of the retired React HomeSections and its old browser test suite. Do not reintroduce the old shell. The native replacement must separately demonstrate unique playlist artwork when distinct artwork is available and correct pagination/navigation; these regressions are not automatically carried forward by the merge.
-- PR #190: separate legacy playlist portability repair remains pending fresh CI; new clients need their own portability acceptance.
+- PR #131: retain Trivy filesystem/dependency/secret scanning and SARIF upload.
+- PR #193: retain intentional deletion of retired React HomeSections. Unique playlist artwork, pagination and navigation still require replacement-client acceptance.
+- PR #190: main now contains the legacy playlist portability implementation. Port its bounded metadata-only JSPF/CSV format and provider-qualified ID validation to the existing shared Kotlin library domain. The new codec has common tests for round trips, invalid IDs, duplicates, limits and spreadsheet formula protection. This is not a completed UI or database import: each client must wire file selection, catalog identity matching and atomic profile-scoped persistence before claiming feature parity.
+- Recent legacy React dependency and workflow changes remain in main history. They are not copied into the replacement Gradle runtime; release/deployment checks must be replaced with equivalent verified platform gates.
 
-This reconciliation is not a release sign-off.
+This is a migration reconciliation, not a release sign-off. Do not merge into main until platform, feature and production acceptance requirements are satisfied.
