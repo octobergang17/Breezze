@@ -26,6 +26,9 @@ kotlin {
     }
 
     sourceSets {
+        // JVM-only upstream matcher; Android and desktop compile the same implementation.
+        named("androidMain") { kotlin.srcDir("src/jvmSharedMain/kotlin") }
+        named("desktopMain") { kotlin.srcDir("src/jvmSharedMain/kotlin") }
         commonMain.dependencies {
             implementation(libs.kotlinx.atomicfu)
             api(libs.kotlinx.coroutines.core)

@@ -46,3 +46,7 @@ BitChord desktop bundles passed across Windows/macOS/Linux in run 48310847962; t
 ## Eighth implementation slice
 
 Ported BitChord's unmetered download preference to Convx's existing Downloads settings group and Media3 DownloadManager. The default protects metered connections, including metered Wi-Fi; enabling cellular downloads remains the user's choice. Initial requirements are set before the persisted preference loads, and live changes are delivered on the manager's application looper. This affects manager-controlled media downloads, not all artwork/cache/background traffic. Added native unit tests for both requirement masks. Android build/device acceptance and network-transition verification are still required.
+
+## Ninth implementation slice
+
+Imported BitChord's original shared JVM TrackMatcher source with a minimal metadata DTO and namespace adaptation into Convx's Android/desktop playback module. A conservative automatic-substitution facade checks shared artist, parsed title/version identity and a five-second duration tolerance, and is wired into both existing Convx Tidal and JioSaavn match checks instead of loose substring matching. Missing duration or uncorroborated identity is a source miss, not authorization to play a different recording. Regression tests cover accents, packaging, alternate versions, wrong artist and missing or divergent duration. This is a matcher integration, not provider authorization, live commercial playback proof, or the iOS matching implementation; Android acceptance remains SDK-blocked.
