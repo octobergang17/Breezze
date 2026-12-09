@@ -7,6 +7,7 @@ package com.convx.music.ui.ios.foundation
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.convx.music.designsystem.ConvxDesignTokens
 
 /**
@@ -72,7 +73,7 @@ data class IosColors(
     val accent: Color,
 ) {
     /** The colour a filled control should draw its label in, over [accent]. */
-    val onAccent: Color get() = Color.White
+    val onAccent: Color get() = if (accent.luminance() > 0.179f) Color.Black else Color.White
 }
 
 fun lightIosColors(accent: Color = ConvxDesignTokens.Colors.AccentRed): IosColors = IosColors(

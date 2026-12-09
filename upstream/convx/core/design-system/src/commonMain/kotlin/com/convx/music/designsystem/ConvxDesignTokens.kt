@@ -7,8 +7,8 @@ import androidx.compose.ui.unit.sp
 /** Brand, layout, type, and glass defaults shared by Convx clients. */
 object ConvxDesignTokens {
     object Colors {
-        val AccentRed = Color(0xFFFA2D48)
-        val Background = Color(0xFF121212)
+        val AccentRed = Color(0xFFFFFFFF) // Breezze monochrome interaction accent; retain upstream API name.
+        val Background = Color(0xFF000000)
         val BackgroundElevated = Color(0xFF1A1A1A)
         val Card = Color(0xFF1C1C1E)
         val CardSecondary = Color(0xFF2C2C2E)

@@ -1,10 +1,4 @@
 package com.convx.music.data.settings
 
-/**
- * Snapshot of the two items surrounding a transition, so the UI can
- * display analysis progress without polling the analyzer.
- */
-data class SmartAnalysis(
-    val current: TrackAnalysisState = TrackAnalysisState.WAITING,
-    val next: TrackAnalysisState = TrackAnalysisState.WAITING,
-)
+// Both sides of a transition share the original BitChord model.
+typealias SmartAnalysis = com.music.bitchord.data.settings.SmartAnalysis

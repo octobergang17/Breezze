@@ -1,0 +1,40 @@
+name: Convx source-based Android integration
+on:
+  pull_request:
+    paths:
+      - 'upstream/convx/**'
+      - '.github/workflows/convx-source-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Verify exact BitChord settings source
+        run: cmp upstream/bit_chord/shared/src/commonMain/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt upstream/convx/app/src/main/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt
+      - name: Prepare Android toolchain
+        run: |
+          sdkmanager 'platforms;android-37' 'build-tools;36.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
+          fi
+      - name: Compile the actual Convx Android app and run original-model linkage test
+        working-directory: upstream/convx
+        run: |
+          bash gradlew :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --tests com.convx.music.data.settings.BitChordSettingsLinkageTest --no-configuration-cache --console=plain
