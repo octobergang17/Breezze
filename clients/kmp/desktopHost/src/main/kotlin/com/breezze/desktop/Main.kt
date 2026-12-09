@@ -2,6 +2,8 @@ package com.breezze.desktop
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.MenuBar
+import java.awt.FileDialog
 import androidx.compose.ui.window.application
 import androidx.room.Room
 import com.convx.music.account.SecureSessionStore
@@ -64,6 +66,19 @@ fun main() {
                     val resolver = koinInject<AudioStreamResolver>()
                     val playback = remember(resolver) { DesktopPlaybackTransport(resolver) }
                     DisposableEffect(playback) { onDispose { playback.release() } }
+                    MenuBar {
+                        Menu("File") {
+                            Item("Open local audio…", onClick = {
+                                val dialog = FileDialog(window, "Open local audio", FileDialog.LOAD)
+                                try {
+                                    dialog.isVisible = true
+                                    dialog.files.firstOrNull()?.let { playback.playLocalFile(it.toPath()) }
+                                } finally {
+                                    dialog.dispose()
+                                }
+                            })
+                        }
+                    }
                     ConvxMusicClientShell(
                         accountSubtitle = "Guest",
                         accountActionLabel = "Sign-in unavailable",

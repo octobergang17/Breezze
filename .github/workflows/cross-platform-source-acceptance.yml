@@ -29,7 +29,7 @@ jobs:
           cache-read-only: true
       - name: Test original Convx shared modules
         shell: bash
-        run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :catalog-core:desktopTest :playback-core:desktopTest :account-core:desktopTest :shared:desktopTest :desktopHost:compileKotlin --no-configuration-cache --console=plain
+        run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :catalog-core:desktopTest :playback-core:desktopTest :account-core:desktopTest :shared:desktopTest :desktopHost:test :desktopHost:compileKotlin --no-configuration-cache --console=plain
   integration-contracts:
     name: Persistence, provider and synchronization contracts
     runs-on: ubuntu-latest

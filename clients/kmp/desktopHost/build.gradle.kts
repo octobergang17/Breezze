@@ -13,6 +13,7 @@ val fxPlatform = when {
     else -> error("Unsupported desktop OS: $os")
 }
 dependencies {
+    testImplementation(kotlin("test-junit"))
     implementation(compose.desktop.currentOs)
     implementation(project(":catalog-presentation"))
     implementation(project(":account-core"))

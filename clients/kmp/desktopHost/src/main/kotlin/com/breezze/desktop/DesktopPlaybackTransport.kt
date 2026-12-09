@@ -13,6 +13,11 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** Platform media transport, using Convx's original resolver, queue navigator and playback models. */
 internal class DesktopPlaybackTransport(private val resolver: AudioStreamResolver) : PlaybackController {
+    private val localAudio = SelectedLocalAudio()
+    fun playLocalFile(file: java.nio.file.Path) {
+        val track = localAudio.register(file) ?: return
+        playTrack(track)
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val generation = AtomicLong()
     private var resolveJob: Job? = null
@@ -72,12 +77,16 @@ internal class DesktopPlaybackTransport(private val resolver: AudioStreamResolve
             durationMs = track.durationMs, errorMessage = null, audioOutput = null)
         publish()
         resolveJob = scope.launch {
-            val stream = try { resolver.resolve(track).getOrThrow() }
+            val stream = try {
+                if (track.providerId == SelectedLocalAudio.PROVIDER_ID) {
+                    localAudio.resolve(track) ?: error("Local file not selected or unavailable")
+                } else resolver.resolve(track).getOrThrow()
+            }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { fail(token, "Audio source could not be resolved"); return@launch }
             if (generation.get() != token) return@launch
             val uri = runCatching { URI(stream.url) }.getOrNull()
-            if (uri == null || uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null) {
+            if (uri == null || !localAudio.permits(track, uri)) {
                 fail(token, "Unsupported desktop audio source"); return@launch
             }
             fx {
@@ -162,5 +171,5 @@ internal class DesktopPlaybackTransport(private val resolver: AudioStreamResolve
         tracks.subList(size, tracks.size).clear()
         navigator.truncate(size, state.value.shuffleEnabled); publish()
     }
-    override fun release() { invalidate(); scope.cancel() }
+    override fun release() { invalidate(); localAudio.clear(); scope.cancel() }
 }
