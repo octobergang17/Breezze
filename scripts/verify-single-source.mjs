@@ -20,11 +20,8 @@ function visit(path) {
     // installing, importing or calling their APIs. The old single-source
     // invariant still blocks actual provider implementations everywhere else.
     const capabilityContract = file === "src/domain/sourceCapabilities.ts";
-    // Explicitly reviewed staging adapter; all other source files remain constrained.
-    const publicProviderAdapter = file === "services/ytmusicapi_gateway/audius_public.py";
-    const providerCheckedContents = contents;
-    if (!capabilityContract && !publicProviderAdapter)
-      assert.ok(!pattern.test(providerCheckedContents), "Unsupported provider implementation in: " + file);
+    if (!capabilityContract)
+      assert.ok(!pattern.test(contents), "Unsupported provider implementation in: " + file);
     checked++;
   }
 }
