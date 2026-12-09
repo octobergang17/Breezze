@@ -12,13 +12,18 @@ import java.net.URI
 import java.util.concurrent.atomic.AtomicLong
 
 /** Platform media transport, using Convx's original resolver, queue navigator and playback models. */
-internal class DesktopPlaybackTransport(private val resolver: AudioStreamResolver) : PlaybackController {
+internal class DesktopPlaybackTransport(
+    private val resolver: AudioStreamResolver,
+    private val settings: PlaybackSettingsRepository,
+) : PlaybackController {
     private val localAudio = SelectedLocalAudio()
     fun playLocalFile(file: java.nio.file.Path) {
         val track = localAudio.register(file) ?: return
         playTrack(track)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    override val sleepTimer = PlaybackSleepTimer(scope, { System.nanoTime() / 1_000_000L }, ::pause)
+    @Volatile private var volume = 1.0
     private val generation = AtomicLong()
     private var resolveJob: Job? = null
     private var player: MediaPlayer? = null // JavaFX thread only
@@ -29,6 +34,16 @@ internal class DesktopPlaybackTransport(private val resolver: AudioStreamResolve
     private val queue = MutableStateFlow(PlaybackQueueSnapshot.EMPTY)
     override val playbackSnapshot = state.asStateFlow()
     override val queueSnapshot = queue.asStateFlow()
+
+    init {
+        scope.launch {
+            settings.observeSettings().collect { preferences ->
+                val nextVolume = preferences.normalized().volume.toDouble()
+                volume = nextVolume
+                fx { player?.volume = nextVolume }
+            }
+        }
+    }
 
     private fun fx(action: () -> Unit) = Platform.runLater { action() }
     private fun publish() {
@@ -95,6 +110,7 @@ internal class DesktopPlaybackTransport(private val resolver: AudioStreamResolve
                     val media = Media(uri.toASCIIString())
                     val next = MediaPlayer(media)
                     player = next
+                    next.volume = volume
                     media.setOnError { fail(token, "Media source unavailable") }
                     next.setOnError { fail(token, "Desktop audio playback failed") }
                     next.setOnReady {
@@ -113,6 +129,10 @@ internal class DesktopPlaybackTransport(private val resolver: AudioStreamResolve
                     }
                     next.setOnEndOfMedia {
                         current(token) {
+                            if (sleepTimer.onTrackEnded()) {
+                                state.value = state.value.copy(phase = PlaybackPhase.ENDED, isPlaying = false, playWhenReady = false)
+                                return@current
+                            }
                             if (state.value.repeatMode == PlaybackRepeatMode.ONE) playQueueItem(this@DesktopPlaybackTransport.index)
                             else {
                                 val following = navigator.nextIndex(this@DesktopPlaybackTransport.index, tracks.size, true, state.value.repeatMode, state.value.shuffleEnabled)
@@ -171,5 +191,5 @@ internal class DesktopPlaybackTransport(private val resolver: AudioStreamResolve
         tracks.subList(size, tracks.size).clear()
         navigator.truncate(size, state.value.shuffleEnabled); publish()
     }
-    override fun release() { invalidate(); localAudio.clear(); scope.cancel() }
+    override fun release() { sleepTimer.release(); invalidate(); localAudio.clear(); scope.cancel() }
 }

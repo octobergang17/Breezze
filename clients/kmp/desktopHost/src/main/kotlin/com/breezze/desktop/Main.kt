@@ -16,6 +16,9 @@ import com.convx.music.library.data.MusicLibraryDatabase
 import com.convx.music.library.data.buildMusicLibraryDatabase
 import com.convx.music.library.data.libraryDataModule
 import com.convx.music.playback.AudioStreamResolver
+import com.convx.music.playback.PlaybackSettingsRepository
+import com.convx.music.playback.presentation.PlaybackSleepTimerSheet
+import kotlinx.coroutines.launch
 import com.convx.music.playback.data.PlaybackSettingsDatabase
 import com.convx.music.playback.data.buildPlaybackSettingsDatabase
 import com.convx.music.playback.data.playbackDataModule
@@ -64,9 +67,23 @@ fun main() {
                         musicAccountPresentationModule, catalogPresentationModule)
                 }) {
                     val resolver = koinInject<AudioStreamResolver>()
-                    val playback = remember(resolver) { DesktopPlaybackTransport(resolver) }
+                    val preferences = koinInject<PlaybackSettingsRepository>()
+                    val playback = remember(resolver, preferences) { DesktopPlaybackTransport(resolver, preferences) }
+                    val timerState by playback.sleepTimer.state.collectAsState()
+                    val currentPlayback by playback.playbackSnapshot.collectAsState()
+                    val currentSettings by preferences.observeSettings().collectAsState(initial = com.convx.music.playback.PlaybackSettings())
+                    val uiScope = rememberCoroutineScope()
+                    var showSleepTimer by remember { mutableStateOf(false) }
                     DisposableEffect(playback) { onDispose { playback.release() } }
                     MenuBar {
+                        Menu("Playback") {
+                            Item("Sleep timer…", onClick = { showSleepTimer = true })
+                            for (level in listOf(0, 25, 50, 75, 100)) {
+                                Item("Volume $level%" + if (currentSettings.volume == level / 100f) " ✓" else "", onClick = {
+                                    uiScope.launch { preferences.updateSettings { it.copy(volume = level / 100f) } }
+                                })
+                            }
+                        }
                         Menu("File") {
                             Item("Open local audio…", onClick = {
                                 val dialog = FileDialog(window, "Open local audio", FileDialog.LOAD)
@@ -85,7 +102,13 @@ fun main() {
                         accountActionEnabled = false,
                         onAccountAction = {},
                     ) { modifier ->
-                        MusicBrowserScreen(playbackController = playback, modifier = modifier)
+                        MusicBrowserScreen(playbackController = playback, modifier = modifier,
+                            isSleepTimerActive = timerState.isActive,
+                            onSleepTimerRequested = { showSleepTimer = true })
+                    }
+                    if (showSleepTimer) {
+                        PlaybackSleepTimerSheet(timer = playback.sleepTimer, playback = currentPlayback,
+                            darkTheme = true, onDismissRequest = { showSleepTimer = false })
                     }
                 }
             }
