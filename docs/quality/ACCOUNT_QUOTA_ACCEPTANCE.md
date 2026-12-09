@@ -1,7 +1,0 @@
-# Account quota and operational acceptance
-
-Signed-in same-origin web clients attach their Supabase access token only to Breezze's relative /api endpoint. The gateway verifies it with the configured Supabase Auth origin (no redirects), then checks a Redis bucket derived from the verified account UUID. The aggregate quota remains in place before identity verification. Unauthenticated preview guests retain the aggregate quota unless BREEZZE_REQUIRE_ACCOUNT=1. The preview still requires its separate Basic Auth password. Do not enable mandatory account mode before email delivery has been verified. Native builds are not covered by this same-origin flow. Per-account defaults: 60/minute, burst 12; no claim of 10,000 provider requests/minute. No token or account identifier is logged.
-
-HTTP 5xx events emit sanitized error codes and request IDs into the existing central hosting stdout/stderr stream. This is server-side error classification, not browser crash tracking or a third-party exception dashboard. Tests exercise two independent gateways and 1000 distinct logical quota buckets with real Redis and a bounded worker pool. This is not a 1000 concurrent live-user load test.
-
-Managed Supabase recovery remains subject to plan: the existing organization is Free. No PITR or paid plan upgrade was authorized. For physical recovery use an isolated restore target and verified backup; never restore over the live user database as a test.

@@ -1,7 +1,0 @@
-# Breezze ingress firewall
-
-The Nginx edge on the protected preview enforces GET/HEAD only, rejects request bodies, encoded path separators/dot traversal/double encoding, dotfiles, sensitive file extensions and common administration probes. Header size, timeouts and a 96-connection per-replica ceiling bound resource consumption. The anonymous health endpoint has its own local 20 requests/sec limit with burst 40. Public fingerprinted static assets remain cacheable; private HTML/API remain no-store and operator-authenticated. The shared Redis quota protects aggregate API calls across replicas. The gateway is bound to loopback and Redis has no public port.
-
-This is an application ingress firewall, not a managed signature-based WAF or a network-layer DDoS appliance. No arbitrary forwarded IP header is trusted; the connection guard is intentionally aggregate per replica. URL rules examine only the path, not search text. Tests exercise prohibited methods, traversal, sensitive paths, request bodies and positive health/auth/cache behavior. Roll back by pinning the previous known-good container commit if legitimate requests are blocked.
-
-Cloudflare WAF requires a controlled domain/zone. The connected account currently has none. Railway Under Attack Mode is an incident-specific challenge, not a substitute for permanent request validation and may disrupt clients and health probes. No DNS or subscription change is included.

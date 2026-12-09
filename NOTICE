@@ -1,89 +1,46 @@
-# Third-party notices and licensing
+Convx bundles source vendored from third-party open-source projects.
 
-Breezze's combined application is distributed under GNU GPL version 3 only (see LICENSE). Previously MIT-covered Breezze code retains its original copyright and license notice in LICENSES/MIT.txt. This does not revoke MIT permissions already granted. Independently licensed third-party dependencies and assets retain their respective terms; this notice does not replace their licenses.
+## Lyrics providers
 
-## BitChord
+The provider clients and lyric parsers in lyrics/.../lyrics/bitchord are
+adapted from BitChord (https://github.com/kushagrasinghx/BitChord),
+Copyright its contributors, licensed under GPL-3.0. See LICENSE.
 
-- src/domain/crossfadeGains.ts: adapted equal-power gain and crossfadeHeadroom from app/src/main/java/com/music/bitchord/playback/CrossfadeController.kt at the pinned revision below; modified for JavaScript bounds. Regression scenarios from CrossfadeHeadroomTest.kt.
+## Flamingo lyrics and player controls
 
-Upstream: https://github.com/kushagrasinghx/BitChord
-Revision: 06b658585891248bb7dafa117000b22540a96673
-License: GPL-3.0. Copyright BitChord contributors.
+The renderer in app/.../ui/component/flamingo and player chrome values
+are adapted from Flamingo (https://github.com/shouryadixitisverycool/Flamingo),
+by Yos-X and contributors, licensed under GPL-3.0. See LICENSE.
 
-- src/domain/playbackRecovery.ts: connection quality request adapted from app/src/main/java/com/music/bitchord/data/sources/SourceResolver.kt, modified 2026-12-07 for Breezze's authorized formats and soft bitrate preference.
+## hig module
 
-- src/domain/audioFormatQuality.ts: conservative adaptation of BitChord web/app/src/addons/format.ts at revision 06b658585891248bb7dafa117000b22540a96673; modified 2026-12-07 to classify only declared codec/MIME evidence and preserve unknowns. GPL-3.0 attribution applies.
+Portions of the `hig/` module are vendored from compose-hig
+(https://github.com/ienground/compose-hig), Copyright (c) IENGROUND of IENLAB
+and prior contributors (Compose Cupertino project, Scott Lanoue), licensed
+under the Apache License, Version 2.0. See hig/LICENSE for the full license
+text and individual file headers for per-file copyright notices.
 
-## Convx
+## Artwork transitions
 
-Upstream: https://github.com/cosmictaserdev-creator/Convx
-Revision: 00377fe3b6ff63dfaa8abb385c6035eb137a596f
-License: GPL-3.0
-Copyright: Convx contributors
+The artwork transition timing in `artwork/` is adapted from MeloX-Android
+(https://github.com/lladlam/MeloX-Android), licensed under GPL-3.0.
+See the repository LICENSE for the license text.
 
-- upstream/convx/tools/network_storage_fixture.py: canonical unmodified development-only fixture from Convx. Original LICENSE and NOTICE are retained at upstream/convx/.
-- src/domain/networkReadWindow.ts: TypeScript adaptation of feature/network-storage/domain/src/commonMain/kotlin/com/convx/storage/playback/ReadWindow.kt; modified 2026-12-07 to enforce JavaScript safe-integer bounds.
-- src/domain/networkReadWindow.test.ts: adapted test scenarios from feature/network-storage/domain/src/commonTest/kotlin/com/convx/storage/NetworkReadWindowTest.kt; modified 2026-12-07 for Node/TypeScript and additional validation.
+## YouTube video discovery
 
-- src/domain/networkLibrary.ts: adapted traversal and media metadata rules from feature/network-storage/domain/src/commonMain/kotlin/com/convx/storage/domain/NetworkLibraryScanner.kt and NetworkMedia.kt; modified 2026-12-07 for TypeScript, strict path validation and bounded queues.
+Official music video matching is adapted from Square
+(https://github.com/Lelonio/Square), licensed under GPL-3.0.
 
-- public/network-media-range.mjs: range response and bounded read-loop adaptation of feature/network-storage/data/src/desktopMain/kotlin/com/convx/storage/data/NetworkMediaHttpServer.kt at 00377fe; modified 2026-12-07 for browser ReadableStream and safe-integer limits.
+## Network storage
 
-See upstream/convx/NOTICE for upstream third-party credits.
+SMB transport retry behavior in network-storage is adapted from BitChord
+(https://github.com/kushagrasinghx/BitChord), Copyright its contributors,
+licensed under GPL-3.0. See LICENSE. Convx retains separate saved-server
+sessions and adds connection ownership checks for concurrent readers.
 
-## Distribution
+## Base project
 
-When conveying compiled application builds, include applicable notices and satisfy GPL-3.0 corresponding-source obligations for the exact build, including relevant build scripts and installation information where required. Distribution-platform terms must not impose incompatible restrictions. The existing release freeze remains active pending acceptance and distribution compliance review. No music rights, service credentials or media redistribution rights are granted by these software licenses.
+Convx was originally built on an open-source GPL-3.0 music player and has since diverged
+completely. It remains licensed under the GNU General Public License v3.0 (see LICENSE).
 
-## Convx rich-sync lyrics
-
-- src/domain/richLyrics.ts: TypeScript adaptation of feature/lyrics/domain/src/commonMain/kotlin/com/convx/music/lyrics/TimedLyricsParser.kt at revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, modified 2026-12-07 for bounded parsing, validation, and source-provided word progress. Tests adapted from TimedLyricsParserTest.kt.
-
-- src/player/equalizer.ts: seven-band layout and sixteen presets from BitChord shared/src/commonMain/kotlin/com/music/bitchord/playback/EqualizerCurve.kt and EqualizerPreset.kt at revision 06b658585891248bb7dafa117000b22540a96673; modified 2026-12-07 for Web Audio biquads, measured frequency-response attenuation, and validated settings. Original BitChord GPL-3.0 attribution applies. No native peak-limiter implementation copied.
-
-## BitChord playback speed reference
-
-Upstream GPL-3.0: https://github.com/kushagrasinghx/BitChord/tree/06b658585891248bb7dafa117000b22540a96673 . The audio speed preference follows its AppSettings.kt playbackSpeed design; independently implemented for Breezze's profile store and HTML media renderer.
-
-## Convx Cupertino motion (Apache-2.0)
-
-Original `CupertinoTween.kt` copied from Convx revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, core/hig/src/commonMain/kotlin/zone/ien/hig/CupertinoTween.kt, with the original Apache-2.0 header in the canonical upstream file and license at upstream/convx/core/hig/LICENSE. Copyright (c) 2023–2024 Compose Cupertino project and open source contributors; (c) 2025 Scott Lanoue; (c) 2026 IENGROUND of IENLAB. The web stylesheet applies the original 400 ms duration and cubic Bézier curve to Breezze cards. No Kotlin runtime or proprietary Apple assets included.
-
-## BitChord backend request sharing
-
-- services/ytmusicapi_gateway/shared_calls.py: adaptation of app/src/main/java/com/music/bitchord/data/sources/module/SharedCalls.kt at revision 06b658585891248bb7dafa117000b22540a96673, GPL-3.0. Copyright BitChord contributors; modified 2026-12-07 for Python HTTP threads, bounded waiters and public metadata only. Completed TTL cache remains separate.
-
-## BitChord approved add-on engine
-
-- services/ytmusicapi_gateway/approved_addon.py: Python adaptation of app/src/main/java/com/music/bitchord/data/sources/addon/AddonClient.kt and AddonModels.kt, upstream revision 06b658585891248bb7dafa117000b22540a96673, GPL-3.0, copyright BitChord contributors. Modified 2026-12-07 for operator-configured authorized progressive audio, exact source IDs, bounded JSON, no redirects, and explicit admission. Does not implement BitChord device authentication, downloaded JavaScript modules or encrypted-media handling.
-
-- services/ytmusicapi_gateway/addon_registry.py: bounded parallel search and independent source registry adapted from BitChord SourceRegistry.kt and web/app/src/addons/resolve.ts at the same revision. No upstream service credentials or authentication code reused.
-
-## BitChord catalog settings and Convx playback time
-
-- services/ytmusicapi_gateway/approved_addon.py: quality negotiation and artwork selection adapted from BitChord AddonClient.kt / AddonModels.kt at revision 06b658585891248bb7dafa117000b22540a96673, GPL-3.0. Modified 2026-12-08 for approved quality tokens, host allowlisting and stereo-only admission.
-- src/ui/PlaybackTimebar.tsx and PlaybackTimebar.css: web adaptation of Convx RollingPlaybackTime.kt at revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f, GPL-3.0; modified 2026-12-08 for HTML range controls, accessible digit labels and reduced motion.
-
-## Imported BitChord progressive stream metadata
-
-- services/ytmusicapi_gateway/approved_addon.py: progressive codec aliases and immersive-mix checks adapted from upstream/bit_chord/web/app/src/addons/models.ts and media.ts (BitChord contributors, GPL-3.0, original revision 06b658585891248bb7dafa117000b22540a96673). No new manifest transport, authentication or proxy behavior is enabled.
-
-## Convx playback error recovery
-
-- src/domain/musicProviderRouter.ts and src/player/YTMusicStreamPlayer.tsx: recovery classification adapted from upstream/convx/app/src/main/kotlin/com/convx/music/playback/PlaybackErrorClassifier.kt at 00377fe3b6ff63dfaa8abb385c6035eb137a596f (GPL-3.0). Modified for browser MediaError, known grant expiry and one exact-ID authorized add-on re-resolution. Browser errors do not reveal HTTP status; explicit access blocks remain terminal for this retry policy.
-
-## BitChord full-recording playback check
-
-- src/domain/catalogDuration.ts and src/player/YTMusicStreamPlayer.tsx: adaptation of the declared-runtime validation approach in upstream/bit_chord/web/app/src/addons/resolve.ts and its player engine (GPL-3.0, revision 06b658585891248bb7dafa117000b22540a96673), implemented for Breezze's exact add-on IDs, bounded catalog runtime and HTML media metadata. This does not establish recording rights or actual audible playback.
-
-## Convx Spine result contract
-
-- services/ytmusicapi_gateway/approved_addon.py: HTTP result mapping adapted from Convx `feature/modules/domain/src/commonMain/kotlin/com/music/spine/ModuleResults.kt` and `com/convx/music/modules/ModuleAudioStreamResolver.kt`, GPL-3.0, revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f. Explicitly configured HTTP result contract only; no native module runtime or protected-source access is enabled.
-
-- services/ytmusicapi_gateway/addon_registry.py: ordered independent resolution adapted from BitChord `web/app/src/addons/resolve.ts` and Convx `ModuleAudioStreamResolver.kt` (original GPL-3.0 revisions above). Breezze restricts automatic alternatives to explicit operator-vetted same-master links.
-
-Queue manual-priority/context preservation adapted from BitChord web/app/src/playback/queue/timeline.ts, revision 06b658585891248bb7dafa117000b22540a96673 (GPL-3.0); artwork layer blending informed by Convx HeroArtwork.kt, revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f (GPL-3.0).
-
-## Convx source-based native migration
-
-Convx Android application source at `upstream/convx` is the native migration base; Breezze changes the original design tokens, foreground mark, default launcher resources and application identifier. BitChord's `shared/src/commonMain/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt` is transferred as the identical Git blob into the Convx Android Kotlin source set, and linked through type aliases in Convx's settings package. Original copyrights and GPL-3.0 terms retained. The existing web release path is unchanged pending build, licensing, authorization, and device acceptance. No upstream credentials or recording rights are transferred.
+Breezze migration: Convx revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f; original source and notices preserved. BitChord TrackAnalysisState.kt (revision 06b658585891248bb7dafa117000b22540a96673) is compiled in the native app and referenced by Convx settings aliases. Breezze brand assets in public/brand. Original Breezze MIT terms retained in LICENSES/MIT.txt. No recording rights or upstream service credentials transferred. Full settings and device acceptance pending.

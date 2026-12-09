@@ -1,0 +1,58 @@
+name: Breezze Convx native acceptance
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Verify source linkage and legacy removal
+        run: |
+          test ! -f package.json
+          test ! -d src
+          test ! -d services/ytmusicapi_gateway
+          cmp upstream/bit_chord/shared/src/commonMain/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt app/src/main/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt
+      - name: Prepare Android toolchain
+        run: |
+          sdkmanager --channel=3 'platforms;android-37' 'build-tools;36.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
+          fi
+      - name: Build and test
+        run: ./gradlew :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --tests com.convx.music.data.settings.BitChordSettingsLinkageTest --no-configuration-cache --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breezze-android-debug
+          path: app/build/outputs/apk/universalFoss/debug/*.apk
+  shared:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - run: ./gradlew -p clients/kmp :design-system:desktopTest :playback-core:desktopTest :catalog-core:desktopTest :shared:desktopTest --no-configuration-cache --console=plain
