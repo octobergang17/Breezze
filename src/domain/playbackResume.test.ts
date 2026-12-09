@@ -134,3 +134,45 @@ test("saved playback keeps catalog runtime evidence but never stream metadata",(
   assert.ok(checkpoint);assert.equal(checkpoint.track.duration,"2:05");assert.equal(checkpoint.queue[0].duration,"2:05");
   assert.doesNotMatch(JSON.stringify(checkpoint),/streamUrl|private.test/);
 });
+
+
+test("escaped queue metadata cannot create an unreadable checkpoint and cursor survives trimming",()=>{
+  const {store,cache}=fixture();
+  const text="\\\"".repeat(100);
+  const queue=Array.from({length:30},(_,i)=>({
+    id:"q"+String(i).padStart(10,"0"),title:text,artist:text,
+  }));
+  const cursor=queue[5].id;
+  const value=normalizePlaybackCheckpoint({track:first,queue,cursorId:cursor,mode:"video",positionSeconds:15,savedAt:now},now);
+  assert.ok(value);
+  assert.ok(JSON.stringify(value).length>20_000);
+  assert.ok(savePlaybackCheckpoint("profile",value,store,now));
+  const restored=loadPlaybackCheckpoint("profile",store,now);
+  assert.ok(restored);
+  assert.equal(restored.cursorId,cursor);
+  assert.equal(restored.track.id,first.id);
+  assert.ok(restored.queue.some(item=>item.id===cursor));
+  assert.ok(restored.queue.length<30);
+  assert.ok([...cache.values()][0].length<=20_000);
+});
+
+test("transient storage failure remains retryable without leaking between profiles",()=>{
+  const {store,counts}=fixture();
+  let blocked=true;
+  const writer=new PlaybackCheckpointWriter({...store,setItem:(key,value)=>{
+    if(blocked)throw Error("temporarily unavailable");
+    store.setItem(key,value);
+  }});
+  writer.observe("a",first,row(15,"paused"),[first],first.id,now);
+  assert.equal(counts.writes,0);
+  blocked=false;
+  writer.flush(now+100);
+  assert.equal(loadPlaybackCheckpoint("a",store,now+100)?.positionSeconds,15);
+  blocked=true;
+  writer.observe("a",first,row(20,"paused"),[first],first.id,now+200);
+  writer.observe("b",first,row(20,"paused"),[first],first.id,now+300);
+  blocked=false;
+  writer.flush(now+400);
+  assert.equal(loadPlaybackCheckpoint("a",store,now+400)?.positionSeconds,15);
+  assert.equal(loadPlaybackCheckpoint("b",store,now+400)?.positionSeconds,20);
+});

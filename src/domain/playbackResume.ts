@@ -7,6 +7,7 @@ const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const WRITE_INTERVAL_MS = 5_000;
 const MAX_POSITION = 86_400;
 const MAX_QUEUE = 30;
+const MAX_STORED_LENGTH = 20_000;
 const LOCAL_ID = /^local:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type ResumeStorage = Pick<Storage,"getItem"|"setItem"|"removeItem">;
 
@@ -79,7 +80,7 @@ export function loadPlaybackCheckpoint(profileId:string,store=browserStorage(),n
   try{
     const raw=store.getItem(key);
     if(!raw)return null;
-    const checkpoint=raw.length<=20_000?normalizePlaybackCheckpoint(JSON.parse(raw),now):null;
+    const checkpoint=raw.length<=MAX_STORED_LENGTH?normalizePlaybackCheckpoint(JSON.parse(raw),now):null;
     if(!checkpoint)store.removeItem(key);
     return checkpoint;
   }catch{return null;}
@@ -94,7 +95,16 @@ export function savePlaybackCheckpoint(profileId:string,checkpoint:PlaybackCheck
     else {
       const sanitized=normalizePlaybackCheckpoint(checkpoint,now);
       if(!sanitized)return false;
-      store.setItem(key,JSON.stringify(sanitized));
+      // JSON escaping can expand otherwise valid bounded metadata beyond
+      // the read limit. Retain the logical cursor and upcoming tracks first.
+      let encoded=JSON.stringify(sanitized);
+      while(encoded.length>MAX_STORED_LENGTH&&sanitized.queue.length>1){
+        if(sanitized.queue[0].id!==sanitized.cursorId)sanitized.queue.shift();
+        else sanitized.queue.pop();
+        encoded=JSON.stringify(sanitized);
+      }
+      if(encoded.length>MAX_STORED_LENGTH)return false;
+      store.setItem(key,encoded);
     }
     return true;
   }catch{return false;}
@@ -132,7 +142,11 @@ export class PlaybackCheckpointWriter {
       track:candidate,mode:session.mode,savedAt:now,queue,cursorId,positionSeconds,
     },now);
     if(!value)return;
-    if(this.buffered && this.buffered.profileId!==profileId)this.flush(now);
+    if(this.buffered && this.buffered.profileId!==profileId){
+      this.flush(now);
+      // Never retain a failed sample from a different account.
+      if(this.buffered?.profileId!==profileId)this.buffered=null;
+    }
     if(this.buffered && sameProgress(this.buffered.value,value)){
       if(session.phase==="paused")this.flush(now);
       return;
@@ -150,9 +164,12 @@ export class PlaybackCheckpointWriter {
   flush(now=Date.now()):void{
     const dirty=this.buffered;
     if(!dirty)return;
-    this.buffered=null;
-    if(savePlaybackCheckpoint(dirty.profileId,dirty.value,this.store,now))
+    if(savePlaybackCheckpoint(dirty.profileId,dirty.value,this.store,now)){
+      this.buffered=null;
       this.last={...dirty,writtenAt:now};
+    }
+    // A transient write failure remains dirty until a later observation or
+    // lifecycle flush. Account switches, clear and completion discard it.
   }
 
   /** Drop a completed recording immediately; never erase another selection. */
