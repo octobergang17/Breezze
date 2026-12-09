@@ -713,3 +713,22 @@ test("fallback player panels retain keyboard focus and restore the trigger",asyn
   }
   await page.keyboard.press("Escape");await expect(queue).toHaveCount(0);await expect(trigger).toBeFocused();
 });
+
+
+test("AutoMix uses four distinct real track covers rather than four repeated album slots",async({page})=>{
+  await page.setViewportSize({width:1280,height:850});
+  await installMockCatalog(page);
+  const ids=["dQw4w9WgXcQ","RgKAFK5djSk","jNQXAC9IVRw","M7lc1UVf-VE","aqz-KE-bpKQ"];
+  const favorites=ids.map((id,i)=>({id,title:"Mix fixture "+i,artist:"QA artist",artwork:art+"?cover="+[0,0,1,2,3][i]}));
+  await page.addInitScript(favorites=>{
+    if(localStorage.getItem("breezze.v8.local-accounts"))return;
+    localStorage.setItem("breezze.v8.local-accounts",JSON.stringify({version:2,activeId:"listener",profiles:[{
+      id:"listener",name:"Listener",onboarded:true,favorites,savedTracks:favorites
+    }]}));
+  },favorites);
+  await page.goto("/");
+  const images=page.locator(".mix-likes .home-mix-art-tile img");
+  await expect(images).toHaveCount(4);
+  expect(await images.evaluateAll(items=>items.map(img=>img.src))).toEqual([0,1,2,3].map(i=>art+"?cover="+i));
+  await expect(page.locator(".mix-likes .breezze-mix-badge")).toHaveText("Breezze AutoMix");
+});
