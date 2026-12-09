@@ -22,3 +22,7 @@ Never delete the active legacy platform path until its replacement is proven, or
 ## Second implementation slice
 
 The first source acceptance run passed BitChord Go backend tests. Android and shared desktop jobs stopped at SDK installation (API 37 was absent from the stable channel); BitChord web stopped at Corepack's version mismatch. CI now explicitly requests SDK channel 3 and pnpm 12.11.2, prepares a local debug keystore, and runs BitChord web tests and a compilation-only build with a loopback party URL. No real party service is implied. The fallback web HTML, favicon and dark theme are rebranded and its hard-coded upstream site redirect is removed. This is not the final Convx web layout or a unified settings engine. All source acceptance remains required before replacing legacy production paths.
+
+## Third implementation slice
+
+BitChord web typecheck, tests and build plus Go backend tests passed in run 48307917506. Both Convx jobs still failed to install API 37 even using channel 3. A disposable CI checkout now prefers API 37 but can exercise API 36 compatibility; release Gradle files retain API 37 and a fallback pass is not release acceptance. Breezze's original mark now renders in the imported web navigation using React SVG without raw HTML, with Breezze names on both responsive navigation shells and a Breezze release link. The upstream extension and provider integration are not rebranded or release-approved by this change.
