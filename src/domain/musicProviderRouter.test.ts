@@ -263,3 +263,29 @@ test("linked dual-engine network recovery refreshes once without falling back to
   const invalid=await router.resolve({...request,id:YT,stage:"dual-refresh"});
   assert.ok(invalid.provider==="ytmusic");assert.deepEqual(invalid.options,[]);
 });
+
+
+test("all search providers discard late responses after cancellation",async()=>{
+  for(const provider of ["ytmusic","internet_archive","wikimedia_commons","addon"] as const){
+    const {deps,router}=setup();
+    const controller=new AbortController();
+    const late=async()=>{
+      controller.abort();
+      return [{id:YT,title:"Stale",artist:"Artist",artwork:null}];
+    };
+    deps.youtube.search=late;
+    deps.archive.search=late;
+    deps.commons.search=late;
+    deps.addon={search:late,playback:async()=>({mode:"unavailable"})};
+    await assert.rejects(router.search(provider,"song",controller.signal),{name:"AbortError"});
+  }
+});
+
+test("local playback refuses mismatched file identity before decoding",async()=>{
+  const {deps,router}=setup();
+  deps.openLocal=async()=>({entry:{
+    id:"local:180ea655-4bb5-45cd-895c-94bc378c8b56",
+    kind:"audio",mimeType:"audio/mpeg",
+  },blob:new Blob(["different recording"])});
+  await assert.rejects(router.resolve({...request,id:LOCAL,canDecode:()=>assert.fail("Mismatched file reached decoder")}),/identity mismatch/);
+});
