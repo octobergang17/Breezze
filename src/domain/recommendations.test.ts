@@ -84,3 +84,14 @@ test("malformed recommendation signals and metadata cannot poison ranking scores
   const malformed=[null,{...a,title:42},{...b,artist:null},c] as unknown as typeof a[];
   assert.deepEqual(rankRecommendations(malformed,[],[],{nowMs:now}).map(x=>x.track.id),[b.id,c.id]);
 });
+
+test("unknown credits and duplicate library rows cannot create false affinity",()=>{
+  const unknown={...a,artist:"Unknown artist"},other={...b,artist:" unknown ARTIST "};
+  const rows=rankRecommendations([other,c],[unknown],[],{nowMs:now,following:["","Various artists"]});
+  assert.equal(rows[0].score,0);
+  assert.equal(rows[0].reason,"provider discovery");
+  const once=rankRecommendations([c],[a],[],{history:[a],nowMs:now});
+  const repeated=rankRecommendations([c],[a,a,a],[],{history:[a,a,a],nowMs:now});
+  assert.deepEqual(repeated,once);
+  assert.equal(rankRecommendations([{...c,artist:"Ａrtist   A"}],[a],[],{nowMs:now})[0].reason,"familiar artist");
+});
