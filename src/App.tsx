@@ -1808,8 +1808,10 @@ export function App() {
     className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
     <a className="skip-to-main" href="#main">Skip to main content</a>
     <aside className="sidebar" aria-label="Desktop main navigation">
-      <div className="wordmark"><img src="/brand/breezze-logo-white.svg"
-        alt="Breezze" className="brand-lockup"/></div>
+      <div className="wordmark"><picture>
+        <source media="(max-width: 610px)" srcSet="/brand/breezze-symbol-white.svg"/>
+        <img src="/brand/breezze-logo-white.svg" alt="Breezze" className="brand-lockup"/>
+      </picture></div>
       <nav className="nav-items" aria-label="Primary">
         {DESKTOP_NAV.map(item => <button type="button" key={item.id} aria-label={item.label} title={item.label}
           aria-current={navigationPage === item.id ? "page" : undefined}
