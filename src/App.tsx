@@ -67,7 +67,7 @@ import { type Shelf, type Track, type CatalogCard, type CatalogCategory,
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, recordRecap, saveHomeMix, saveRecapPlaylist, removeLocalProfile, removePlaylistTrack, setPlaylistDescription, reorderPlaylistTrack, duplicatePlaylist, renamePlaylist, saveLibrary,
-  restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, setPlaybackVolume, setPlaybackRate, setPlaybackRepeat, switchLocalProfile, toggleFavorite,
+  restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, setPlaybackVolume, setPlaybackRate, setPlaybackRepeat, setCrossfadeSeconds, normalizeCrossfadeSeconds, switchLocalProfile, toggleFavorite,
   toggleSpeedDialPin, toggleSavedAlbum,
   toggleInterest, GENRES, MOODS, type LocalLibrary, type Mood } from "./domain/localLibrary";
 
@@ -1512,7 +1512,8 @@ export function App() {
         !room.following && !sleepExpired.current && autoMixQueue.current && profile.preferences.crossfade !== false && playbackRate===1 && !network.saveData && network.online && !repeatOne && next && next.id!==queueCursorId &&
         activeCandidate?.mode==="audio" && session.phase==="playing" && !isOfflineMediaId(next.id)) {
       const remaining = signal.durationSeconds - signal.seconds;
-      if (remaining > 0 && remaining <= 12) {
+      const overlap=Math.min(normalizeCrossfadeSeconds(profile.preferences.crossfadeSeconds),signal.durationSeconds/2);
+      if (remaining > 0 && remaining <= Math.max(12,overlap+6)) {
         const entry=preparedNext.current;
         if (!entry || entry.request!==emittedRequestId || entry.id!==next.id) {
           const pending:{id:string;request:number;startedAt:number;result?:Resolved} = {id:next.id,request:emittedRequestId,startedAt:Date.now()};
@@ -1522,12 +1523,12 @@ export function App() {
             canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime),
             quality:audioQualityRequest(network.saveData,network.preferLossless), codecConfidence:mime=>document.createElement("audio").canPlayType(mime),
           }).then(result=>{if(preparedNext.current===pending)pending.result=result;}).catch(()=>{});
-        } else if (remaining<=3 && entry.result && entry.result.provider!=="local" &&
+        } else if (remaining<=overlap && entry.result && entry.result.provider!=="local" &&
                    entry.result.options[0]?.mode==="audio" &&
                    preparedAudioFresh(entry.startedAt,Date.now(),entry.result.expiresAt)) {
           const tail=player.current?.releaseAudioTail?.();
           if(tail){
-            transition.begin(tail,volume);
+            transition.begin(tail,volume,overlap);
             void play(next,0,true,undefined,false,"audio","primary",undefined,entry.result,"automatic");
             return;
           }
@@ -2603,8 +2604,9 @@ export function App() {
           <label className="setting-row"><span><strong>Repeat mode</strong><small>Remember your repeat preference for this profile.</small></span><select aria-label="Repeat mode" value={repeatMode} onChange={e=>{const mode=e.target.value;if(mode==="off"||mode==="all"||mode==="one")apply(l=>setPlaybackRepeat(l,mode));}}><option value="off">Off</option><option value="all">Repeat all</option><option value="one">Repeat one</option></select></label>
           <label className="setting-row"><span><strong>Saved playback volume</strong><small>{volume}% · applies to Breezze playback, not device volume.</small></span><input type="range" min={0} max={100} value={volume} aria-label="Saved playback volume" onChange={e=>apply(l=>setPlaybackVolume(l,Number(e.target.value)))}/></label>
           <label className="setting-row"><span><strong>Audio playback speed</strong><small>Preserves pitch where supported. Video stays at normal speed; AutoMix overlap is disabled at other speeds.</small></span><select aria-label="Audio playback speed" value={playbackRate} onChange={e=>apply(l=>setPlaybackRate(l,Number(e.target.value)))}>{PLAYBACK_RATES.map(rate=><option key={rate} value={rate}>{rate}×{rate===1?" (Normal)":""}</option>)}</select></label>
+          <label className="setting-row"><span><strong>AutoMix crossfade duration</strong><small>{normalizeCrossfadeSeconds(profile.preferences.crossfadeSeconds)} seconds · eligible direct audio only.</small></span><input type="range" min={2} max={12} step={1} aria-label="AutoMix crossfade duration" disabled={profile.preferences.crossfade===false} value={normalizeCrossfadeSeconds(profile.preferences.crossfadeSeconds)} onChange={e=>apply(l=>setCrossfadeSeconds(l,Number(e.target.value)))}/></label>
           {([
-            ["crossfade","Crossfade AutoMix songs","Overlap the last three seconds when both recordings support direct audio"],
+            ["crossfade","Crossfade AutoMix songs","Overlap eligible direct audio at the selected duration"],
             ["ambientEffects","Ambient artwork effects","Adapt the page and Now Playing colors to the current artwork"],
             ["reduceMotion","Reduce animations","Minimize transitions and effects"],
           ] as const).map(([key,title,help])=><label key={key} className="setting-row">
