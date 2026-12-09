@@ -49,3 +49,5 @@ Until then, prefer the Docker Compose stack for local verification and manual Ra
 3. Prefer least-privilege service accounts.
 4. Every environment (dev / staging / prod) must be separable.
 5. Changes that create or modify paid resources require explicit human approval.
+6. Multi-replica gateway deployments must set BREEZZE_QUOTA_REDIS_URL and BREEZZE_REQUIRE_SHARED_QUOTA=1; per-process token buckets do not enforce a global limit. Size Redis maxclients for replica count multiplied by (gateway connections plus eight probe connections), with operational reserve.
+7. The current 1,000-session synthetic drill is a preflight check, not proof of 30-million-user capacity.

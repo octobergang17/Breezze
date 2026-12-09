@@ -20,7 +20,7 @@ from .core import ProviderInputError, YTMusicSource
 from .public_cache import PublicMetadataCache
 from .shared_calls import PublicSharedCalls
 from .discovery_jobs import DiscoveryRefreshQueue
-from .operations import RequestBudget, RedisRequestBudget, QuotaUnavailable, CircuitBreaker, CircuitOpen, request_event
+from .operations import RequestBudget, RedisRequestBudget, create_gateway_redis_client, QuotaUnavailable, CircuitBreaker, CircuitOpen, request_event
 from .recording_audio import RecordingGrant, load_recording_grants, search_publisher_recordings
 from .sentry_optional import init_sentry, capture_gateway_error
 from .identity import SupabaseIdentity, AuthUnavailable
@@ -578,20 +578,24 @@ def main():
     public_source = YTMusicSource(
         public_client, direct_audio=direct, audio_fallback=InternetArchiveAudioSource(),
     )
+    redis_client = None
     try:
         max_connections = int(os.getenv("BREEZZE_GATEWAY_MAX_CONNECTIONS", "96"))
         max_upstream = int(os.getenv("BREEZZE_GATEWAY_MAX_UPSTREAM", "8"))
         max_response_bytes = int(os.getenv("BREEZZE_GATEWAY_MAX_RESPONSE_BYTES", "3000000"))
         per_minute = int(os.getenv("BREEZZE_GATEWAY_REQUESTS_PER_MINUTE", "120"))
         burst = int(os.getenv("BREEZZE_GATEWAY_REQUEST_BURST", "30"))
+        if not 4 <= max_connections <= 256:
+            raise ValueError("Invalid gateway connection limit")
         redis_url = os.getenv("BREEZZE_QUOTA_REDIS_URL", "")
         if os.getenv("BREEZZE_REQUIRE_SHARED_QUOTA", "0") == "1" and not redis_url:
             raise ValueError("Shared quota is required")
-        shared = RedisRequestBudget(redis_url, per_minute, burst) if redis_url else None
+        redis_client = create_gateway_redis_client(redis_url, max_connections) if redis_url else None
+        shared = RedisRequestBudget(redis_url, per_minute, burst, client=redis_client) if redis_client else None
         auth_url = os.getenv("BREEZZE_ACCOUNT_AUTH_URL", "")
         auth_key = os.getenv("BREEZZE_ACCOUNT_AUTH_KEY", "")
         identity = SupabaseIdentity(auth_url, auth_key) if auth_url and auth_key else None
-        account_budget = RedisRequestBudget(redis_url, 60, 12, namespace="breezze:account:v1") if identity and redis_url else None
+        account_budget = RedisRequestBudget(redis_url, 60, 12, namespace="breezze:account:v1", client=redis_client) if identity and redis_client else None
         external_source = None
         approved_addon = os.getenv("BREEZZE_APPROVED_ADDON_CONFIG", "")
         if approved_addon:
@@ -615,11 +619,15 @@ def main():
             event_sink=lambda event: print(json.dumps(event), file=sys.stderr, flush=True),
         )
     except (OSError, ValueError):
+        if redis_client is not None:
+            redis_client.close()
         raise SystemExit("Invalid gateway limits or publisher recording grant file") from None
     try:
         httpd = BoundedHTTPServer((host, port), handler, max_connections=max_connections)
     except (OSError, ValueError):
         handler.close_discovery_jobs()
+        if redis_client is not None:
+            redis_client.close()
         raise SystemExit("Invalid gateway connection limits or bind address") from None
     print(f"Breezze public music gateway listening at http://{host}:{port} (public catalog, no media storage)")
     try:
@@ -629,6 +637,8 @@ def main():
     finally:
         handler.close_discovery_jobs()
         httpd.server_close()
+        if redis_client is not None:
+            redis_client.close()
 
 
 if __name__ == "__main__":

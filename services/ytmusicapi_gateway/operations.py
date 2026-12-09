@@ -129,6 +129,24 @@ class CircuitBreaker:
             }
 
 
+def create_gateway_redis_client(url, max_connections):
+    """Create one bounded Redis pool sized for a gateway replica.
+
+    Eight spare connections cover readiness and operator probes without
+    starving admitted HTTP request workers. Global and account quotas should
+    share this client rather than opening independent pools.
+    """
+    from redis import Redis
+    if not isinstance(url, str) or not url.startswith(("redis://", "rediss://")):
+        raise ValueError("Invalid shared quota URL")
+    if type(max_connections) is not int or not 4 <= max_connections <= 256:
+        raise ValueError("gateway max_connections must be 4..256")
+    return Redis.from_url(url, socket_timeout=0.75,
+                          socket_connect_timeout=0.75,
+                          max_connections=max_connections + 8,
+                          retry_on_timeout=False)
+
+
 class RedisRequestBudget:
     """Atomic shared token bucket. All replicas use one namespace and Redis time."""
     SCRIPT = """
@@ -146,9 +164,8 @@ redis.call('PEXPIRE', KEYS[1], math.ceil(2000 * burst / rate))
 return allowed
 """
 
-    def __init__(self, url, per_minute=120, burst=30, *, namespace="breezze:quota:v1"):
+    def __init__(self, url, per_minute=120, burst=30, *, namespace="breezze:quota:v1", client=None):
         import re
-        from redis import Redis
         validated = RequestBudget(per_minute, burst)
         if not re.fullmatch(r"[A-Za-z0-9:_-]{1,100}", namespace):
             raise ValueError("Invalid shared quota namespace")
@@ -158,9 +175,12 @@ return allowed
         self.per_minute = per_minute
         self.retry_after = validated.retry_after
         self.key = namespace
-        self.client = Redis.from_url(url, socket_timeout=0.75,
-                                     socket_connect_timeout=0.75,
-                                     max_connections=32, retry_on_timeout=False)
+        if client is None:
+            from redis import Redis
+            client = Redis.from_url(url, socket_timeout=0.75,
+                                    socket_connect_timeout=0.75,
+                                    max_connections=32, retry_on_timeout=False)
+        self.client = client
         self.script = self.client.register_script(self.SCRIPT)
 
     def allow(self, account=None):
