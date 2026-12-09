@@ -26,6 +26,11 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.util.Log
+import com.convx.music.constants.AutomixPerformanceModeKey
+import com.convx.music.utils.dataStore
+import com.convx.music.utils.get
+import com.convx.music.extensions.toEnum
+import com.music.bitchord.data.settings.AutomixPerformanceMode
 import java.io.File
 import java.nio.FloatBuffer
 import kotlin.math.abs
@@ -65,7 +70,7 @@ class BeatTracker(private val context: Context) {
                     }
                 }
                 val options = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(INFERENCE_THREADS)
+                    setIntraOpNumThreads(context.dataStore[AutomixPerformanceModeKey].toEnum(AutomixPerformanceMode.EFFICIENT).inferenceThreads)
                     setInterOpNumThreads(1)
                     addConfigEntry("session.intra_op.allow_spinning", "0")
                     addConfigEntry("session.inter_op.allow_spinning", "0")
@@ -208,7 +213,7 @@ class BeatTracker(private val context: Context) {
         // Renamed so the stale copy session() cached in filesDir is not reused.
         private const val MODEL_ASSET = "beat_this_u8.onnx"
         private const val STALE_MODEL_ASSET = "beat_this_int8.onnx"
-        private const val INFERENCE_THREADS = 1
+
 
         /** The window the model was trained on, and the margin discarded from each chunk's edges. */
         const val CHUNK_FRAMES = 1500

@@ -26,6 +26,11 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.util.Log
+import com.convx.music.constants.AutomixPerformanceModeKey
+import com.convx.music.utils.dataStore
+import com.convx.music.utils.get
+import com.convx.music.extensions.toEnum
+import com.music.bitchord.data.settings.AutomixPerformanceMode
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -102,7 +107,7 @@ class VocalTracker(private val context: Context) {
                 // One-time eviction of the retired open-unmix checkpoint (~9 MB).
                 File(context.filesDir, STALE_MODEL_ASSET).delete()
                 val options = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(INFERENCE_THREADS)
+                    setIntraOpNumThreads(context.dataStore[AutomixPerformanceModeKey].toEnum(AutomixPerformanceMode.EFFICIENT).inferenceThreads)
                     setInterOpNumThreads(1)
                     addConfigEntry("session.intra_op.allow_spinning", "0")
                     addConfigEntry("session.inter_op.allow_spinning", "0")
@@ -533,7 +538,7 @@ class VocalTracker(private val context: Context) {
         private const val TAG = "ConvxVocalTracker"
         private const val MODEL_ASSET = "uvr_mdxnet_9482.onnx"
         private const val STALE_MODEL_ASSET = "vocals_umxhq_int8.onnx"
-        private const val INFERENCE_THREADS = 1
+
 
         /** The model's fixed input width, ~22.8 s, chosen upstream to cover a transition overlap. */
         const val FIXED_FRAMES = 960

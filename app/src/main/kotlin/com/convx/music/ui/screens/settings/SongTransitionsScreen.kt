@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.convx.music.R
 import com.convx.music.constants.AutoDjMixingEnabledKey
+import com.convx.music.constants.AutomixPerformanceModeKey
+import com.music.bitchord.data.settings.AutomixPerformanceMode
 import com.convx.music.constants.CreativeTransitionsEnabledKey
 import com.convx.music.constants.CrossfadeDurationKey
 import com.convx.music.constants.CrossfadeEnabledKey
@@ -78,6 +80,8 @@ fun SongTransitionsScreen(navController: NavController) {
     val (bitPerfect) = rememberPreference(BitPerfectKey, false)
     val (reverb, onReverbChange) = rememberEnumPreference(DjReverbTypeKey, ReverbType.AUTO)
     val (delay, onDelayChange) = rememberEnumPreference(DjDelayTypeKey, DelayType.AUTO)
+    val (analysisMode, onAnalysisModeChange) = rememberEnumPreference(AutomixPerformanceModeKey, AutomixPerformanceMode.EFFICIENT)
+    var showAnalysisModeDialog by rememberSaveable { mutableStateOf(false) }
     var showReverbDialog by rememberSaveable { mutableStateOf(false) }
     var showDelayDialog by rememberSaveable { mutableStateOf(false) }
     val transitionsAvailable = enabled && !bitPerfect
@@ -178,6 +182,20 @@ fun SongTransitionsScreen(navController: NavController) {
             onDismiss = { showModelDialog = false },
         )
     }
+    if (showAnalysisModeDialog) {
+        EnumDialog(
+            title = stringResource(R.string.breezze_automix_analysis_mode),
+            current = analysisMode,
+            values = AutomixPerformanceMode.entries,
+            valueText = { mode -> stringResource(when (mode) {
+                AutomixPerformanceMode.EFFICIENT -> R.string.breezze_analysis_efficient
+                AutomixPerformanceMode.BALANCED -> R.string.breezze_analysis_balanced
+                AutomixPerformanceMode.PERFORMANCE -> R.string.breezze_analysis_performance
+            }) },
+            onSelect = { onAnalysisModeChange(it); showAnalysisModeDialog = false },
+            onDismiss = { showAnalysisModeDialog = false },
+        )
+    }
     if (showReverbDialog) {
         EnumDialog(
             title = stringResource(R.string.dj_reverb_type),
@@ -268,6 +286,12 @@ fun SongTransitionsScreen(navController: NavController) {
                     Spacer(Modifier.height(16.dp))
                     IosSettingsGroup(
                         items = listOf(
+                            IosSettingsItem(
+                                icon = painterResource(R.drawable.equalizer),
+                                title = { Text(stringResource(R.string.breezze_automix_analysis_mode)) },
+                                description = { Text(stringResource(R.string.breezze_automix_analysis_mode_desc, analysisMode.inferenceThreads)) },
+                                onClick = { showAnalysisModeDialog = true },
+                            ),
                             IosSettingsItem(
                                 icon = painterResource(R.drawable.equalizer),
                                 title = { Text(stringResource(R.string.analyze_library)) },

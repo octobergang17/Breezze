@@ -29,6 +29,7 @@ jobs:
           test ! -d services/ytmusicapi_gateway
           cmp upstream/bit_chord/shared/src/commonMain/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt app/src/main/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt
           cmp upstream/bit_chord/shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/settings/LibraryEnums.kt app/src/main/kotlin/com/music/bitchord/data/settings/LibraryEnums.kt
+          cmp upstream/bit_chord/shared/src/commonMain/kotlin/com/music/bitchord/data/settings/AutomixPerformanceMode.kt app/src/main/kotlin/com/music/bitchord/data/settings/AutomixPerformanceMode.kt
       - name: Prepare Android toolchain
         run: |
           sdkmanager --channel=0 'platforms;android-37.0'

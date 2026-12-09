@@ -4,6 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BitChordSettingsLinkageTest {
+    @Test fun originalAutomixInferenceBudgetAndPreferenceKeyAreStable() {
+        val modes = com.music.bitchord.data.settings.AutomixPerformanceMode.entries
+        assertEquals(listOf(1, 2, 4), modes.map { it.inferenceThreads })
+        assertEquals("automix_performance_mode", com.convx.music.constants.AutomixPerformanceModeKey.name)
+        assertEquals(modes.first(), com.music.bitchord.data.settings.AutomixPerformanceMode.valueOf("EFFICIENT"))
+    }
+
     @Test fun originalSettingsTypesAreUsedByPlaybackState() {
         val original: com.music.bitchord.data.settings.SmartAnalysis = PlaybackSettings.smartAnalysis.value
         assertEquals(com.music.bitchord.data.settings.TrackAnalysisState.WAITING, original.current)

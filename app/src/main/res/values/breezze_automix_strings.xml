@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="breezze_automix_analysis_mode">AutoMix analysis performance</string>
+    <string name="breezze_automix_analysis_mode_desc">%1$d inference threads per model. Applies when the model next loads.</string>
+    <string name="breezze_analysis_efficient">Efficient</string>
+    <string name="breezze_analysis_balanced">Balanced</string>
+    <string name="breezze_analysis_performance">Performance</string>
+</resources>
