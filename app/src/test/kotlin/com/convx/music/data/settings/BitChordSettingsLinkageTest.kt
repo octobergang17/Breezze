@@ -11,4 +11,14 @@ class BitChordSettingsLinkageTest {
         val next: SmartAnalysis = original.copy(next = TrackAnalysisState.REFINING)
         assertEquals(com.music.bitchord.data.settings.TrackAnalysisState.REFINING, next.next)
     }
+
+    @Test fun originalLibraryViewTypeIsUsedByConvxPreferences() {
+        val original: com.music.bitchord.data.settings.LibraryViewType =
+            com.convx.music.constants.LibraryViewType.GRID
+        assertEquals(listOf("LIST", "GRID"), com.convx.music.constants.LibraryViewType.entries.map { it.name })
+        assertEquals(original, com.convx.music.constants.LibraryViewType.valueOf("GRID"))
+        assertEquals("artistViewType", com.convx.music.constants.ArtistViewTypeKey.name)
+        assertEquals("albumViewType", com.convx.music.constants.AlbumViewTypeKey.name)
+        assertEquals("playlistViewType", com.convx.music.constants.PlaylistViewTypeKey.name)
+    }
 }

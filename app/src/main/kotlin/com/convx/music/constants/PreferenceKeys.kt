@@ -400,17 +400,8 @@ val MiniPlayerWaveformKey = booleanPreferencesKey("mini_player_waveform")
 val BrandFontEnabledKey = booleanPreferencesKey("brandFontEnabled")
 val LibraryIconsOnlyKey = booleanPreferencesKey("libraryIconsOnly")
 
-enum class LibraryViewType {
-    LIST,
-    GRID,
-    ;
-
-    fun toggle() =
-        when (this) {
-            LIST -> GRID
-            GRID -> LIST
-        }
-}
+// Use BitChord's original persisted list/grid model across Convx library screens.
+typealias LibraryViewType = com.music.bitchord.data.settings.LibraryViewType
 
 enum class SongFilter {
     LIBRARY,
