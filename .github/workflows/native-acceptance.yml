@@ -1,4 +1,4 @@
-name: Breezze Convx native compatibility (SDK 36)
+name: Breezze Convx native acceptance (SDK 37)
 on:
   pull_request:
   workflow_dispatch:
@@ -30,16 +30,18 @@ jobs:
           cmp upstream/bit_chord/shared/src/commonMain/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt app/src/main/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt
       - name: Prepare Android toolchain
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+          sdkmanager --channel=3 'platforms;android-37'
+          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+          sdkmanager 'build-tools;36.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
           mkdir -p "$HOME/.android"
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
           fi
       - name: Build and test
-        run: ./gradlew -PbreezzeCompileSdk=36 :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --tests com.convx.music.data.settings.BitChordSettingsLinkageTest --no-configuration-cache --console=plain
+        run: ./gradlew -PbreezzeCompileSdk=37 :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --tests com.convx.music.data.settings.BitChordSettingsLinkageTest --no-configuration-cache --console=plain
       - uses: actions/upload-artifact@v4
         with:
-          name: breezze-android-sdk36-compat-debug
+          name: breezze-android-sdk37-debug
           path: app/build/outputs/apk/universalFoss/debug/*.apk
   shared:
     runs-on: ubuntu-latest
