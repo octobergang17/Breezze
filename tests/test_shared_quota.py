@@ -3,16 +3,40 @@ import http.client
 import os
 import threading
 import unittest
+from unittest.mock import Mock, patch
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 from uuid import uuid4
-from services.ytmusicapi_gateway.operations import RedisRequestBudget, QuotaUnavailable
+from services.ytmusicapi_gateway.operations import RedisRequestBudget, QuotaUnavailable, create_gateway_redis_client
 from services.ytmusicapi_gateway.server import make_handler
 
 
 class Source:
     def search(self, *args):
         return []
+
+
+class RedisPoolConfigurationTests(unittest.TestCase):
+    def test_gateway_pool_covers_admitted_connections_with_probe_headroom(self):
+        with patch("redis.Redis.from_url") as from_url:
+            client = create_gateway_redis_client("redis://127.0.0.1:6379/0", 96)
+        self.assertIs(client, from_url.return_value)
+        self.assertEqual(from_url.call_args.kwargs["max_connections"], 104)
+        self.assertEqual(from_url.call_args.kwargs["socket_timeout"], 0.75)
+        for invalid in (3, 257, True, 96.0):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                create_gateway_redis_client("redis://127.0.0.1:6379/0", invalid)
+        with self.assertRaises(ValueError):
+            create_gateway_redis_client("http://127.0.0.1:6379/0", 96)
+
+    def test_global_and_account_budgets_can_share_one_replica_pool(self):
+        client = Mock()
+        shared = RedisRequestBudget("redis://127.0.0.1:6379/0", 120, 30, client=client)
+        account = RedisRequestBudget("redis://127.0.0.1:6379/0", 60, 12,
+                                     namespace="breezze:account:v1", client=client)
+        self.assertIs(shared.client, client)
+        self.assertIs(account.client, client)
+        self.assertEqual(client.register_script.call_count, 2)
 
 
 @unittest.skipUnless(os.getenv("BREEZZE_TEST_REDIS_URL"), "Redis integration service not configured")

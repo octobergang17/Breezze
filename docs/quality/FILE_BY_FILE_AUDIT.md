@@ -2,6 +2,12 @@
 
 Baseline: `d18e26d23bc4c3bac47d9e832d7dfa4c057755dd` (4672 tracked files, 476 outside upstream/, 4196 imported upstream files). The audit is a coverage ledger, not a release certificate. Imported BitChord/Convx source is tracked separately from the active application; review integration boundaries first, then vendor code actually used by them. No file is marked verified solely because its name or CI run exists.
 
+## Current delta — 2026-12-09
+
+- Removed the unreferenced public Audius adapter, its tests and its obsolete standalone architecture note. The gateway had no runtime import of this adapter; the source guard had explicitly exempted the file, which is now corrected.
+- The active provider guard now rejects Audius and the other disallowed catalog providers without a provider-specific exception. Policy references stating that Audius is not supported remain intentional.
+- The imported BitChord and Convx snapshots remain untouched; no Audius implementation was found in either upstream tree.
+
 ## Batch 01 changes
 
 - Gateway configuration: reject ambiguous URL spellings before browser normalization.
@@ -244,7 +250,6 @@ CI pending for this batch. No production deployment or commercial audio entitlem
 | `services/ytmusicapi_gateway/__init__.py` | `a0dbe98fe220` | not reviewed |
 | `services/ytmusicapi_gateway/addon_registry.py` | `82fdc96268bc` | not reviewed |
 | `services/ytmusicapi_gateway/approved_addon.py` | `345b46bbcc6b` | not reviewed |
-| `services/ytmusicapi_gateway/audius_public.py` | `3bf91a878c15` | not reviewed |
 | `services/ytmusicapi_gateway/auth_browser_setup.py` | `5f01b91067b4` | not reviewed |
 | `services/ytmusicapi_gateway/auth_config.py` | `9ff09881259d` | not reviewed |
 | `services/ytmusicapi_gateway/auth_probe.py` | `1beaf5ca4440` | not reviewed |
@@ -492,7 +497,6 @@ CI pending for this batch. No production deployment or commercial audio entitlem
 | `tests/test_provider_router.py` | `c2fbcc28d736` | not reviewed |
 | `tests/test_public_cache.py` | `50ede7895e4b` | not reviewed |
 | `tests/test_public_page_optimizer.py` | `138535b58b4b` | not reviewed |
-| `tests/test_public_provider_audius.py` | `bf4ac944d65f` | not reviewed |
 | `tests/test_public_session_boundary.py` | `095fa6739092` | not reviewed |
 | `tests/test_publisher_catalog.py` | `71b784324a64` | not reviewed |
 | `tests/test_shared_calls.py` | `86a354f01a75` | not reviewed |

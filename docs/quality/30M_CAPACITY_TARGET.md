@@ -7,6 +7,9 @@ Planning assumption: 30 million total reachable/registered users, not 30 million
 | 1% concurrent | 300,000 | 10,000 | 38.4 Gbps |
 | 5% concurrent | 1,500,000 | 50,000 | 192 Gbps |
 | 10% concurrent | 3,000,000 | 100,000 | 384 Gbps |
+| 25% concurrent | 7,500,000 | 250,000 | 960 Gbps |
+
+High-demand planning scenario (selected in the December 9 briefing): 7.5 million concurrent listeners at 320 kbps implies 2.4 Tbps of provider media delivery, or 1.08 PB per hour, excluding overhead and video. A threefold control-plane burst implies 750,000 requests/sec. These are design inputs, not capacity achieved. Provider-authorized direct delivery is essential; no public load generation or infrastructure changes are authorized by the model.
 
 Plan for at least 3x short bursts, separately measure video bitrate and CDN overhead. Audio delivery is the authorized provider/CDN's responsibility; do not relay or store the full catalog through Breezze. Provider licenses and capacity agreements are independent prerequisites.
 

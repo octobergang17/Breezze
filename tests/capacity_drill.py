@@ -1,13 +1,12 @@
-"""Isolated HTTP capacity drill; 1,000 paced virtual users, no external provider."""
+"""Isolated HTTP drill: 1,000 paced sessions plus a 160-request two-replica burst."""
 import asyncio
 import json
 import os
-import statistics
 import threading
 from services.ytmusicapi_gateway.bounded_http import BoundedHTTPServer
 from time import monotonic
 from uuid import uuid4
-from services.ytmusicapi_gateway.operations import RedisRequestBudget
+from services.ytmusicapi_gateway.operations import RedisRequestBudget, create_gateway_redis_client
 from services.ytmusicapi_gateway.server import make_handler
 
 class Source:
@@ -17,17 +16,22 @@ class Source:
 async def main():
     url = os.environ["BREEZZE_TEST_REDIS_URL"]
     key = "breezze:capacity:" + uuid4().hex
-    # Test-only settings; production provider quota stays unchanged.
-    budgets = [RedisRequestBudget(url, 6000, 600, namespace=key) for _ in range(2)]
+    # Match the production per-replica admission ceiling and use one shared
+    # Redis pool for global/account budgets within each replica.
+    max_connections = 96
+    clients = [create_gateway_redis_client(url, max_connections) for _ in range(2)]
+    budgets = [RedisRequestBudget(url, 6000, 600, namespace=key, client=client)
+               for client in clients]
     servers = [BoundedHTTPServer(("127.0.0.1", 0), make_handler(
-        Source(), shared_budget=b, max_upstream=8)) for b in budgets]
+        Source(), shared_budget=b, max_upstream=8), max_connections=max_connections)
+        for b in budgets]
     threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in servers]
     for t in threads:
         t.start()
     active = peak = 0
     latencies, statuses = [], []
-    semaphore = asyncio.Semaphore(64)
-    async def request(port):
+    semaphore = asyncio.Semaphore(max_connections * 2)
+    async def request(port, *, record=True):
         async with semaphore:
             start = monotonic()
             writer = None
@@ -38,16 +42,21 @@ async def main():
                 raw = await reader.read()
                 status = int(raw.split(b" ", 2)[1])
                 body = raw.split(b"\r\n\r\n", 1)[1]
-                if status == 200:
-                    json.loads(body)
-                statuses.append(status)
+                payload = json.loads(body)
+                error = payload.get("error", "") if isinstance(payload, dict) else ""
+                if status == 200 and not isinstance(payload, (dict, list)):
+                    raise ValueError("Unexpected JSON response")
             except Exception:
-                statuses.append(0)
+                status, error = 0, "transport_error"
             finally:
-                latencies.append((monotonic()-start)*1000)
+                elapsed = (monotonic()-start)*1000
+                if record:
+                    statuses.append(status)
+                    latencies.append(elapsed)
                 if writer:
                     writer.close()
                     await writer.wait_closed()
+            return status, error
     async def user(i):
         nonlocal active, peak
         active += 1
@@ -63,14 +72,28 @@ async def main():
     try:
         start = monotonic()
         await asyncio.gather(*(user(i) for i in range(1000)))
+        # Exercise a two-replica burst at 80 simultaneous connections per
+        # replica: provider saturation is an explicit 503, but quota-pool and
+        # HTTP admission failures are not acceptable at this tested load.
+        burst = await asyncio.gather(*(
+            request(servers[i % 2].server_port, record=False)
+            for i in range(160)
+        ))
         p95 = sorted(latencies)[int(len(latencies)*0.95)-1]
         success = statuses.count(200)/len(statuses)
+        burst_errors = [(status, error) for status, error in burst
+                        if status not in (200, 503)
+                        or (status == 200 and error)
+                        or (status == 503 and error != "Music gateway is busy. Retry shortly.")]
         report = {"virtual_users":1000, "peak_active_sessions":peak,
                   "requests":len(statuses), "success_rate":success,
+                  "burst_requests":len(burst),
+                  "burst_overload_responses":sum(status == 503 for status, _ in burst),
                   "p95_ms":round(p95,2), "elapsed_seconds":round(monotonic()-start,2)}
         print(json.dumps(report), flush=True)
         assert peak == 1000 and len(statuses)==2000
         assert success >= 0.999, report
+        assert len(burst) == 160 and not burst_errors, (report, burst_errors)
         assert p95 < 200, report
     finally:
         for s in servers:
@@ -79,8 +102,8 @@ async def main():
         for t in threads:
             t.join(3)
         budgets[0].client.delete(key)
-        for b in budgets:
-            b.client.close()
+        for client in clients:
+            client.close()
 
 if __name__ == "__main__":
     asyncio.run(main())

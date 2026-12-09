@@ -59,18 +59,28 @@ export function normalizePlaybackCheckpoint(value: unknown, now=Date.now()): Pla
       positionSeconds<1 || positionSeconds>MAX_POSITION ||
       typeof savedAt!=="number" || !Number.isFinite(savedAt) ||
       savedAt<=0 || savedAt>now+60_000 || now-savedAt>MAX_AGE_MS) return null;
-  const valid:ResumeTrack[]=[];
-  const seen=new Set<string>();
-  if (Array.isArray(row.queue)) for (const input of row.queue.slice(0,100)) {
-    const item=trackFrom(input);
-    if (item && !seen.has(item.id)) {valid.push(item);seen.add(item.id);}
+  // Locate the logical cursor before truncating: long playlists can have
+  // hundreds of entries and paired videos need not share the queue ID.
+  const inputQueue:unknown[]=Array.isArray(row.queue)?row.queue:[];
+  const findTrack=(id:unknown)=>typeof id==="string"?inputQueue.findIndex(input=>
+    !!input&&typeof input==="object"&&(input as {id?:unknown}).id===id&&trackFrom(input)!==null
+  ):-1;
+  let cursorIndex=findTrack(row.cursorId);
+  if(cursorIndex<0)cursorIndex=findTrack(track.id);
+  const cursor=cursorIndex>=0?trackFrom(inputQueue[cursorIndex])!:track;
+  const requested=cursor.id;
+  const seen=new Set<string>([requested]);
+  const earlier:ResumeTrack[]=[];
+  for(let i=cursorIndex-1;i>=0&&earlier.length<5;i--){
+    const item=trackFrom(inputQueue[i]);
+    if(item&&!seen.has(item.id)){earlier.push(item);seen.add(item.id);}
   }
-  const requested=typeof row.cursorId==="string"&&seen.has(row.cursorId) ? row.cursorId : track.id;
-  if (!seen.has(requested)) valid.unshift(track);
-  // Keep up to five earlier entries, prioritizing the remainder of Up Next.
-  const cursorIndex=valid.findIndex(item=>item.id===requested);
-  const from=Math.max(0,cursorIndex-5);
-  const queue=valid.slice(from,from+MAX_QUEUE);
+  earlier.reverse();
+  const queue=[...earlier,cursor];
+  for(let i=cursorIndex+1;i<inputQueue.length&&queue.length<MAX_QUEUE;i++){
+    const item=trackFrom(inputQueue[i]);
+    if(item&&!seen.has(item.id)){queue.push(item);seen.add(item.id);}
+  }
   return {track,mode,positionSeconds:Math.floor(positionSeconds),savedAt,queue,cursorId:requested};
 }
 
