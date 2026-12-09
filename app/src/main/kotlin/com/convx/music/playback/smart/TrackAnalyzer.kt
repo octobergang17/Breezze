@@ -44,7 +44,11 @@ import kotlin.math.max
 
 /** Produces cached track analysis for [TransitionPlanner] without blocking playback. */
 @UnstableApi
-class TrackAnalyzer(context: Context, private val cache: AudioCache) {
+class TrackAnalyzer(
+    context: Context,
+    private val cache: AudioCache,
+    private val analysisAllowed: () -> Boolean = { true },
+) {
 
     private val appContext = context.applicationContext
 
@@ -128,7 +132,7 @@ class TrackAnalyzer(context: Context, private val cache: AudioCache) {
     fun isAnalysing(trackId: String): Boolean = running.containsKey(trackId)
 
     fun request(trackId: String, uri: Uri, durationSeconds: Double) {
-        if (trackId.isBlank()) return
+        if (trackId.isBlank() || !analysisAllowed()) return
         if (results[trackId]?.isUsable == true && trackId !in provisional) return
         if (deferred(refine = results.containsKey(trackId))) return
         synchronized(lifecycleLock) {
@@ -153,6 +157,7 @@ class TrackAnalyzer(context: Context, private val cache: AudioCache) {
                             else Process.THREAD_PRIORITY_BACKGROUND
                         } else Process.THREAD_PRIORITY_DEFAULT,
                     )
+                    if (deferred(refine = executor === refineExecutor)) return@execute
                     analyzeRequest(trackId, uri, durationSeconds)
                 } catch (_: CancellationException) {
                     // Cancellation does not turn a pending analysis into a failed result.
@@ -254,7 +259,7 @@ class TrackAnalyzer(context: Context, private val cache: AudioCache) {
         }
     }
 
-    private fun isWorkCurrent(): Boolean = !released && activeRevision.get() == analysisRevision.get()
+    private fun isWorkCurrent(): Boolean = !released && analysisAllowed() && activeRevision.get() == analysisRevision.get()
 
     private fun checkWorkCurrent() {
         if (!isWorkCurrent()) throw CancellationException("Track analysis cancelled")

@@ -690,7 +690,12 @@ class MusicService :
         AudioCache.prefetchHead = streamResolver::prefetchAnalysisHead
         AudioCache.analyzerUpstream = audioSourceBuilder.youtubeUpstreamFactory()
 
-        trackAnalyzer = TrackAnalyzer(this, AudioCache)
+        trackAnalyzer = TrackAnalyzer(this, AudioCache, analysisAllowed = { !roomPlaybackBridge.jamActive.value })
+        scope.launch {
+            roomPlaybackBridge.jamActive.collect { active ->
+                if (active) trackAnalyzer?.cancelPending()
+            }
+        }
         djEngine.smartGrid = { id ->
             trackAnalyzer?.analysisFor(id)?.takeIf { it.isUsable }?.let {
                 BeatGrid(it.bpm.toFloat(), (it.firstBeat * 1000).toFloat(), it.beatConfidence.toFloat())

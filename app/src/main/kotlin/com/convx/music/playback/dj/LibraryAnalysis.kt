@@ -19,6 +19,8 @@ import androidx.media3.common.util.UnstableApi
 import com.convx.music.R
 import com.convx.music.db.MusicDatabase
 import com.convx.music.playback.AudioCache
+import com.convx.music.listentogether.ListenTogetherPlayerConnectionBridge
+import org.koin.core.context.GlobalContext
 import com.convx.music.playback.smart.TrackAnalyzer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +66,7 @@ object LibraryAnalysis {
 
     @Synchronized
     fun analyze(context: Context, targets: List<Target>) {
+        if (GlobalContext.get().get<ListenTogetherPlayerConnectionBridge>().jamActive.value) return
         val waiting = queue.mapTo(HashSet()) { it.id }
         val fresh = targets.filter { waiting.add(it.id) }
         if (fresh.isEmpty()) return
@@ -81,14 +84,15 @@ object LibraryAnalysis {
     }
 
     private suspend fun work(context: Context) {
-        val analyzer = TrackAnalyzer(context, AudioCache)
+        val bridge = GlobalContext.get().get<ListenTogetherPlayerConnectionBridge>()
+        val analyzer = TrackAnalyzer(context, AudioCache, analysisAllowed = { !bridge.jamActive.value })
         val cancelReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) = cancel()
         }
         ContextCompat.registerReceiver(context, cancelReceiver, IntentFilter(ACTION_CANCEL), ContextCompat.RECEIVER_NOT_EXPORTED)
         val quality = context.dataStore.data.first()[StemQualityKey].toEnum(StemQuality.FAST)
         try {
-            while (true) {
+            while (!bridge.jamActive.value) {
                 val song = queue.poll() ?: break
                 _progress.value = _progress.value.copy(current = song.title)
                 notify(context, _progress.value)
@@ -96,9 +100,10 @@ object LibraryAnalysis {
                 else "https://music.youtube.com/watch?v=${song.id}".toUri()
                 analyzer.request(song.id, uri, song.durationSeconds.toDouble())
                 awaitAnalysis(analyzer, song.id)
+                if (bridge.jamActive.value) break
                 if (song.stems) {
                     withContext(Dispatchers.IO) {
-                        val split = StemSeparator.separate(context, song.id, uri, song.durationSeconds, quality) { coroutineContext.isActive }
+                        val split = StemSeparator.separate(context, song.id, uri, song.durationSeconds, quality) { coroutineContext.isActive && !bridge.jamActive.value }
                         if (split) analyzer.applyStemMask(song.id)
                     }
                 }
