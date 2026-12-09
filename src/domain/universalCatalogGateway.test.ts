@@ -73,3 +73,29 @@ test("gateway applies one quality request before returning playable transport op
   assert.equal(constrained.options[0].stream?.bitrate,96000);
   assert.equal(constrained.options[1].stream?.bitrate,320000);
 });
+
+
+test("gateway rejects cross-provider search rows, duplicates, and invalid page continuations",async()=>{
+  const item=(id:string)=>({id,title:"Song",artist:"Artist",artwork:null});
+  const mixed=[item(yt),item(archive),item(commons),item(yt),item("addon:source:42"),item("https://example.org/song"),{...item("lmnopqrstuv"),title:""}];
+  const router=createMusicProviderRouter({
+    isLocalId:()=>false,openLocal:async()=>{throw Error("unexpected")},
+    youtube:{search:async()=>mixed,playback:async()=>({mode:"unavailable"}),video:async()=>({mode:"unavailable"}),openAudio:async()=>({mode:"unavailable"})},
+    archive:{search:async()=>mixed,playback:async()=>({mode:"unavailable"})},
+    commons:{search:async()=>mixed,playback:async()=>({mode:"unavailable"})},
+    addon:{search:async()=>mixed,playback:async()=>({mode:"unavailable"})},
+  });
+  const gateway=createUniversalCatalogGateway(router,{
+    ytmusic:async()=>({items:mixed,nextPage:1}),
+    internet_archive:async()=>({items:mixed,nextPage:3}),
+    addon:async()=>({items:mixed,nextPage:999}),
+    wikimedia_commons:async()=>({items:mixed,nextCursor:null,retryPending:false}),
+  });
+  for(const [provider,id] of [["ytmusic",yt],["internet_archive",archive],["wikimedia_commons",commons],["addon","addon:source:42"]] as const){
+    assert.deepEqual((await gateway.search(provider,"song")).map(t=>t.id),[id]);
+  }
+  assert.deepEqual(await gateway.searchNumberPage("ytmusic","song",1),{items:[item(yt)],nextPage:null});
+  assert.deepEqual(await gateway.searchNumberPage("internet_archive","song",2),{items:[item(archive)],nextPage:3});
+  assert.deepEqual(await gateway.searchNumberPage("addon","song",1),{items:[item("addon:source:42")],nextPage:null});
+  assert.deepEqual(await gateway.searchCommonsPage("song",null),{items:[item(commons)],nextCursor:null,retryPending:false});
+});
