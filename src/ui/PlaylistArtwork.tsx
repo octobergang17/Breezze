@@ -1,4 +1,5 @@
 import { ArtworkImage } from "./ArtworkImage";
+import { selectPlaylistArtwork } from "../domain/playlistArtwork";
 import type { LibraryPlaylist, LibraryTrack } from "../domain/localLibrary";
 
 export function PlaylistArtwork({playlist, tracks}: {
@@ -6,10 +7,7 @@ export function PlaylistArtwork({playlist, tracks}: {
   tracks: ReadonlyMap<string, LibraryTrack>;
 }) {
   if (playlist.customCover) return <img className="custom-art" src={playlist.customCover} alt=""/>;
-  const covers = playlist.trackIds.flatMap(id => {
-    const artwork = tracks.get(id)?.artwork;
-    return artwork ? [artwork] : [];
-  }).slice(0, 4);
+  const covers = selectPlaylistArtwork(playlist.trackIds, tracks);
   if (!covers.length) return <span className="playlist-empty-art">
     <img src="/brand/breezze-symbol-white.svg" alt=""/>
   </span>;

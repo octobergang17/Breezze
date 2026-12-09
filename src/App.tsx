@@ -39,7 +39,7 @@ import { PlaybackDiagnosticsPanel } from "./ui/PlaybackDiagnosticsPanel";
 import { GatewayDiagnostics } from "./ui/GatewayDiagnostics";
 import { OfflineLibraryPanel } from "./offline/OfflineLibraryPanel";
 import { importLocalMedia, isOfflineMediaId, listLocalMedia, openLocalMedia,
-  removeLocalMedia, type OfflineMediaEntry } from "./offline/offlineMedia";
+  removeLocalMedia, removeProfileLocalMedia, type OfflineMediaEntry } from "./offline/offlineMedia";
 import { selectPlatformShell } from "./domain/platformShell";
 import { bindPlaybackCheckpointLifecycle, loadPlaybackCheckpoint, PlaybackCheckpointWriter } from "./domain/playbackResume";
 import { advanceSession, idleSession } from "./domain/playbackPipeline";
@@ -68,7 +68,7 @@ import { type Shelf, type Track, type CatalogCard, type CatalogCategory,
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
   createPlaylist, importPortablePlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, recordRecap, saveHomeMix, saveRecapPlaylist, removeLocalProfile, removePlaylistTrack, setPlaylistDescription, reorderPlaylistTrack, duplicatePlaylist, renamePlaylist, saveLibrary,
-  restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, setPlaybackVolume, setPlaybackRate, setPlaybackRepeat, switchLocalProfile, toggleFavorite,
+  restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, setPlaybackVolume, setPlaybackRate, setPlaybackRepeat, setCrossfadeSeconds, normalizeCrossfadeSeconds, switchLocalProfile, toggleFavorite,
   toggleSpeedDialPin, toggleSavedAlbum,
   toggleInterest, GENRES, MOODS, type LocalLibrary, type Mood } from "./domain/localLibrary";
 
@@ -1513,7 +1513,8 @@ export function App() {
         !room.following && !sleepExpired.current && autoMixQueue.current && profile.preferences.crossfade !== false && playbackRate===1 && !network.saveData && network.online && !repeatOne && next && next.id!==queueCursorId &&
         activeCandidate?.mode==="audio" && session.phase==="playing" && !isOfflineMediaId(next.id)) {
       const remaining = signal.durationSeconds - signal.seconds;
-      if (remaining > 0 && remaining <= 12) {
+      const overlap=Math.min(normalizeCrossfadeSeconds(profile.preferences.crossfadeSeconds),signal.durationSeconds/2);
+      if (remaining > 0 && remaining <= Math.max(12,overlap+6)) {
         const entry=preparedNext.current;
         if (!entry || entry.request!==emittedRequestId || entry.id!==next.id) {
           const pending:{id:string;request:number;startedAt:number;result?:Resolved} = {id:next.id,request:emittedRequestId,startedAt:Date.now()};
@@ -1523,12 +1524,12 @@ export function App() {
             canDecode:(kind,mime)=>!!document.createElement(kind).canPlayType(mime),
             quality:audioQualityRequest(network.saveData,network.preferLossless), codecConfidence:mime=>document.createElement("audio").canPlayType(mime),
           }).then(result=>{if(preparedNext.current===pending)pending.result=result;}).catch(()=>{});
-        } else if (remaining<=3 && entry.result && entry.result.provider!=="local" &&
+        } else if (remaining<=overlap && entry.result && entry.result.provider!=="local" &&
                    entry.result.options[0]?.mode==="audio" &&
                    preparedAudioFresh(entry.startedAt,Date.now(),entry.result.expiresAt)) {
           const tail=player.current?.releaseAudioTail?.();
           if(tail){
-            transition.begin(tail,volume);
+            transition.begin(tail,volume,overlap);
             void play(next,0,true,undefined,false,"audio","primary",undefined,entry.result,"automatic");
             return;
           }
@@ -1678,7 +1679,19 @@ export function App() {
     setLibrary(snapshot);switchPage("home");
   }
   function changeProfile(id: string) {
-    if(id!==library.activeId) activateLibrary(switchLocalProfile(library,id));
+    if(offlineOperation.current===null&&id!==library.activeId) activateLibrary(switchLocalProfile(library,id));
+  }
+  async function removeCurrentProfile(){
+    if(offlineOperation.current!==null||library.profiles.length<=1)return;
+    if(!window.confirm("Remove "+profile.name+" and its library, including imported audio and video, from this device?"))return;
+    const ticket=beginOfflineOperation();
+    if(!ticket)return;
+    try{
+      await removeProfileLocalMedia(profile.id);
+      if(offlineOperation.current===ticket)activateLibrary(removeLocalProfile(library,profile.id));
+    }catch(problem){
+      if(offlineOperation.current===ticket)setOfflineError(problem instanceof Error?problem.message:"Could not remove profile media. Try again.");
+    }finally{finishOfflineOperation(ticket)}
   }
   function beginDetail(card:CatalogCard,remember:boolean) {
     if(!onDetailPage){setDetailOrigin(page);detailTrail.current=[];detailLibraryOrigin.current={view:libraryView,playlist:selectedPlaylist};}
@@ -1796,8 +1809,10 @@ export function App() {
     className={"app breezze-experience" + (motionReduced ? " reduce-motion" : "")}>
     <a className="skip-to-main" href="#main">Skip to main content</a>
     <aside className="sidebar" aria-label="Desktop main navigation">
-      <div className="wordmark"><img src="/brand/breezze-logo-white.svg"
-        alt="Breezze" className="brand-lockup"/></div>
+      <div className="wordmark"><picture>
+        <source media="(max-width: 610px)" srcSet="/brand/breezze-symbol-white.svg"/>
+        <img src="/brand/breezze-logo-white.svg" alt="Breezze" className="brand-lockup"/>
+      </picture></div>
       <nav className="nav-items" aria-label="Primary">
         {DESKTOP_NAV.map(item => <button type="button" key={item.id} aria-label={item.label} title={item.label}
           aria-current={navigationPage === item.id ? "page" : undefined}
@@ -2565,20 +2580,20 @@ export function App() {
         <section id="profile-switch" className="setting-group" hidden={settingsView!=="profile-switch"}><h3>Switch profile</h3>
           <p>Choose who’s listening on this device.</p>
           <div className="profile-list">{library.profiles.map(p=><button type="button" key={p.id}
-            className={p.id===profile.id?"active-profile":""} aria-pressed={p.id===profile.id} onClick={()=>changeProfile(p.id)}>
+            className={p.id===profile.id?"active-profile":""} aria-pressed={p.id===profile.id} disabled={offlineBusy} onClick={()=>changeProfile(p.id)}>
             <Glyph name="account-switch"/>{p.name}{p.id===profile.id?" · Current":""}</button>)}</div>
-          <form onSubmit={event=>{event.preventDefault();if(newProfileName.trim()&&library.profiles.length<5) {
+          <form onSubmit={event=>{event.preventDefault();if(offlineOperation.current===null&&newProfileName.trim()&&library.profiles.length<5) {
             activateLibrary(addLocalProfile(library,newProfileName));
           }}} className="create-inline">
             <label htmlFor="profile-create">New local profile (up to 5)</label>
             <div><input id="profile-create" maxLength={40} value={newProfileName}
               onChange={e=>setNewProfileName(e.target.value)} placeholder="Profile name"/>
-              <button type="submit" className="action" disabled={library.profiles.length>=5||!newProfileName.trim()}>
+              <button type="submit" className="action" disabled={offlineBusy||library.profiles.length>=5||!newProfileName.trim()}>
                 <Glyph name="plus"/> Add</button></div>
           </form>
-          {library.profiles.length>1&&<button className="danger-action" type="button"
-            onClick={()=>{if(window.confirm("Remove "+profile.name+" and its library from this device?"))
-              activateLibrary(removeLocalProfile(library,profile.id));}}>
+          {offlineError&&<p role="alert">{offlineError}</p>}
+          {library.profiles.length>1&&<button className="danger-action" type="button" disabled={offlineBusy}
+            onClick={()=>void removeCurrentProfile()}>
             Remove current local profile</button>}
         </section>
         <section id="profile-preferences" className="setting-group" hidden={settingsView!=="profile-preferences"}><h3>Music preferences</h3>
@@ -2607,8 +2622,9 @@ export function App() {
           <label className="setting-row"><span><strong>Repeat mode</strong><small>Remember your repeat preference for this profile.</small></span><select aria-label="Repeat mode" value={repeatMode} onChange={e=>{const mode=e.target.value;if(mode==="off"||mode==="all"||mode==="one")apply(l=>setPlaybackRepeat(l,mode));}}><option value="off">Off</option><option value="all">Repeat all</option><option value="one">Repeat one</option></select></label>
           <label className="setting-row"><span><strong>Saved playback volume</strong><small>{volume}% · applies to Breezze playback, not device volume.</small></span><input type="range" min={0} max={100} value={volume} aria-label="Saved playback volume" onChange={e=>apply(l=>setPlaybackVolume(l,Number(e.target.value)))}/></label>
           <label className="setting-row"><span><strong>Audio playback speed</strong><small>Preserves pitch where supported. Video stays at normal speed; AutoMix overlap is disabled at other speeds.</small></span><select aria-label="Audio playback speed" value={playbackRate} onChange={e=>apply(l=>setPlaybackRate(l,Number(e.target.value)))}>{PLAYBACK_RATES.map(rate=><option key={rate} value={rate}>{rate}×{rate===1?" (Normal)":""}</option>)}</select></label>
+          <label className="setting-row"><span><strong>AutoMix crossfade duration</strong><small>{normalizeCrossfadeSeconds(profile.preferences.crossfadeSeconds)} seconds · eligible direct audio only.</small></span><input type="range" min={2} max={12} step={1} aria-label="AutoMix crossfade duration" disabled={profile.preferences.crossfade===false} value={normalizeCrossfadeSeconds(profile.preferences.crossfadeSeconds)} onChange={e=>apply(l=>setCrossfadeSeconds(l,Number(e.target.value)))}/></label>
           {([
-            ["crossfade","Crossfade AutoMix songs","Overlap the last three seconds when both recordings support direct audio"],
+            ["crossfade","Crossfade AutoMix songs","Overlap eligible direct audio at the selected duration"],
             ["ambientEffects","Ambient artwork effects","Adapt the page and Now Playing colors to the current artwork"],
             ["reduceMotion","Reduce animations","Minimize transitions and effects"],
           ] as const).map(([key,title,help])=><label key={key} className="setting-row">

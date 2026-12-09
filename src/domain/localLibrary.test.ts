@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { addLocalProfile, addPlaylistTrack, clearHistory, completeOnboarding,
   createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, emptyLibrary, followArtist, markActivityRead,
   recordPlay, recordListeningSignal, removePlaylistTrack, setPlaylistDescription, reorderPlaylistTrack, duplicatePlaylist, sanitizeLibrary, setPlaylistCover,
-  setPreference, setPlaybackVolume, setPlaybackRate, setPlaybackRepeat, setProfileName, setProfileAvatar, switchLocalProfile, toggleFavorite, toggleInterest,
+  setPreference, setPlaybackVolume, setPlaybackRate, setPlaybackRepeat, setCrossfadeSeconds, normalizeCrossfadeSeconds, setProfileName, setProfileAvatar, switchLocalProfile, toggleFavorite, toggleInterest,
   toggleSpeedDialPin, recordingReferences, legacyRecordingInProfile, recordRecap } from "./localLibrary.ts";
 import { recordingIdForLegacy } from "./recordingIdentity.ts";
 const song = { id: "dQw4w9WgXcQ", title: "From provider", artist: "Real artist", artwork: null };
@@ -376,4 +376,17 @@ test("following capacity does not emit a false success notification",()=>{
   assert.equal(after.following.length,200);
   assert.equal(after.following.includes("New artist"),false);
   assert.equal(after.notices.length,0);
+});
+
+test("crossfade duration is bounded, profile scoped and restored safely",()=>{
+  const initial=emptyLibrary();
+  for(const invalid of [1,13,NaN,Infinity,3.5]){
+    assert.equal(normalizeCrossfadeSeconds(invalid),3);
+    assert.equal(setCrossfadeSeconds(initial,invalid),initial);
+  }
+  const configured=setCrossfadeSeconds(initial,12);
+  assert.equal(currentProfile(sanitizeLibrary(configured)).preferences.crossfadeSeconds,12);
+  const second=addLocalProfile(configured,"Other listener");
+  assert.equal(normalizeCrossfadeSeconds(currentProfile(second).preferences.crossfadeSeconds),3);
+  assert.equal(currentProfile(switchLocalProfile(second,initial.activeId)).preferences.crossfadeSeconds,12);
 });

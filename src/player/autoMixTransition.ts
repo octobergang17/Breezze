@@ -10,11 +10,13 @@ export class AutoMixTransition {
   private overlapSeconds: number | null = null;
   private deadline = 0;
 
-  begin(element: HTMLAudioElement, volume: number) {
+  begin(element: HTMLAudioElement, volume: number, overlapLimit=3) {
     this.stop();
     this.outgoing = element;
     this.level = Math.max(0,Math.min(1,volume / 100));
-    this.deadline = performance.now()+4000;
+    // Allow the configured overlap, with a bounded grace period for startup.
+    const seconds=Number.isFinite(overlapLimit)?Math.max(2,Math.min(12,overlapLimit)):3;
+    this.deadline = performance.now()+(seconds+1)*1000;
     this.overlapSeconds = null;
     this.timer = globalThis.window.setInterval(() => this.tick(), 40);
   }
