@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { Track } from "../api/ytmusic";
 import type { HomeMix } from "../domain/homeCuration";
 import { iconUrl } from "./icons";
+import { selectPlaylistArtwork } from "../domain/playlistArtwork";
 
 function TileArtwork({track}: {track:Track}) {
   return track.artwork
@@ -28,11 +29,11 @@ export function HomeSpeedDial({tracks,pinned,onPlay,onPin,onDiscover}:{
         <p>Your pinned songs and recent plays</p></div>
       {tracks.length>9 && <div className="home-pager" role="group" aria-label="Speed Dial pages">
         <button type="button" aria-label="Previous Speed Dial page" disabled={page===0}
-          onClick={()=>setPage(v=>Math.max(0,v-1))}>
+          onClick={()=>setPage(Math.max(0,page-1))}>
           <img src={iconUrl("chevron-left")} alt=""/></button>
         <span aria-live="polite">{page+1} / {pages}</span>
         <button type="button" aria-label="Next Speed Dial page" disabled={page===pages-1}
-          onClick={()=>setPage(v=>Math.min(pages-1,v+1))}>
+          onClick={()=>setPage(Math.min(pages-1,page+1))}>
           <img src={iconUrl("chevron-right")} alt=""/></button>
       </div>}
     </div>
@@ -110,13 +111,15 @@ export function HomeMixRail({mixes,onPlayMix,onSaveMix,savedIds,libraryFull}:{
       <h2 id="home-mix-title">Mixed for you</h2>
     </div></div>
     <div className="home-mix-scroll">
-      {mixes.map(mix=><div className="mix-entry" key={mix.id}><button type="button" className={"home-mix-card mix-"+mix.id}
+      {mixes.map(mix=>{
+        const covers=selectPlaylistArtwork(mix.tracks.map(track=>track.id),new Map(mix.tracks.map(track=>[track.id,track])));
+        return <div className="mix-entry" key={mix.id}><button type="button" className={"home-mix-card mix-"+mix.id}
         onClick={()=>onPlayMix(mix)}
         ><span className="visually-hidden">Play </span>
         <span className="home-mix-art">
           {Array.from({length:4},(_,i)=><span className="home-mix-art-tile" key={i}>
-            {mix.tracks[i]?.artwork
-              ? <ArtworkImage src={mix.tracks[i].artwork!} sizes="96px"/>
+            {covers[i]
+              ? <ArtworkImage src={covers[i]} sizes="96px"/>
               : <img src="/brand/breezze-symbol-white.svg" alt="" className="home-fallback-art"/>}
           </span>)}
           <span className="breezze-mix-badge">Breezze AutoMix</span>
@@ -129,7 +132,7 @@ export function HomeMixRail({mixes,onPlayMix,onSaveMix,savedIds,libraryFull}:{
           aria-label={(savedIds.includes("breezze-mix-"+mix.id) ? "Open in Library" : libraryFull ? "Library full" : "Save playlist") + " · " + mix.title}
           onClick={()=>onSaveMix(mix)}>
           {savedIds.includes("breezze-mix-"+mix.id) ? "Open in Library" : libraryFull ? "Library full" : "Save playlist"}
-        </button></div>)}
+        </button></div>;})}
     </div>
   </section>;
 }
