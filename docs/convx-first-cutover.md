@@ -26,3 +26,7 @@ The first source acceptance run passed BitChord Go backend tests. Android and sh
 ## Third implementation slice
 
 BitChord web typecheck, tests and build plus Go backend tests passed in run 48307917506. Both Convx jobs still failed to install API 37 even using channel 3. A disposable CI checkout now prefers API 37 but can exercise API 36 compatibility; release Gradle files retain API 37 and a fallback pass is not release acceptance. Breezze's original mark now renders in the imported web navigation using React SVG without raw HTML, with Breezze names on both responsive navigation shells and a Breezze release link. The upstream extension and provider integration are not rebranded or release-approved by this change.
+
+## Fourth implementation slice
+
+The imported web fallback's aggregate listener-count telemetry is now opt-in and has a real persisted settings control. Cleanup invalidates in-flight heartbeats so an unmounted or hidden session cannot restart its timer. Regression tests cover no network access without consent and late heartbeat cancellation. Existing compatibility-only SDK fallback is retained; native acceptance remains separate.
