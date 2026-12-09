@@ -19,8 +19,9 @@
     "convx:android": "bash upstream/convx/gradlew -p upstream/convx :app:assembleUniversalFossDebug",
     "convx:test": "bash upstream/convx/gradlew -p upstream/convx :app:testUniversalFossDebugUnitTest",
     "convx:kmp:check": "bash upstream/convx/gradlew -p upstream/convx/clients/kmp :shared:desktopTest",
-    "bit:settings:check": "corepack pnpm --dir upstream/bit_chord/web --filter @bitchord/app typecheck",
-    "bit:backend:test": "cd upstream/bit_chord/backend && go test ./..."
+    "bit:settings:check": "cd upstream/bit_chord/web && corepack pnpm@12.11.2 --filter @bitchord/app typecheck",
+    "bit:backend:test": "cd upstream/bit_chord/backend && go test ./...",
+    "bit:web:dev": "cd upstream/bit_chord/web && corepack pnpm@12.11.2 --filter @bitchord/app dev"
   },
   "dependencies": {
     "@capacitor/core": "8.6.3",

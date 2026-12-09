@@ -162,8 +162,8 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-    --pageBG: #1f1f1f;
-    --pageBG-rgb: 31, 31, 31;
+    --pageBG: #000000;
+    --pageBG-rgb: 0, 0, 0;
 
     --systemPrimary: #ffffffeb;
     --systemSecondary: #ffffffa3;
@@ -171,12 +171,12 @@
     --systemQuaternary: #ffffff1a;
     --systemQuinary: #ffffff0d;
 
-    --keyColor: #fa586a;
-    --keyColor-rgb: 250, 88, 106;
-    --keyColor-rollover: #ff5f7a;
-    --keyColor-pressed: #ff4661;
-    --keyColorBG: #fa233b;
-    --selectionColor: #c11b2e;
+    --keyColor: #ffffff;
+    --keyColor-rgb: 255, 255, 255;
+    --keyColor-rollover: #e5e5e5;
+    --keyColor-pressed: #cccccc;
+    --keyColorBG: #424242;
+    --selectionColor: #505050;
 
     --systemRed: #ff453a;
     --systemGreen: #32d74b;

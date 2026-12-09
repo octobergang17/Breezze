@@ -18,3 +18,7 @@ This replaces the prior reference-only direction. Convx is the primary UI, layou
 | Web | Convx UI port with BitChord web settings and authorized provider adapters | Browser playback and video, UI parity, account and persistence tests |
 
 Never delete the active legacy platform path until its replacement is proven, or change the production release pointer without review. Preserve user account/library data and infrastructure configs. A tracked snapshot or passing build alone does not prove full catalog access, licensing, playback or distribution support.
+
+## Second implementation slice
+
+The first source acceptance run passed BitChord Go backend tests. Android and shared desktop jobs stopped at SDK installation (API 37 was absent from the stable channel); BitChord web stopped at Corepack's version mismatch. CI now explicitly requests SDK channel 3 and pnpm 12.11.2, prepares a local debug keystore, and runs BitChord web tests and a compilation-only build with a loopback party URL. No real party service is implied. The fallback web HTML, favicon and dark theme are rebranded and its hard-coded upstream site redirect is removed. This is not the final Convx web layout or a unified settings engine. All source acceptance remains required before replacing legacy production paths.
