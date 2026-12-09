@@ -42,3 +42,7 @@ Run 48309999148 passed BitChord desktop source checks on all three OSes, as well
 ## Seventh implementation slice
 
 BitChord desktop bundles passed across Windows/macOS/Linux in run 48310847962; these are not installers. Ported the BitChord Android sleep timer's five-minute duration selection and twelve-hour maximum into Convx common playback code, using it in the existing Convx dialog. Added exhaustive duration round-trip and invalid-input tests. The BitChord web fallback now uses the same twelve-hour cap and handles nonfinite durations and unavailable local storage. This is a real shared playback-policy integration, not a claim of complete settings or engine unification. Android runtime acceptance still requires its platform build and device checks.
+
+## Eighth implementation slice
+
+Ported BitChord's unmetered download preference to Convx's existing Downloads settings group and Media3 DownloadManager. The default protects metered connections, including metered Wi-Fi; enabling cellular downloads remains the user's choice. Initial requirements are set before the persisted preference loads, and live changes are delivered on the manager's application looper. This affects manager-controlled media downloads, not all artwork/cache/background traffic. Added native unit tests for both requirement masks. Android build/device acceptance and network-transition verification are still required.
