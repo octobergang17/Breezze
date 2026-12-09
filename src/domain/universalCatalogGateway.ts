@@ -1,5 +1,6 @@
 import {recordingMatchCandidates,type RecordingEvidence} from "./recordingMatching.ts";
 import type {Track} from "../api/ytmusic.ts";
+import {catalogDurationSeconds} from "./catalogDuration.ts";
 import type {CommonsCursor} from "../api/commons.ts";
 import {rankAudioCandidates,type AudioQualityRequest,type TransportCandidate} from "./playbackRecovery.ts";
 import type {createMusicProviderRouter,PlaybackProvider,SearchMusicProvider} from "./musicProviderRouter.ts";
@@ -31,20 +32,24 @@ export interface SearchAdapters {
 }
 export function normalizeRecording(track:Track):BreezzeRecording|null{
   const source=sourceLink(track.id),id=recordingIdForLegacy(track.id);
-  if(!source||!id||!track.title.trim()||!track.artist.trim())return null;
+  if(!source||!id||typeof track.title!=="string"||!track.title.trim()||typeof track.artist!=="string"||!track.artist.trim())return null;
   return {id,title:track.title,artist:track.artist,duration:track.duration,artwork:track.artwork,sources:[source]};
 }
 /** Convert actual catalog Track metadata into matching evidence. Do not infer
  * absent durations, recording kinds or ISRCs from titles or provider IDs. */
 export function recordingEvidenceForTrack(track:Track):RecordingEvidence {
-  const value=track.duration;
-  let durationMs:number|undefined;
-  if(typeof value==="string"&&/^\d{1,3}:\d{2}(?::\d{2})?$/.test(value)){
-    const parts=value.split(":").map(Number);
-    const seconds=parts.reduce((total,part)=>total*60+part,0);
-    if(parts.slice(1).every(part=>part<60)&&seconds>0&&seconds<=86400)durationMs=seconds*1000;
-  }
+  const seconds=catalogDurationSeconds(track.duration);
+  const durationMs=seconds===undefined?undefined:seconds*1000;
   return {id:track.id,title:track.title,artist:track.artist,kind:track.recordingKind,durationMs};
+}
+/** All search routes preserve the selected provider's opaque identity. */
+function providerRows(provider:SearchMusicProvider,items:readonly Track[]):Track[]{
+  const seen=new Set<string>();
+  return items.filter(track=>{
+    if(!track||sourceLink(track.id)?.provider!==provider||seen.has(track.id)||!normalizeRecording(track))return false;
+    seen.add(track.id);
+    return true;
+  });
 }
 const capabilities=(id:PlaybackProvider):CapabilityFlags=>({
   discovery:id!=="local",audio:"resolve-per-recording",
@@ -72,16 +77,23 @@ export function createUniversalCatalogGateway(router:Router,pages:SearchAdapters
         items.slice(0,500).filter(t=>t.recordingKind==="song").map(recordingEvidenceForTrack));
     },
     capabilities:(provider:PlaybackProvider)=>adapters.get(provider)?.capabilities,
-    search:(provider:SearchMusicProvider,query:string,signal?:AbortSignal,publicDomainOnly=false)=>router.search(provider,query,signal,publicDomainOnly),
+    async search(provider:SearchMusicProvider,query:string,signal?:AbortSignal,publicDomainOnly=false){
+      const rows=await router.search(provider,query,signal,publicDomainOnly);
+      signal?.throwIfAborted();
+      return providerRows(provider,rows);
+    },
     async searchNumberPage(provider:"ytmusic"|"internet_archive"|"addon",query:string,page:number,signal?:AbortSignal,publicDomainOnly=false){
       signal?.throwIfAborted();
       if(!Number.isSafeInteger(page)||page<1)throw new Error("Invalid search page");
       const result=await (provider==="addon"?(pages.addon?.(query,page,signal)??Promise.resolve({items:[],nextPage:null})):provider==="ytmusic"?pages.ytmusic(query,page,signal):pages.internet_archive(query,page,signal,publicDomainOnly));
-      signal?.throwIfAborted();return result;
+      signal?.throwIfAborted();
+      return {...result,items:providerRows(provider,result.items),
+        nextPage:Number.isSafeInteger(page+1)&&result.nextPage===page+1?page+1:null};
     },
     async searchCommonsPage(query:string,cursor:CommonsCursor|null,signal?:AbortSignal){
       signal?.throwIfAborted();const result=await pages.wikimedia_commons(query,cursor,signal);
-      signal?.throwIfAborted();return result;
+      signal?.throwIfAborted();
+      return {...result,items:providerRows("wikimedia_commons",result.items)};
     },
     async resolve(input:ResolveInput & {codecConfidence?:(mime:string)=>""|"maybe"|"probably";quality?:AudioQualityRequest}):Promise<Resolved>{
       input.signal?.throwIfAborted();
