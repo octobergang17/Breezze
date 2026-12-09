@@ -1,0 +1,166 @@
+package com.breezze.desktop
+
+import com.convx.music.playback.*
+import javafx.application.Platform
+import javafx.scene.media.Media
+import javafx.scene.media.MediaPlayer
+import javafx.util.Duration
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.net.URI
+import java.util.concurrent.atomic.AtomicLong
+
+/** Platform media transport, using Convx's original resolver, queue navigator and playback models. */
+internal class DesktopPlaybackTransport(private val resolver: AudioStreamResolver) : PlaybackController {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val generation = AtomicLong()
+    private var resolveJob: Job? = null
+    private var player: MediaPlayer? = null // JavaFX thread only
+    private val tracks = mutableListOf<PlaybackRequestTrack>()
+    private val navigator = PlaybackQueueNavigator()
+    private var index = -1
+    private val state = MutableStateFlow(PlaybackSnapshot.EMPTY)
+    private val queue = MutableStateFlow(PlaybackQueueSnapshot.EMPTY)
+    override val playbackSnapshot = state.asStateFlow()
+    override val queueSnapshot = queue.asStateFlow()
+
+    private fun fx(action: () -> Unit) = Platform.runLater { action() }
+    private fun publish() {
+        queue.value = PlaybackQueueSnapshot(tracks.map {
+            PlaybackQueueEntry(it.id, it.title, it.artists, it.artworkUrl, it.providerId, it.durationMs, it.queueOrigin)
+        }, index)
+        val s = state.value
+        state.value = s.copy(mediaItemIndex = index, mediaItemCount = tracks.size,
+            canSkipPrevious = navigator.nextIndex(index, tracks.size, false, s.repeatMode, s.shuffleEnabled) != null,
+            canSkipNext = navigator.nextIndex(index, tracks.size, true, s.repeatMode, s.shuffleEnabled) != null)
+    }
+    private fun invalidate(): Long {
+        resolveJob?.cancel()
+        val token = generation.incrementAndGet()
+        fx { player?.dispose(); player = null }
+        return token
+    }
+    private fun current(token: Long, action: () -> Unit) {
+        scope.launch { if (generation.get() == token) action() }
+    }
+    private fun fail(token: Long, message: String) = current(token) {
+        state.value = state.value.copy(phase = PlaybackPhase.IDLE, isPlaying = false, playWhenReady = false, errorMessage = message)
+    }
+    override fun playTrack(track: PlaybackRequestTrack) = playQueue(listOf(track), 0)
+    override fun playQueue(tracks: List<PlaybackRequestTrack>, startIndex: Int) {
+        if (startIndex !in tracks.indices) return
+        updateQueue(tracks); playQueueItem(startIndex)
+    }
+    override fun updateQueue(tracks: List<PlaybackRequestTrack>) {
+        invalidate()
+        this.tracks.clear(); this.tracks.addAll(tracks); index = -1
+        state.value = PlaybackSnapshot.EMPTY.copy(repeatMode = state.value.repeatMode, shuffleEnabled = state.value.shuffleEnabled)
+        navigator.replaceQueue(tracks.size, index, state.value.shuffleEnabled); publish()
+    }
+    override fun appendQueue(tracks: List<PlaybackRequestTrack>) {
+        navigator.append(this.tracks.size, tracks.size, state.value.shuffleEnabled)
+        this.tracks.addAll(tracks); publish()
+    }
+    override fun playQueueItem(index: Int) {
+        val track = tracks.getOrNull(index) ?: return
+        val token = invalidate()
+        navigator.trackSelected(index, this.index, tracks.size, state.value.shuffleEnabled)
+        this.index = index
+        state.value = state.value.copy(track = PlaybackTrackSnapshot(track.id, track.title, track.artists, track.providerId, track.artworkUrl),
+            phase = PlaybackPhase.BUFFERING, playWhenReady = true, isPlaying = false, positionMs = 0,
+            durationMs = track.durationMs, errorMessage = null, audioOutput = null)
+        publish()
+        resolveJob = scope.launch {
+            val stream = try { resolver.resolve(track).getOrThrow() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { fail(token, "Audio source could not be resolved"); return@launch }
+            if (generation.get() != token) return@launch
+            val uri = runCatching { URI(stream.url) }.getOrNull()
+            if (uri == null || uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null) {
+                fail(token, "Unsupported desktop audio source"); return@launch
+            }
+            fx {
+                if (generation.get() != token) return@fx
+                try {
+                    val media = Media(uri.toASCIIString())
+                    val next = MediaPlayer(media)
+                    player = next
+                    media.setOnError { fail(token, "Media source unavailable") }
+                    next.setOnError { fail(token, "Desktop audio playback failed") }
+                    next.setOnReady {
+                        val duration = next.totalDuration.toMillis().takeIf { it.isFinite() && it > 0 }?.toLong()
+                        current(token) {
+                            state.value = state.value.copy(phase = PlaybackPhase.READY, durationMs = duration ?: stream.durationMs ?: track.durationMs)
+                            if (state.value.playWhenReady) fx { if (generation.get() == token) next.play() }
+                        }
+                    }
+                    next.setOnPlaying { current(token) { state.value = state.value.copy(isPlaying = true, phase = PlaybackPhase.READY) } }
+                    next.setOnPaused { current(token) { state.value = state.value.copy(isPlaying = false) } }
+                    next.setOnStalled { current(token) { state.value = state.value.copy(isPlaying = false, phase = PlaybackPhase.BUFFERING) } }
+                    next.currentTimeProperty().addListener { _, _, time ->
+                        val ms = time.toMillis()
+                        if (ms.isFinite() && ms >= 0) current(token) { state.value = state.value.copy(positionMs = ms.toLong()) }
+                    }
+                    next.setOnEndOfMedia {
+                        current(token) {
+                            if (state.value.repeatMode == PlaybackRepeatMode.ONE) playQueueItem(this@DesktopPlaybackTransport.index)
+                            else {
+                                val following = navigator.nextIndex(this@DesktopPlaybackTransport.index, tracks.size, true, state.value.repeatMode, state.value.shuffleEnabled)
+                                if (following != null) playQueueItem(following)
+                                else state.value = state.value.copy(phase = PlaybackPhase.ENDED, isPlaying = false, playWhenReady = false)
+                            }
+                        }
+                    }
+                } catch (_: Exception) { fail(token, "Unsupported desktop media format") }
+            }
+        }
+    }
+    override fun togglePlayPause() { if (state.value.shouldPauseOnToggle()) pause() else play() }
+    override fun play() {
+        if (state.value.track == null) { playQueueItem(0); return }
+        if (state.value.phase in listOf(PlaybackPhase.ENDED, PlaybackPhase.IDLE)) { playQueueItem(index); return }
+        state.value = state.value.copy(playWhenReady = true)
+        val token = generation.get(); fx { if (generation.get() == token) player?.play() }
+    }
+    override fun pause() {
+        state.value = state.value.copy(playWhenReady = false)
+        val token = generation.get(); fx { if (generation.get() == token) player?.pause() }
+    }
+    override fun seekTo(positionMs: Long) {
+        val target = positionMs.coerceIn(0, state.value.durationMs?.coerceAtLeast(0) ?: Long.MAX_VALUE)
+        val token = generation.get(); fx { if (generation.get() == token) player?.seek(Duration.millis(target.toDouble())) }
+    }
+    override fun requestSkip(forward: Boolean) {
+        navigator.nextIndex(index, tracks.size, forward, state.value.repeatMode, state.value.shuffleEnabled)?.let(::playQueueItem)
+    }
+    override fun setRepeatMode(mode: PlaybackRepeatMode) { state.value = state.value.copy(repeatMode = mode); publish() }
+    override fun setShuffleEnabled(enabled: Boolean) {
+        navigator.setShuffleEnabled(enabled, tracks.size, index)
+        state.value = state.value.copy(shuffleEnabled = enabled); publish()
+    }
+    override fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        if (fromIndex !in tracks.indices || toIndex !in tracks.indices || fromIndex == toIndex) return
+        val order = moveQueueIndices(tracks.indices.toList(), fromIndex, toIndex)
+        val moved = tracks.removeAt(fromIndex); tracks.add(toIndex, moved)
+        navigator.move(fromIndex, toIndex, tracks.size, state.value.shuffleEnabled)
+        index = order.indexOf(index); publish()
+    }
+    override fun removeQueueItem(index: Int) {
+        if (index !in tracks.indices) return
+        val active = index == this.index
+        tracks.removeAt(index); navigator.remove(index, tracks.size, state.value.shuffleEnabled)
+        if (active) {
+            invalidate(); this.index = -1
+            state.value = PlaybackSnapshot.EMPTY.copy(repeatMode = state.value.repeatMode, shuffleEnabled = state.value.shuffleEnabled)
+        } else if (index < this.index) this.index--
+        publish()
+        if (active && tracks.isNotEmpty()) playQueueItem(index.coerceAtMost(tracks.lastIndex))
+    }
+    override fun removeQueueItemsAfterCurrent() {
+        val size = (index + 1).coerceIn(0, tracks.size)
+        tracks.subList(size, tracks.size).clear()
+        navigator.truncate(size, state.value.shuffleEnabled); publish()
+    }
+    override fun release() { invalidate(); scope.cancel() }
+}

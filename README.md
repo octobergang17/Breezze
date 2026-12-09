@@ -4,7 +4,7 @@ Breezze is based on the actual Convx application source at revision `00377fe3b6f
 
 ## Platform commitment
 
-Breezze remains a music and music-video streaming platform for Web, iOS, Android, macOS, Windows and Linux. The upstream source replacement is not a reduction in that scope. Android has the original full app; the KMP shared code and iOS controller are present, with a thin iOS host at clients/kmp/iosHost. Desktop shared tests are not proof of a desktop application. A browser host and desktop hosts using the Convx source components still need implementation and acceptance. Do not merge this replacement into the active release branch until every platform has its own working entry point and audio/video acceptance evidence.
+Breezze remains a music and music-video streaming platform for Web, iOS, Android, macOS, Windows and Linux. The upstream source replacement is not a reduction in that scope. Android has the original full app; the KMP shared code and iOS controller are present, with a thin iOS host at clients/kmp/iosHost. A desktop host at clients/kmp/desktopHost mounts original Convx shared screens with a JavaFX audio transport; compilation, packaging, video and device acceptance remain pending. A browser host using Convx source components still needs implementation and acceptance. Do not merge this replacement into the active release branch until every platform has its own working entry point and audio/video acceptance evidence.
 
 ## Original upstream documentation
 

@@ -1,0 +1,79 @@
+package com.breezze.desktop
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.room.Room
+import com.convx.music.account.SecureSessionStore
+import com.convx.music.account.presentation.musicAccountPresentationModule
+import com.convx.music.catalog.presentation.ConvxMusicClientShell
+import com.convx.music.catalog.presentation.MusicBrowserScreen
+import com.convx.music.catalog.presentation.catalogPresentationModule
+import com.convx.music.library.libraryCoreModule
+import com.convx.music.library.data.MusicLibraryDatabase
+import com.convx.music.library.data.buildMusicLibraryDatabase
+import com.convx.music.library.data.libraryDataModule
+import com.convx.music.playback.AudioStreamResolver
+import com.convx.music.playback.data.PlaybackSettingsDatabase
+import com.convx.music.playback.data.buildPlaybackSettingsDatabase
+import com.convx.music.playback.data.playbackDataModule
+import com.convx.music.playback.presentation.playbackPresentationModule
+import com.music.innertube.innertubeDataModule
+import javafx.application.Platform
+import org.koin.compose.KoinApplication
+import org.koin.compose.koinInject
+import org.koin.dsl.module
+import java.nio.file.Files
+import java.nio.file.Path
+
+private fun dataDirectory(): Path {
+    val home = System.getProperty("user.home")
+    val os = System.getProperty("os.name")
+    return Files.createDirectories(when {
+        os.startsWith("Windows") -> Path.of(System.getenv("LOCALAPPDATA") ?: home, "Breezze")
+        os.startsWith("Mac") -> Path.of(home, "Library", "Application Support", "Breezze")
+        else -> Path.of(System.getenv("XDG_DATA_HOME") ?: Path.of(home, ".local", "share").toString(), "breezze")
+    })
+}
+
+fun main() {
+    Platform.startup { Platform.setImplicitExit(false) }
+    try {
+        application {
+            Window(onCloseRequest = ::exitApplication, title = "Breezze") {
+                val directory = remember { dataDirectory() }
+                val library = remember { buildMusicLibraryDatabase(Room.databaseBuilder<MusicLibraryDatabase>(directory.resolve("library.db").toString())) }
+                val settings = remember { buildPlaybackSettingsDatabase(Room.databaseBuilder<PlaybackSettingsDatabase>(directory.resolve("playback.db").toString())) }
+                val guestModule = remember {
+                    module {
+                        single<SecureSessionStore> {
+                            object : SecureSessionStore {
+                                override suspend fun read(): String? = null
+                                override suspend fun write(value: String) { error("Desktop secure storage unavailable") }
+                                override suspend fun clear() = Unit
+                            }
+                        }
+                    }
+                }
+                DisposableEffect(library, settings) { onDispose { library.close(); settings.close() } }
+                KoinApplication(application = {
+                    modules(libraryDataModule(library), playbackDataModule(settings), libraryCoreModule,
+                        playbackPresentationModule(), guestModule, innertubeDataModule(),
+                        musicAccountPresentationModule, catalogPresentationModule)
+                }) {
+                    val resolver = koinInject<AudioStreamResolver>()
+                    val playback = remember(resolver) { DesktopPlaybackTransport(resolver) }
+                    DisposableEffect(playback) { onDispose { playback.release() } }
+                    ConvxMusicClientShell(
+                        accountSubtitle = "Guest",
+                        accountActionLabel = "Sign-in unavailable",
+                        accountActionEnabled = false,
+                        onAccountAction = {},
+                    ) { modifier ->
+                        MusicBrowserScreen(playbackController = playback, modifier = modifier)
+                    }
+                }
+            }
+        }
+    } finally { Platform.exit() }
+}
