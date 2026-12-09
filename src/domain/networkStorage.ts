@@ -100,17 +100,29 @@ export function parseDavListing(address:string,folder:string,xml:string):Network
     const href=response.getElementsByTagNameNS(DAV,"href")[0]?.textContent?.trim();
     if(!href)continue;
     const path=listingChild(address,folder,href);if(!path)continue;
+    // WebDAV permits properties in separate successful propstat blocks.
+    // Failed properties must not override a successful property, and
+    // conflicting successful values are not reliable enough for playback.
+    let directory:boolean|undefined,size:number|null=null,conflict=false;
     for(const stat of Array.from(response.getElementsByTagNameNS(DAV,"propstat"))){
       const status=stat.getElementsByTagNameNS(DAV,"status")[0]?.textContent?.trim()??"";
       if(!/^HTTP\/\S+\s+2\d\d(?:\s|$)/.test(status))continue;
       const prop=stat.getElementsByTagNameNS(DAV,"prop")[0];if(!prop)continue;
-      const resource=prop.getElementsByTagNameNS(DAV,"resourcetype")[0];if(!resource)continue;
-      const directory=resource.getElementsByTagNameNS(DAV,"collection").length>0;
+      const resource=prop.getElementsByTagNameNS(DAV,"resourcetype")[0];
+      if(resource){
+        const collection=resource.getElementsByTagNameNS(DAV,"collection").length>0;
+        if(directory!==undefined&&directory!==collection)conflict=true;
+        directory=collection;
+      }
       const raw=prop.getElementsByTagNameNS(DAV,"getcontentlength")[0]?.textContent?.trim()??"";
-      const size=/^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):null;
-      result.set(path,{path,name:pathSegments(path).at(-1)!,directory,size:directory?null:size});
-      break;
+      if(/^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))){
+        const length=Number(raw);
+        if(size!==null&&size!==length)conflict=true;
+        size=length;
+      }
     }
+    if(directory!==undefined&&!conflict)
+      result.set(path,{path,name:pathSegments(path).at(-1)!,directory,size:directory?null:size});
   }
   return [...result.values()].sort((a,b)=>Number(b.directory)-Number(a.directory)||a.name.localeCompare(b.name));
 }
