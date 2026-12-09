@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.convx.music.designsystem.ConvxDesignTokens
@@ -47,7 +46,7 @@ fun ConvxMusicClientShell(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     IosText(
-                        text = "Convx Music",
+                        text = "Breezze",
                         style = IosTheme.typography.title2,
                         color = IosTheme.colors.label,
                     )
@@ -78,7 +77,7 @@ fun ConvxMusicClientShell(
                     IosText(
                         text = accountActionLabel,
                         style = IosTheme.typography.footnote,
-                        color = Color.White,
+                        color = if (accountActionEnabled) IosTheme.colors.onAccent else IosTheme.colors.label,
                     )
                 }
             }

@@ -1,0 +1,60 @@
+name: Breezze cross-platform source acceptance
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop-core:
+    name: Shared core tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Install SDK required by shared Gradle configuration
+        run: sdkmanager --channel=3 "platforms;android-37"
+      - name: Test original Convx shared modules
+        shell: bash
+        run: bash gradlew -p clients/kmp :design-system:desktopTest :catalog-core:desktopTest :playback-core:desktopTest :account-core:desktopTest :shared:desktopTest --no-configuration-cache --console=plain
+  ios-simulator:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - run: sdkmanager --channel=3 "platforms;android-37"
+      - name: Build original Convx iOS framework
+        run: bash gradlew -p clients/kmp :shared:linkDebugFrameworkIosSimulatorArm64 --no-configuration-cache --console=plain
+      - run: brew install xcodegen
+      - name: Compile Breezze host with original UI controller
+        working-directory: clients/kmp/iosHost
+        run: |
+          xcodegen generate
+          xcodebuild -project Breezze.xcodeproj -scheme Breezze -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build

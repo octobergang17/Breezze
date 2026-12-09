@@ -2,6 +2,10 @@
 
 Breezze is based on the actual Convx application source at revision `00377fe3b6ff63dfaa8abb385c6035eb137a596f`, with original Breezze branding and OLED defaults. The root Gradle project replaces the former React/Python application. This is a migration candidate, not a verified public release. BitChord source is retained for settings and engine linkage. Upstream release workflows are archived, not activated. See LICENSE and NOTICE.
 
+## Platform commitment
+
+Breezze remains a music and music-video streaming platform for Web, iOS, Android, macOS, Windows and Linux. The upstream source replacement is not a reduction in that scope. Android has the original full app; the KMP shared code and iOS controller are present, with a thin iOS host at clients/kmp/iosHost. Desktop shared tests are not proof of a desktop application. A browser host and desktop hosts using the Convx source components still need implementation and acceptance. Do not merge this replacement into the active release branch until every platform has its own working entry point and audio/video acceptance evidence.
+
 ## Original upstream documentation
 
 <div align="center">
