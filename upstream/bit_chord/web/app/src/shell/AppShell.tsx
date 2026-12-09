@@ -101,8 +101,8 @@ export function AppShell() {
   if (mobile) {
     banner = (
       <Banner
-        title="BitChord is better in the app."
-        detail="Phone browsers can’t run the BitChord extension. The Android app has everything."
+        title="Breezze is available as a native app."
+        detail="This browser cannot run the required playback extension. Use a compatible Breezze native release when available."
         action={
           <a className={bannerButtonClass} href={config.androidAppUrl} target="_blank" rel="noreferrer">
             Get the App
@@ -113,8 +113,8 @@ export function AppShell() {
   } else if (extension.state === 'missing' && !bannerDismissed) {
     banner = (
       <Banner
-        title="Play YouTube Music with the BitChord extension."
-        detail="Playback, YouTube Music sign-in, Spotify and Discord need the extension. Addons and lyrics work without it."
+        title="Connect a compatible playback extension."
+        detail="Some playback and account integrations require a compatible extension. Availability depends on the browser and provider permissions."
         action={
           <PrefetchLink className={bannerButtonClass} to="/extension">
             Get the Extension

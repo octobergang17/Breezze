@@ -17,7 +17,7 @@ jobs:
       - working-directory: upstream/bit_chord/backend
         run: go test ./...
   bit-web-settings:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -46,6 +46,17 @@ jobs:
         env:
           VITE_PARTY_SERVER_URL: http://127.0.0.1:8787
         run: corepack pnpm@12.11.2 --filter @bitchord/app build
+      - name: Install browser acceptance tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/breezze-browser"
+          "$RUNNER_TEMP/breezze-browser/bin/pip" install playwright==1.51.0
+          "$RUNNER_TEMP/breezze-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Exercise built web settings and persistence in Chromium
+        run: |
+          corepack pnpm@12.11.2 --dir upstream/bit_chord/web --filter @bitchord/app preview --host 127.0.0.1 --port 4173 --strictPort &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          "$RUNNER_TEMP/breezze-browser/bin/python" tools/web-settings-smoke.py
       - uses: actions/upload-artifact@v4
         with:
           name: breezze-web-fallback

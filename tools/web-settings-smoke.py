@@ -1,0 +1,55 @@
+"""Browser acceptance for the compiled Breezze web fallback, without live provider access."""
+import time
+from urllib.request import urlopen
+from urllib.error import URLError
+
+from playwright.sync_api import sync_playwright, expect
+
+BASE = "http://127.0.0.1:4173"
+for attempt in range(60):
+    try:
+        with urlopen(BASE, timeout=2) as response:
+            if response.status == 200:
+                break
+    except (URLError, TimeoutError):
+        time.sleep(1)
+else:
+    raise RuntimeError("Built application did not start")
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(headless=True)
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    # Settings are local; no credentials, third-party calls, or licensed streams are needed.
+    context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
+    page = context.new_page()
+    page.goto(BASE + "/settings", wait_until="domcontentloaded")
+    expect(page).to_have_title("Breezze")
+    expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
+    search = page.get_by_role("searchbox", name="Search settings")
+    search.fill("Playback")
+    expect(page.locator('a[href="/settings/playback"]')).to_be_visible()
+    expect(page.locator('a[href="/settings/appearance"]')).to_have_count(0)
+    search.fill("")
+    expect(page.locator('a[href="/settings/appearance"]')).to_be_visible()
+    page.locator('a[href="/settings/playback"]').click()
+    expect(page.get_by_role("heading", name="Playback", exact=True)).to_be_visible()
+    autoplay = page.locator("label").filter(has_text="AutoPlay").get_by_role("checkbox")
+    expect(autoplay).to_be_checked()
+    autoplay.focus()
+    autoplay.press("Space")
+    expect(autoplay).not_to_be_checked()
+    page.reload(wait_until="domcontentloaded")
+    expect(autoplay).not_to_be_checked(timeout=30000)
+    autoplay.focus()
+    autoplay.press("Space")
+    expect(autoplay).to_be_checked()
+    page.reload(wait_until="domcontentloaded")
+    expect(autoplay).to_be_checked(timeout=30000)
+    # A narrow browser must still render the same settings hierarchy.
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(BASE + "/settings", wait_until="domcontentloaded")
+    expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
+    expect(page.get_by_role("searchbox", name="Search settings")).to_be_visible()
+    context.close()
+    browser.close()
+print("Chromium: Breezze settings navigation, search, persistent autoplay, narrow layout passed")
