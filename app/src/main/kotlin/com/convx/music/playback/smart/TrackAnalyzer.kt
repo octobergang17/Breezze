@@ -28,6 +28,11 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import com.convx.music.playback.AudioCache
+import com.convx.music.constants.AutomixPerformanceModeKey
+import com.convx.music.extensions.toEnum
+import com.convx.music.utils.dataStore
+import com.convx.music.utils.get
+import com.music.bitchord.data.settings.AutomixPerformanceMode
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CancellationException
 import java.util.concurrent.LinkedBlockingQueue
@@ -138,6 +143,16 @@ class TrackAnalyzer(context: Context, private val cache: AudioCache) {
                 activeRevision.set(revision)
                 try {
                     checkWorkCurrent()
+                    // BitChord's playback-aware scheduling: efficient analysis yields CPU to audio.
+                    // Keep Convx's dedicated low-priority refinement lane in efficient mode.
+                    val mode = appContext.dataStore[AutomixPerformanceModeKey]
+                        .toEnum(AutomixPerformanceMode.EFFICIENT)
+                    Process.setThreadPriority(
+                        if (mode.yieldsToPlayback) {
+                            if (executor === refineExecutor) Process.THREAD_PRIORITY_LOWEST
+                            else Process.THREAD_PRIORITY_BACKGROUND
+                        } else Process.THREAD_PRIORITY_DEFAULT,
+                    )
                     analyzeRequest(trackId, uri, durationSeconds)
                 } catch (_: CancellationException) {
                     // Cancellation does not turn a pending analysis into a failed result.

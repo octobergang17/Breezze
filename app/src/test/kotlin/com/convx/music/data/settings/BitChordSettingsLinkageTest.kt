@@ -7,6 +7,7 @@ class BitChordSettingsLinkageTest {
     @Test fun originalAutomixInferenceBudgetAndPreferenceKeyAreStable() {
         val modes = com.music.bitchord.data.settings.AutomixPerformanceMode.entries
         assertEquals(listOf(1, 2, 4), modes.map { it.inferenceThreads })
+        assertEquals(listOf(true, false, false), modes.map { it.yieldsToPlayback })
         assertEquals("automix_performance_mode", com.convx.music.constants.AutomixPerformanceModeKey.name)
         assertEquals(modes.first(), com.music.bitchord.data.settings.AutomixPerformanceMode.valueOf("EFFICIENT"))
     }
