@@ -131,6 +131,8 @@ class RoomPlaybackSettingsRepository(
     private val writeMutex = Mutex()
     private val json = Json {
         ignoreUnknownKeys = true
+        // A newer settings enum or null must not reset unrelated persisted preferences.
+        coerceInputValues = true
         encodeDefaults = true
     }
 

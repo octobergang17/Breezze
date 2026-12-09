@@ -68,6 +68,27 @@ class RoomPlaybackSettingsRepositoryTest {
     }
 
     @Test
+    fun unknownStoredEnumPreservesOtherSettings() = runTest {
+        val database = inMemoryDatabase()
+        try {
+            val dao = database.playbackSettingsDao()
+            dao.upsert(PlaybackSettingsRecord(settingsJson = """{"reverbType":"FUTURE_REVERB","crossfadeEnabled":true,"crossfadeDurationMs":7500,"volume":0.4,"recentSearches":["Breezze"]}"""))
+            val repository = RoomPlaybackSettingsRepository(dao)
+            val loaded = repository.getSettings()
+            assertEquals(DjReverbType.AUTO, loaded.reverbType)
+            assertEquals(true, loaded.crossfadeEnabled)
+            assertEquals(7500L, loaded.crossfadeDurationMs)
+            assertEquals(0.4f, loaded.volume)
+            assertEquals(listOf("Breezze"), loaded.recentSearches)
+            val updated = repository.updateSettings { it.copy(autoMixEnabled = true) }
+            assertEquals(updated, RoomPlaybackSettingsRepository(dao).getSettings())
+            assertEquals(PlaybackTransitionMode.AUTO_MIX, updated.transitionMode)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun checkpointRoundTripsQueueAndNormalizesInvalidSelection() = runTest {
         val database = inMemoryDatabase()
         try {

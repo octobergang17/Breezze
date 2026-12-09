@@ -30,6 +30,34 @@ jobs:
       - name: Test original Convx shared modules
         shell: bash
         run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :catalog-core:desktopTest :playback-core:desktopTest :account-core:desktopTest :shared:desktopTest :desktopHost:compileKotlin --no-configuration-cache --console=plain
+  integration-contracts:
+    name: Persistence, provider and synchronization contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Test persistence, provider routing, local network media and group synchronization
+        run: >-
+          bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp
+          :playback-data:desktopTest :playback-presentation:desktopTest
+          :lyrics-data:desktopTest :modules-core:desktopTest
+          :network-storage-transports:desktopTest :network-storage-presentation:desktopTest
+          :listen-together-core:desktopTest :library-core:desktopTest
+          :history-core:desktopTest :search-core:desktopTest
+          :catalog-presentation:desktopTest
+          --no-configuration-cache --console=plain
   ios-simulator:
     runs-on: macos-15
     timeout-minutes: 60
