@@ -20,6 +20,7 @@ import { NetworkLibraryPanel } from "./ui/NetworkLibraryPanel";
 import { ExploreMoodGrid } from "./ui/ExploreMoodGrid";
 import { AmbientArtwork } from "./ui/AmbientArtwork";
 import { PlaylistArtwork } from "./ui/PlaylistArtwork";
+import {PlaylistImport,PlaylistExport} from "./ui/PlaylistPortability";
 import { autoMixOrder, makeHomeMixes, quickPickTracks, speedDialTracks } from "./domain/homeCuration";
 import { HomeMixRail, HomeQuickPicks, HomeSpeedDial } from "./ui/HomeSections";
 import { FeaturedHero } from "./ui/FeaturedHero";
@@ -65,7 +66,7 @@ import { type Shelf, type Track, type CatalogCard, type CatalogCategory,
   type QueueContext, type ArtistDetail, type AlbumDetail, type ProviderPlaylistDetail,
   type LyricSheet, type MusicMoodCategory, type ArtistMoreKind, type ArtistMore } from "./api/ytmusic";
 import { addLocalProfile, addPlaylistTrack, clearActivity, clearHistory, completeOnboarding,
-  createPlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
+  createPlaylist, importPortablePlaylist, createPlaylistFolder, renamePlaylistFolder, movePlaylistToFolder, deletePlaylistFolder, currentProfile, deletePlaylist, followArtist, loadLibrary, markActivityRead,
   recordPlay, recordListeningSignal, recordRecap, saveHomeMix, saveRecapPlaylist, removeLocalProfile, removePlaylistTrack, setPlaylistDescription, reorderPlaylistTrack, duplicatePlaylist, renamePlaylist, saveLibrary,
   restartOnboarding, setProfileName, setProfileAvatar, setMood, setPlaylistCover, setPreference, setPlaybackVolume, setPlaybackRate, setPlaybackRepeat, switchLocalProfile, toggleFavorite,
   toggleSpeedDialPin, toggleSavedAlbum,
@@ -2246,6 +2247,7 @@ export function App() {
               <Glyph name="plus"/> Create</button></div>
           {profile.playlists.length>=150&&<p className="empty" role="status">Playlist limit reached (150). Delete a playlist to create another.</p>}
         </form>}
+        {(libraryView==="all"||libraryView==="playlists")&&!selected&&<PlaylistImport key={profile.id} disabled={profile.playlists.length>=150} onImport={data=>apply(l=>currentProfile(l).id===profile.id?importPortablePlaylist(l,data.name,data.tracks):l)}/>}
         {(libraryView==="all"||libraryView==="playlists")&&(selected ? <section className="playlist-detail">
           <button className="text-back" type="button" onClick={()=>{setSelectedPlaylist(null);setRenameValue("");}}>
             <Glyph name="chevron-left"/> All playlists</button>
@@ -2260,6 +2262,8 @@ export function App() {
                 onClick={()=>playAutoMix(selectedTracks,{id:selected.id,name:selected.name})}>Play AutoMix</button>}
               <button type="button" className="action" aria-pressed={playlistEditMode} onClick={()=>{setPlaylistFilter("");setPlaylistEditMode(v=>!v);}}><Glyph name="sliders"/> {playlistEditMode?"Done editing":"Edit playlist tracks"}</button>
               <button type="button" className="action" disabled={profile.playlists.length>=150} onClick={()=>{apply(l=>duplicatePlaylist(l,selected.id));setActionNotice("Created a copy of "+selected.name+".");}}><Glyph name="plus"/> Duplicate playlist</button>
+              <PlaylistExport name={selected.name} tracks={selectedTracks}/>
+              {selectedTracks.length<selected.trackIds.length&&<small>Export includes only recordings with saved metadata.</small>}
               <form className="create-inline playlist-description-form" onSubmit={event=>{event.preventDefault();apply(l=>setPlaylistDescription(l,selected.id,playlistDescription));}}><label htmlFor="playlist-description">Description</label><textarea id="playlist-description" maxLength={500} rows={3} value={playlistDescription} onChange={e=>setPlaylistDescriptionDraft(e.target.value)} placeholder="Describe this playlist"/><div><small>{playlistDescription.length} / 500</small><button type="submit" className="action" disabled={playlistDescription.trim()===(selected.description??"")}>Save description</button></div></form>
               <label htmlFor="playlist-folder-select">Folder</label><select id="playlist-folder-select" className="playlist-folder-select" value={selected.folderId??""} onChange={e=>{const id=e.target.value;apply(l=>movePlaylistToFolder(l,selected.id,id||null));}}><option value="">Unfiled</option>{folders.map(folder=><option value={folder.id} key={folder.id}>{folder.name}</option>)}</select>
               <label htmlFor="rename-playlist">Rename</label>
