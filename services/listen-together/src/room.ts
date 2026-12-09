@@ -151,6 +151,9 @@ export class Room {
       if (this.room && this.room.expires_at > Date.now()) {
         return new Response('taken', { status: 409 });
       }
+      // An expired code can be reclaimed before its previous alarm runs.
+      // Invalidate old attachments before creating the next room generation.
+      for (const ws of this.state.getWebSockets()) this.detachSocket(ws, 'room replaced');
       const code = url.searchParams.get('code') ?? '';
       const ttl = Number(this.env.ROOM_TTL_HOURS ?? '6') * 3600_000;
       const now = Date.now();
@@ -205,6 +208,13 @@ export class Room {
     }
   }
 
+  private detachSocket(ws: WebSocket, reason: string) {
+    // Closing is asynchronous; remove identity synchronously so a queued
+    // message or close callback cannot act as the old member.
+    ws.serializeAttachment({ user_id: null });
+    try { ws.close(1000, reason); } catch { /* already closed */ }
+  }
+
   private socketsFor(userId: string): WebSocket[] {
     return this.state.getWebSockets().filter((ws) => {
       const att = ws.deserializeAttachment() as { user_id: string | null } | null;
@@ -216,7 +226,7 @@ export class Room {
     const data = encode(type, payload);
     for (const ws of this.state.getWebSockets()) {
       const att = ws.deserializeAttachment() as { user_id: string | null } | null;
-      if (!att?.user_id) continue;
+      if (!att?.user_id || !this.members[att.user_id]) continue;
       if (exceptUserId && att.user_id === exceptUserId) continue;
       try {
         ws.send(data);
@@ -522,11 +532,7 @@ export class Room {
     // every broadcast twice for the rest of the session.
     for (const old of this.socketsFor(userId)) {
       if (old !== ws) {
-        try {
-          old.close(1000, 'replaced');
-        } catch {
-          /* ignore */
-        }
+        this.detachSocket(old, 'replaced');
       }
     }
     member.connected = true;
@@ -727,11 +733,7 @@ export class Room {
     if (!m) return;
     for (const ws of this.socketsFor(userId)) {
       this.send(ws, S2C.KICKED, { reason });
-      try {
-        ws.close(1000, 'kicked');
-      } catch {
-        /* ignore */
-      }
+      this.detachSocket(ws, 'kicked');
     }
     // Token dies with the membership, otherwise the kick lasts only until the
     // client's next automatic reconnect.
@@ -742,6 +744,9 @@ export class Room {
   private async removeMember(userId: string, why: 'left' | 'kicked') {
     const m = this.members[userId];
     if (!m) return;
+    // Revoke identity and transport together. Explicit leave must release
+    // socket capacity even when a client neglects to close its own socket.
+    for (const ws of this.socketsFor(userId)) this.detachSocket(ws, why);
     delete this.members[userId];
     if (why === 'left') delete this.tokens[m.session_token];
     this.broadcast(S2C.USER_LEFT, { user_id: userId, username: m.username });
@@ -751,6 +756,7 @@ export class Room {
     }
     if (Object.keys(this.members).length === 0) {
       // Nobody left: drop the room rather than leak its storage forever.
+      for (const ws of this.state.getWebSockets()) this.detachSocket(ws, 'room closed');
       await this.state.storage.deleteAll();
       this.room = null;
       return;
