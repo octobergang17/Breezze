@@ -22,7 +22,8 @@ internal class DesktopPlaybackTransport(
         playTrack(track)
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    override val sleepTimer = PlaybackSleepTimer(scope, { System.nanoTime() / 1_000_000L }, ::pause)
+    private val clockOrigin = System.nanoTime()
+    override val sleepTimer = PlaybackSleepTimer(scope, { (System.nanoTime() - clockOrigin) / 1_000_000L }, ::pause)
     @Volatile private var volume = 1.0
     private val generation = AtomicLong()
     private var resolveJob: Job? = null

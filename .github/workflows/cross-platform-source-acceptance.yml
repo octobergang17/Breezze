@@ -30,6 +30,46 @@ jobs:
       - name: Test original Convx shared modules
         shell: bash
         run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :catalog-core:desktopTest :playback-core:desktopTest :account-core:desktopTest :shared:desktopTest :desktopHost:test :desktopHost:compileKotlin --no-configuration-cache --console=plain
+  desktop-media-runtime:
+    name: Desktop local media runtime (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Prepare virtual display and audio sink
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth pulseaudio pulseaudio-utils libgtk-3-0t64 libasound2t64
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=breezze_test
+          pactl set-default-sink breezze_test
+      - name: Decode and play generated local audio without provider access
+        env:
+          BREEZZE_DESKTOP_MEDIA_TEST: '1'
+        run: |
+          xvfb-run -a bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :desktopHost:test --tests com.breezze.desktop.DesktopMediaRuntimeTest --no-configuration-cache --console=plain
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          report = Path("clients/kmp/desktopHost/build/test-results/test/TEST-com.breezze.desktop.DesktopMediaRuntimeTest.xml")
+          suite = ET.parse(report).getroot()
+          assert int(suite.attrib["tests"]) == 1
+          assert int(suite.attrib["skipped"]) == 0
+          assert int(suite.attrib["failures"]) == 0
+          assert int(suite.attrib["errors"]) == 0
+          PY
   integration-contracts:
     name: Persistence, provider and synchronization contracts
     runs-on: ubuntu-latest
