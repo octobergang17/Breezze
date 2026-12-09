@@ -8,7 +8,10 @@ import androidx.compose.ui.unit.sp
 object ConvxDesignTokens {
     object Colors {
         val AccentRed = Color(0xFFFA2D48)
-        val Background = Color(0xFF121212)
+        // Breezze brand: monochrome controls; preserve semantic red separately.
+        val BrandAccentDark = Color.White
+        val BrandAccentLight = Color.Black
+        val Background = Color.Black
         val BackgroundElevated = Color(0xFF1A1A1A)
         val Card = Color(0xFF1C1C1E)
         val CardSecondary = Color(0xFF2C2C2E)
