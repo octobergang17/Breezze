@@ -324,8 +324,10 @@ test("saved local audio plays with the browser network disconnected",async({page
     await row.getByRole("button",{name:"Play in Breezze"}).click();
     const audio=page.locator(".breezze-native-surface audio");
     await expect(audio).toHaveAttribute("src",/^blob:/);
-    const transport=page.locator(".play-toggle");
-    if(await transport.getAttribute("aria-label")==="Play")await transport.click();
+    // The library Play action already requests playback. A second toggle
+    // based on a transient accessible label can pause a newly started decoder.
+    await expect.poll(()=>audio.evaluate(el=>el.readyState)).toBeGreaterThanOrEqual(1);
+    await expect(page.locator(".player-status")).toContainText("Playback: playing");
     await expect.poll(()=>audio.evaluate(el=>el.currentTime)).toBeGreaterThan(0.2);
     await expect.poll(()=>audio.evaluate(el=>el.ended),{timeout:10000}).toBe(true);
   }finally{await context.setOffline(false);}
