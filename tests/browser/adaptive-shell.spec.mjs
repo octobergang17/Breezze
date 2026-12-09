@@ -714,6 +714,29 @@ test("fallback player panels retain keyboard focus and restore the trigger",asyn
   await page.keyboard.press("Escape");await expect(queue).toHaveCount(0);await expect(trigger).toBeFocused();
 });
 
+test("playlist portability works within a 320px viewport and survives reload",async({page})=>{
+  await page.setViewportSize({width:320,height:800});
+  await installMockCatalog(page);
+  await page.goto("/");
+  await page.getByRole("button",{name:"Explore everything"}).click();
+  await expect(page.locator(".app")).toHaveAttribute("data-shell","mobile");
+  await page.getByRole("navigation",{name:"Mobile navigation"}).getByRole("button",{name:"Library",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Your Library",level:1})).toBeVisible();
+  await assertNoDocumentOverflow(page);
+  const picker=page.getByLabel("Import Breezze JSPF playlist");
+  await picker.setInputFiles({name:"portable.jspf",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({playlist:{title:"Portable QA mix",track:[{identifier:["urn:breezze:track:commons:123"],title:"Portable recording",creator:"QA artist"}]}}))});
+  const playlist=page.locator(".playlist-grid").getByRole("button",{name:/Portable QA mix/});
+  await expect(playlist).toBeVisible();
+  await page.reload();
+  await page.getByRole("navigation",{name:"Mobile navigation"}).getByRole("button",{name:"Library",exact:true}).click();
+  await playlist.click();
+  await expect(page.locator(".playlist-detail .track-row")).toContainText("Portable recording");
+  await assertNoDocumentOverflow(page);
+  const downloaded=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Export JSPF",exact:true}).click();
+  expect((await downloaded).suggestedFilename()).toBe("Portable QA mix.jspf");
+});
+
 
 test("AutoMix uses four distinct real track covers rather than four repeated album slots",async({page})=>{
   await page.setViewportSize({width:1280,height:850});
