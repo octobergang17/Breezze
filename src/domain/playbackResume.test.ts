@@ -176,3 +176,33 @@ test("transient storage failure remains retryable without leaking between profil
   assert.equal(loadPlaybackCheckpoint("a",store,now+400)?.positionSeconds,15);
   assert.equal(loadPlaybackCheckpoint("b",store,now+400)?.positionSeconds,20);
 });
+
+test("long playlists restore the logical paired cursor and subsequent tracks beyond the first 100 entries",()=>{
+  const {store}=fixture();
+  const queue=Array.from({length:250},(_,i)=>({
+    id:"q"+String(i).padStart(10,"0"),title:"Song "+i,artist:"Artist",
+  }));
+  const cursor=queue[175].id;
+  const checkpoint=normalizePlaybackCheckpoint({track:first,queue,cursorId:cursor,
+    mode:"video",positionSeconds:32,savedAt:now},now);
+  assert.ok(checkpoint);
+  assert.equal(checkpoint.cursorId,cursor);
+  assert.deepEqual(checkpoint.queue.map(x=>x.id),queue.slice(170,200).map(x=>x.id));
+  assert.ok(savePlaybackCheckpoint("profile",checkpoint,store,now));
+  const restored=loadPlaybackCheckpoint("profile",store,now);
+  assert.deepEqual(restored,checkpoint);
+  assert.equal(restored?.track.id,first.id);
+});
+
+test("missing cursor falls back to the active recording deep in the queue and skips malformed or duplicate rows",()=>{
+  const queue=Array.from({length:160},(_,i)=>({
+    id:"q"+String(i).padStart(10,"0"),title:"Song "+i,artist:"Artist",
+  }));
+  const active=queue[140];
+  const input=[...queue.slice(0,140),null,active,active,null,...queue.slice(141)];
+  const checkpoint=normalizePlaybackCheckpoint({track:active,queue:input,cursorId:"unknown",
+    mode:"audio",positionSeconds:42,savedAt:now},now);
+  assert.ok(checkpoint);
+  assert.equal(checkpoint.cursorId,active.id);
+  assert.deepEqual(checkpoint.queue.map(x=>x.id),queue.slice(135).map(x=>x.id));
+});
