@@ -31,8 +31,8 @@ jobs:
           cmp upstream/bit_chord/shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/settings/LibraryEnums.kt app/src/main/kotlin/com/music/bitchord/data/settings/LibraryEnums.kt
       - name: Prepare Android toolchain
         run: |
-          sdkmanager --channel=3 'platforms;android-37'
-          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+          sdkmanager --channel=0 'platforms;android-37.0'
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
           sdkmanager 'build-tools;36.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
           mkdir -p "$HOME/.android"
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
