@@ -18,8 +18,8 @@ export function PlaylistExport({name,tracks}:{name:string;tracks:readonly Librar
 export function PlaylistImport({onImport,disabled}:{onImport:(playlist:PortablePlaylist)=>void;disabled:boolean}){
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
-  return <section className="setting-group" aria-label="Import playlist">
-    <label>Import Breezze JSPF playlist<input type="file" accept=".jspf,.json,application/json" disabled={disabled||busy} onChange={async event=>{
+  return <section className="setting-group" aria-label="Import playlist" style={{minWidth:0,maxWidth:"100%",boxSizing:"border-box",overflowWrap:"anywhere"}}>
+    <label style={{display:"block",minWidth:0}}>Import Breezze JSPF playlist<input style={{display:"block",width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box"}} type="file" accept=".jspf,.json,application/json" disabled={disabled||busy} onChange={async event=>{
       const file=event.currentTarget.files?.[0];event.currentTarget.value="";
       if(!file)return;
       setBusy(true);setNotice("");
