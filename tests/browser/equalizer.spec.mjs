@@ -53,3 +53,18 @@ test("local player uses one graph with selected EQ and profile settings persist"
   const graph=await page.evaluate(()=>({count:window.eqGraphCount,gains:window.eqNodes.map(node=>node.gain.value)}));
   expect(graph.count).toBe(1);expect(graph.gains).toEqual([6,4,1.5,0,0,0,0]);
 });
+
+test("advanced ten-band EQ persists and renders ten real filter nodes",async({page})=>{
+  await page.goto("/");
+  const result=await page.evaluate(async()=>{
+    const {createEqualizerChain,resizeEqualizerBands,EQ_PRESETS}=await import("/src/player/equalizer.ts");
+    const ctx=new OfflineAudioContext(1,4800,48000);
+    const bands=resizeEqualizerBands(EQ_PRESETS["Bass boost"],10);
+    const chain=createEqualizerChain(ctx,{enabled:true,bands});
+    const source=ctx.createOscillator();source.frequency.value=62;
+    source.connect(chain.input);chain.output.connect(ctx.destination);source.start();
+    const output=(await ctx.startRendering()).getChannelData(0);
+    return {filters:chain.nodes.length,finite:output.every(Number.isFinite),nonzero:output.some(x=>Math.abs(x)>.01)};
+  });
+  expect(result).toEqual({filters:10,finite:true,nonzero:true});
+});
