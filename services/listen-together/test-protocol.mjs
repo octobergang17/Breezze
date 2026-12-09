@@ -164,7 +164,31 @@ check((await waitFor(guest,'sync_state'))?.payload?.current_track?.id==='addon:s
 host.inbox.length=0;
 send(host,'playback_action',{action:'change_track',position:0,track_info:{id:'addon:spine:42',title:'Invalid',artist:'QA',duration:0}});
 check((await waitFor(host,'error'))?.payload?.code==='bad_action','zero-duration recording rejected');
+// Reconnect replaces the old transport without changing membership. Then
+// explicit leave must close the replacement even if the client does not.
+const replacement = await open(`${wsBase}/room/${room.room_code}`);
+const closed = ws => new Promise(resolve => {
+  if(ws.readyState===WebSocket.CLOSED)return resolve(true);
+  const timer=setTimeout(()=>resolve(false),3000);
+  ws.addEventListener('close',()=>{clearTimeout(timer);resolve(true);},{once:true});
+});
+const oldClosed=closed(guest);
+send(replacement,'reconnect',{session_token:approved?.payload?.session_token});
+const reconnected=await waitFor(replacement,'reconnected');
+check(reconnected?.payload?.user_id===guestId,'reconnect preserves the same member');
+check(await oldClosed,'reconnect closes the superseded socket');
+replacement.inbox.length=0;
+send(replacement,'request_sync');
+const afterReconnect=await waitFor(replacement,'sync_state');
+check(afterReconnect?.payload?.users?.find(u=>u.user_id===guestId)?.is_connected===true,'old close cannot mark replacement disconnected');
+host.inbox.length=0;
+const leftClosed=closed(replacement);
+send(replacement,'leave_room');
+check(await leftClosed,'explicit leave closes the socket server-side');
+check((await waitFor(host,'user_left'))?.payload?.user_id===guestId,'host receives member departure');
+host.inbox.length=0;
+send(host,'request_sync');
+check((await waitFor(host,'sync_state'))?.payload?.users?.length===1,'departed member removed from room state');
 host.close();
-guest.close();
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);
