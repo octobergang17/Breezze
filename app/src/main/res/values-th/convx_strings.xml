@@ -368,7 +368,7 @@
     <string name="progress_percent">ความคืบหน้า %s%%</string>
     <string name="listening_to_convx">กำลังฟังผ่าน Breezze</string>
     <string name="listen_on_youtube_music">ฟังบน YouTube Music</string>
-    <string name="visit_convx">ไปที่ Convx</string>
+    <string name="visit_convx">ไปที่ Breezze</string>
     <string name="open">เปิด</string>
     <string name="failed_to_create_image">ไม่สามารถสร้างรูปภาพ: %s</string>
     <string name="copied_title">คัดลอกชื่อเพลงแล้ว</string>
@@ -520,7 +520,7 @@
     <string name="crash_description">เกิดข้อผิดพลาดที่ไม่คาดคิด โปรดแชร์รายงานข้อขัดข้องเพื่อช่วยให้เราแก้ไขปัญหา</string>
     <string name="crash_share_logs">แชร์บันทึกข้อขัดข้อง</string>
     <string name="crash_share_title">แชร์รายงานข้อขัดข้อง</string>
-    <string name="crash_report_subject">รายงานข้อขัดข้องของ Convx</string>
+    <string name="crash_report_subject">รายงานข้อขัดข้องของ Breezze</string>
     <string name="crash_close">ปิด</string>
     <string name="crash_no_log">ไม่มีบันทึกข้อขัดข้อง</string>
     <string name="palette_dynamic">ไดนามิก</string>

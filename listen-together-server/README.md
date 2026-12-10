@@ -1,4 +1,4 @@
-# Convx Sync — Listen Together server
+# Breezze Listen Together server
 
 Cloudflare Worker + Durable Objects. One Durable Object per room code; that
 object owns membership, host, playback position and the queue, so there is

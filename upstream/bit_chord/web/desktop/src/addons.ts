@@ -219,7 +219,7 @@ async function currentSession(rejectedToken: string | null): Promise<Session> {
 
 /** One call to the auth service. Its refusals are AttestRefused; anything else is transient. */
 async function service(path: string, init?: RequestInit): Promise<unknown> {
-  if (!AUTH_URL) throw new AttestRefused('This build of BitChord has no addon verification service configured');
+  if (!AUTH_URL) throw new AttestRefused('This build of Breezze has no addon verification service configured');
   const response = await net.fetch(`${AUTH_URL}${path}`, {
     ...init,
     headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },

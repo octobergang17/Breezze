@@ -114,6 +114,7 @@ def main():
     app_icon_svg = "f03421141c8486a190a93021d6e594d053dce147"
     app_icon_png = "0aac4e14a692a30b9da8d5a701ebe62427fb1168"
     white_symbol_svg = "85f7cac184ce07995a7a9edfb7bbb4274545efdd"
+    white_wordmark_png = "caaf770a228e9a4625a31fc911c167e042c09f51"
     brand_preview_png = "5cd7ca9b608d2383f2679586e566b19f3d2e7672"
     required_brand = {
         "public/brand/breezze-app-icon.svg": app_icon_svg,
@@ -122,16 +123,21 @@ def main():
         "public/brand/breezze-symbol-black.svg": "f0aa05c2f38fbbedb36bd49bcd90eeb94d23da86",
         "public/brand/breezze-symbol-white.svg": white_symbol_svg,
         "public/brand/breezze-app-icon-1024.png": app_icon_png,
-        "public/brand/breezze-logo-white.png": "caaf770a228e9a4625a31fc911c167e042c09f51",
+        "public/brand/breezze-logo-white.png": white_wordmark_png,
         "public/brand/breezze-logo-black.png": "01bf04b351063ce0b1459a9f9e85945847172a33",
         "public/brand/breezze-brand-preview.png": brand_preview_png,
+        "app/src/main/ic_launcher-playstore.png": app_icon_png,
+        "clients/kmp/androidHost/src/main/res/mipmap-nodpi/breezze_app_icon.png": app_icon_png,
         "clients/kmp/desktopHost/src/main/resources/breezze-app-icon-1024.png": app_icon_png,
+        "clients/kmp/iosHost/Assets.xcassets/AppIcon.appiconset/breezze-app-icon-1024.png": app_icon_png,
+        "core/design-system/src/commonMain/composeResources/drawable/breezze_logo_white.png": white_wordmark_png,
         "upstream/bit_chord/Banner.png": brand_preview_png,
         "upstream/bit_chord/Logo.png": app_icon_png,
         "upstream/bit_chord/app/src/main/assets/Logo.svg": app_icon_svg,
         "upstream/bit_chord/app/src/main/assets/LogoTransparent.svg": white_symbol_svg,
         "upstream/bit_chord/app/src/main/ic_launcher-playstore.png": app_icon_png,
         "upstream/bit_chord/web/app/public/favicon.svg": app_icon_svg,
+        "upstream/bit_chord/web/desktop/build/icon.png": app_icon_png,
     }
     for path, expected in required_brand.items():
         if after.get(path, (None, None))[1] != expected:

@@ -119,9 +119,21 @@ describe('invites', () => {
     expect(cleanCode(' ab-12 cd ')).toBe('AB12CD');
   });
 
-  it('links to the running app or the custom server’s invite page', () => {
-    const breezze = 'https://breezze.example';
-    expect(inviteUrl('ab12cd', null, breezze)).toBe('https://breezze.example/invite/AB12CD');
-    expect(inviteUrl('AB12CD', 'https://jam.example.com/', breezze)).toBe('https://jam.example.com/invite/AB12CD');
+  it('links to Breezze using the default server when none is supplied', () => {
+    expect(inviteUrl('ab12cd', null, 'https://breezze.example/')).toBe('https://breezze.example/invite/AB12CD');
+  });
+
+  it('opens custom server invites in Breezze and preserves the backend path', () => {
+    const link = inviteUrl('AB12CD', ' jam.example.com:8443/party/ ', 'https://breezze.example');
+    expect(link).toBe('https://breezze.example/invite/AB12CD?server=https%3A%2F%2Fjam.example.com%3A8443%2Fparty');
+    expect(parseInvite(link!)).toEqual({ code: 'AB12CD', serverUrl: 'https://jam.example.com:8443/party' });
+  });
+
+  it('requires a browser origin and keeps credentials out of shares', () => {
+    expect(inviteUrl('AB12CD', 'https://jam.example.com', 'app://bitchord')).toBeNull();
+    expect(inviteUrl('AB12CD', null, '')).toBeNull();
+    expect(inviteUrl('AB12CD', null, 'https://user:secret@breezze.example')).toBeNull();
+    expect(inviteUrl('AB12CD', 'user:secret@jam.example.com', 'https://breezze.example')).toBeNull();
+    expect(inviteUrl('AB12CD', 'ftp://user:secret@jam.example.com', 'https://breezze.example')).toBeNull();
   });
 });

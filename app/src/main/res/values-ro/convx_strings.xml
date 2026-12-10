@@ -322,7 +322,7 @@
     <string name="progress_percent">Progres: %s%%</string>
     <string name="listening_to_convx">Ascultă pe Breezze</string>
     <string name="listen_on_youtube_music">Ascultă pe YouTube Music</string>
-    <string name="visit_convx">Vizitează Convx</string>
+    <string name="visit_convx">Vizitează Breezze</string>
     <string name="open">Deschide</string>
     <string name="failed_to_create_image">Nu s-a putut crea imaginea: %s</string>
     <string name="copied_title">Titlul a fost copiat</string>
@@ -468,7 +468,7 @@
     <string name="crash_description">A apărut o eroare neașteptată. Te rugăm să ne trimiți raportul de eroare pentru a ne ajuta să remediem problema.</string>
     <string name="crash_share_logs">Partajează jurnalele</string>
     <string name="crash_share_title">Partajează raportul de eroare</string>
-    <string name="crash_report_subject">Raport de eroare Convx</string>
+    <string name="crash_report_subject">Raport de eroare Breezze</string>
     <string name="crash_close">Închide</string>
     <string name="crash_no_log">Niciun jurnal de eroare disponibil</string>
     <string name="palette_dynamic">Dinamic</string>

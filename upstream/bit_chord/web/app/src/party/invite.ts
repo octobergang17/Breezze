@@ -34,8 +34,29 @@ export function parseInvite(value: string): { code: string; serverUrl: string | 
   return null;
 }
 
-/** A custom party server hosts its own invite landing page. */
-export function inviteUrl(code: string, server: string | null, webOrigin: string): string {
-  const origin = sanitizeServerUrl(server) ?? webOrigin;
-  return `${origin}/invite/${code.toUpperCase()}`;
+function shareableHttpUrl(value: string): URL | null {
+  try {
+    const url = new URL(value);
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Open Breezze and pass along the custom party server, when configured. */
+export function inviteUrl(code: string, server: string | null, webOrigin: string): string | null {
+  const clean = cleanCode(code);
+  const site = shareableHttpUrl(webOrigin);
+  if (!clean || !site) return null;
+
+  const link = new URL(`/invite/${clean}`, site.origin);
+  if (server !== null) {
+    const raw = server.trim();
+    const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : sanitizeServerUrl(raw);
+    const backend = withScheme && shareableHttpUrl(withScheme);
+    if (!backend || backend.search || backend.hash) return null;
+    link.searchParams.set('server', backend.href.replace(/\/+$/, ''));
+  }
+  return link.href;
 }

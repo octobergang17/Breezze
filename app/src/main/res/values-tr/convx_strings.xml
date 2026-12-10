@@ -385,7 +385,7 @@
     <string name="karaoke">Karaoke</string>
     <string name="apple_music_style">Apple Müzik</string>
     <string name="apple_music_style_letter">Apple Music V2 (Letter by Letter)</string>
-    <string name="convx_1">Convx (Fluid)</string>
+    <string name="convx_1">Breezze (Fluid)</string>
     <string name="apple_music_lyrics_blur">Apple Music Lyrics Blur</string>
     <string name="apple_music_lyrics_blur_desc">Premium bir odak efekti için pasif şarkı sözü satırlarına bulanıklık uygulayın</string>
     <string name="lyrics_v2_fluid">Şarkı Sözleri V2 (Akıcı)</string>
@@ -461,7 +461,7 @@
     <string name="progress_percent">İlerleme %s%%</string>
     <string name="listening_to_convx">Breezze dinleniyor</string>
     <string name="listen_on_youtube_music">YouTube Music\'te dinle</string>
-    <string name="visit_convx">Convx\'i ziyaret et</string>
+    <string name="visit_convx">Breezze\'i ziyaret et</string>
     <string name="open">Aç</string>
     <string name="failed_to_create_image">Görsel oluşturulamadı: %s</string>
     <string name="copied_title">Başlık kopyalandı</string>
@@ -641,7 +641,7 @@
     <string name="crash_description">Beklenmedik bir hata oluştu. Sorunu çözebilmemiz için lütfen bize oluşan hatayı raporlayın.</string>
     <string name="crash_share_logs">Logları paylaş</string>
     <string name="crash_share_title">Hata raporlarını paylaş</string>
-    <string name="crash_report_subject">Convx Hata Bildirimi</string>
+    <string name="crash_report_subject">Breezze Hata Bildirimi</string>
     <string name="crash_close">Kapat</string>
     <string name="crash_no_log">Hata logları bulunmamakta</string>
 

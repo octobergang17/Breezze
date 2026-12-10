@@ -1,27 +1,26 @@
 # Breezze
 
-Breezze uses the Convx application source at revision `00377fe3b6ff63dfaa8abb385c6035eb137a596f` with Breezze branding, OLED defaults, and Home artwork. The imported BitChord source provides the browser client, Listen Together backend, and settings models used by the native clients. The [source inventory audit](tools/audit-upstream-source.py) checks both imported snapshots. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for attribution.
-
-## Platform builds
-
-| Platform | Source and current coverage |
-| --- | --- |
-| Android | The full Convx app builds from the root Gradle project. CI builds an SDK 37 FOSS debug APK and runs targeted playback and settings tests. |
-| iOS | The [SwiftUI host](clients/kmp/iosHost) builds with the Convx shared controller and AVPlayer. Simulator launch, physical-device playback, and in-app video acceptance are pending. |
-| macOS, Windows, Linux | The [desktop host](clients/kmp/desktopHost) uses the Convx shared catalog and playback UI. CI produced a macOS DMG, a Windows MSI, and Linux x64 and ARM64 DEBs and portable archives. Linux CI exercised local audio and video. [Desktop packages](https://github.com/octobergang17/Breezze/actions/runs/48572750474) |
-| Web | The [BitChord browser client](upstream/bit_chord/web) supplies the web interface, player, and settings. Chromium acceptance covers settings persistence, local audio and video, and the Breezze browser companion connection. Live provider playback still needs an authenticated session test. |
-
-Build the browser companion for your Breezze web origin using `BITCHORD_SITE_ORIGINS` and the extension's `package` script in the BitChord web workspace. Build the app with `VITE_PARTY_SERVER_URL` pointing to your deployment of the [imported backend](upstream/bit_chord/backend). Use the workspace's pinned pnpm version and lockfile.
-
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="public/brand/breezze-logo-white.svg">
     <img src="public/brand/breezze-logo-black.svg" width="420" alt="Breezze">
   </picture>
-  <p>Independent music and music-video experience.</p>
 </div>
 
-Use the official Breezze marks in `public/brand/` for product branding. Preserve source attribution and license notices.
+Breezze plays music and music videos, with OLED defaults and album artwork that colors the Home screen.
+
+## Platform builds
+
+| Platform | Source and current coverage |
+| --- | --- |
+| Android | CI builds SDK 37 FOSS and GMS debug APKs and runs both unit suites. |
+| iOS | The [SwiftUI host](clients/kmp/iosHost) uses the shared music controller and AVPlayer. Simulator launch passed. Physical-device playback and in-app video acceptance are pending. |
+| macOS, Windows, Linux | The [desktop host](clients/kmp/desktopHost) uses the shared catalog and playback UI. CI produced a macOS DMG, a Windows MSI, and Linux x64 and ARM64 DEBs and portable archives. Linux CI exercised local audio and video. [Desktop packages](https://github.com/octobergang17/Breezze/actions/runs/48572750474) |
+| Web | Chromium acceptance covers settings persistence, local audio and video, and the Breezze browser companion connection. Live provider playback still needs an authenticated session test. [Web client](upstream/bit_chord/web) |
+
+Build the browser companion for your Breezze web origin using `BITCHORD_SITE_ORIGINS` and the extension's `package` script in the BitChord web workspace. Build the app with `VITE_PARTY_SERVER_URL` pointing to your deployment of the [imported backend](upstream/bit_chord/backend). Use the workspace's pinned pnpm version and lockfile.
+
+Use the official Breezze marks in [`public/brand/`](public/brand) for product branding.
 
 ## Android features
 
@@ -94,7 +93,7 @@ On Windows, use `gradlew.bat` with the same task names. The `Gms` build includes
 
 ## Credits
 
-Breezze builds on upstream open-source work. The following credits preserve the original source lineage.
+Breezze uses Convx application source at revision `00377fe3b6ff63dfaa8abb385c6035eb137a596f` and imports the BitChord browser client, Listen Together backend, and native settings models. The source inventory checks both imported snapshots. [Source inventory](tools/audit-upstream-source.py)
 
 - **Convx** by [Cosmic Taser](https://github.com/cosmictaserdev-creator) ([Repository](https://github.com/cosmictaserdev-creator/Convx)) — primary application source and architecture.
 - **Vivi Music** by [vivizzz007](https://github.com/vivizzz007) ([Repository](https://github.com/vivizzz007/vivi-music)) — the base app Convx was forked from.

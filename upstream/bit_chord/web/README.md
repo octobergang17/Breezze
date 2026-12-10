@@ -65,6 +65,7 @@ Then open `http://localhost:5173/extension`. It shows "Installed", with the vers
 | `VITE_EXTENSION_ID_CHROMIUM` | app (`app/.env.local`) | The pinned dev id. Set it for a store-built extension |
 | `VITE_ANDROID_APP_URL` | app | The GitHub releases page |
 | `VITE_PARTY_SERVER_URL` | app (`app/.env.local`, Pages env) | None. The Listen Together server; `vite build` fails without it |
+| `VITE_BREEZZE_WEB_ORIGIN` | desktop renderer build | Optional. Public Breezze web origin for sharing Listen Together links from Electron |
 
 ## Deploy (Cloudflare Pages)
 

@@ -504,6 +504,9 @@ func TestInviteLanding(t *testing.T) {
 	_, _ = buf.ReadFrom(resActive.Body)
 	content := buf.String()
 
+	if !strings.Contains(content, "<title>Breezze Listen Together - Party "+code+"</title>") {
+		t.Error("Expected the invite page to display Breezze branding")
+	}
 	expectedDeepLinkPrefix := "bitchord://party/" + code
 	if !strings.Contains(content, expectedDeepLinkPrefix) {
 		t.Errorf("Expected HTML content to contain deep link %s", expectedDeepLinkPrefix)

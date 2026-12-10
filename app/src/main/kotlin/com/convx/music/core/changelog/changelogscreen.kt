@@ -83,6 +83,7 @@ import coil3.compose.AsyncImage
 import com.convx.music.BuildConfig
 import com.convx.music.LocalPlayerAwareWindowInsets
 import com.convx.music.R
+import com.convx.music.core.updater.GitHubReleaseSource
 import com.convx.music.core.updater.extractUrls
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -95,6 +96,9 @@ import java.net.URL
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private const val CHANGELOG_CACHE_PREFIX = "breezze_changelog_cache_"
+private const val CHANGELOG_USER_AGENT = "Breezze-Changelog-App"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -143,9 +147,9 @@ fun ChangelogScreen(
                         showingCached = true
                     }
                 } else {
-                    val changelogUrl = URL("https://github.com/cosmictaserdev-creator/Convx/releases/download/$tag/changelog.json")
+                    val changelogUrl = URL("${GitHubReleaseSource.RELEASES_PAGE}/download/$tag/changelog.json")
                     val connection = changelogUrl.openConnection() as HttpURLConnection
-                    connection.setRequestProperty("User-Agent", "Convx-Changelog-App")
+                    connection.setRequestProperty("User-Agent", CHANGELOG_USER_AGENT)
                     connection.setRequestProperty("Accept", "application/json")
                     
                     if (connection.responseCode == 200) {
@@ -216,9 +220,9 @@ fun ChangelogScreen(
         isFetchingOldReleases = true
         coroutineScope.launch(Dispatchers.IO) {
             try {
-                val releasesUrl = URL("https://api.github.com/repos/cosmictaserdev-creator/Convx/releases")
+                val releasesUrl = URL(GitHubReleaseSource.RELEASES_API)
                 val connection = releasesUrl.openConnection() as HttpURLConnection
-                connection.setRequestProperty("User-Agent", "Convx-Changelog-App")
+                connection.setRequestProperty("User-Agent", CHANGELOG_USER_AGENT)
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
                 
                 if (connection.responseCode == 200) {
@@ -479,8 +483,8 @@ data class CachedChangelogData(val sections: List<ChangelogSection>, val image: 
 
 private fun cleanupOldChangelogCache(context: Context, currentVersionTag: String) {
     try {
-        context.filesDir.listFiles { file -> file.name.startsWith("changelog_cache_") && file.name.endsWith(".json") }?.forEach { file ->
-            if (file.name != "changelog_cache_$currentVersionTag.json") file.delete()
+        context.filesDir.listFiles { file -> file.name.startsWith(CHANGELOG_CACHE_PREFIX) && file.name.endsWith(".json") }?.forEach { file ->
+            if (file.name != "$CHANGELOG_CACHE_PREFIX$currentVersionTag.json") file.delete()
         }
     } catch (e: Exception) { Timber.tag("ChangelogCache").e(e, "Error cleaning up cache") }
 }
@@ -503,15 +507,15 @@ private fun saveChangelogToCache(context: Context, versionTag: String, sections:
             put("description", description ?: "")
             put("warning", warning ?: "")
         }
-        context.openFileOutput("changelog_cache_$versionTag.json", Context.MODE_PRIVATE).use { it.write(cacheData.toString().toByteArray()) }
+        context.openFileOutput("$CHANGELOG_CACHE_PREFIX$versionTag.json", Context.MODE_PRIVATE).use { it.write(cacheData.toString().toByteArray()) }
     } catch (e: Exception) { Timber.tag("ChangelogCache").e(e, "Error saving cache") }
 }
 
 private fun loadChangelogFromCache(context: Context, versionTag: String): CachedChangelogData? {
     return try {
-        val cacheFile = File(context.filesDir, "changelog_cache_$versionTag.json")
+        val cacheFile = File(context.filesDir, "$CHANGELOG_CACHE_PREFIX$versionTag.json")
         if (!cacheFile.exists()) return null
-        val cacheData = JSONObject(context.openFileInput("changelog_cache_$versionTag.json").use { it.bufferedReader().readText() })
+        val cacheData = JSONObject(cacheFile.readText())
         
         val sectionsArray = cacheData.optJSONArray("sections")
         val sections = mutableListOf<ChangelogSection>()
