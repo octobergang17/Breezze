@@ -953,7 +953,12 @@ class HomeViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             showWrappedCard.collect { shouldShow ->
                 if (shouldShow && !wrappedManager.state.value.isDataReady) {
-                    wrappedManager.prepare()
+                    try {
+                        wrappedManager.prepare()
+                    } catch (e: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        reportException(e)
+                    }
                 }
             }
         }
