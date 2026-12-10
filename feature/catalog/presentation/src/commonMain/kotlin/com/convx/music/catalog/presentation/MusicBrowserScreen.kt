@@ -67,6 +67,7 @@ fun MusicBrowserScreen(
     onSignInRequested: () -> Unit = {},
     portableStore: com.convx.music.library.PortablePlaylistStore? = null,
     portableRepository: com.convx.music.library.PlaylistRepository? = null,
+    portableFiles: PortablePlaylistFileActions? = null,
 ) {
     val catalog: CatalogStateHolder = koinInject()
     val libraryActions: CatalogLibraryActionStateHolder = koinInject()
@@ -250,7 +251,7 @@ fun MusicBrowserScreen(
             }
         }
         if (showPortableLibrary && portableStore != null && portableRepository != null) {
-            PortablePlaylistDialog(portableStore, portableRepository, onDismiss = { showPortableLibrary = false })
+            PortablePlaylistDialog(portableStore, portableRepository, onDismiss = { showPortableLibrary = false }, files = portableFiles)
         }
         if (showQueue && playbackController != null) {
             PlaybackQueueDialog(

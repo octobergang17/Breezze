@@ -70,6 +70,7 @@ fun main() {
                     val preferences = koinInject<PlaybackSettingsRepository>()
                     val portableStore = koinInject<com.convx.music.library.PortablePlaylistStore>()
                     val portableRepository = koinInject<com.convx.music.library.PlaylistRepository>()
+                    val portableFiles = remember(window) { DesktopPlaylistFiles(window) }
                     val playback = remember(resolver, preferences) { DesktopPlaybackTransport(resolver, preferences) }
                     val timerState by playback.sleepTimer.state.collectAsState()
                     val currentPlayback by playback.playbackSnapshot.collectAsState()
@@ -107,7 +108,7 @@ fun main() {
                         MusicBrowserScreen(playbackController = playback, modifier = modifier,
                             isSleepTimerActive = timerState.isActive,
                             onSleepTimerRequested = { showSleepTimer = true },
-                            portableStore = portableStore, portableRepository = portableRepository)
+                            portableStore = portableStore, portableRepository = portableRepository, portableFiles = portableFiles)
                     }
                     if (showSleepTimer) {
                         PlaybackSleepTimerSheet(timer = playback.sleepTimer, playback = currentPlayback,

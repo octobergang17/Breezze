@@ -30,6 +30,7 @@ internal fun PortablePlaylistDialog(
     store: PortablePlaylistStore,
     repository: PlaylistRepository,
     onDismiss: () -> Unit,
+    files: PortablePlaylistFileActions? = null,
 ) {
     val scope = rememberCoroutineScope()
     val rows by remember(repository) { repository.observePlaylists(PlaylistOrder.CREATED, true) }
@@ -63,6 +64,16 @@ internal fun PortablePlaylistDialog(
             }
             IosText("Paste Breezze JSPF metadata. All recording IDs must already exist in this device's library.",
                 color = IosTheme.colors.secondaryLabel)
+            if (files != null) {
+                IosText("Open JSPF file…", color = IosTheme.colors.accent,
+                    modifier = Modifier.clickable(enabled = !busy) {
+                        runOperation {
+                            val raw = files.readJspf() ?: return@runOperation
+                            input = raw
+                            message = "File loaded. Choose Import JSPF to confirm."
+                        }
+                    }.padding(vertical = 6.dp))
+            }
             BasicTextField(input, { if (it.length <= BreezzePlaylistCodec.MAX_BYTES) input = it },
                 enabled = !busy, textStyle = TextStyle(color = IosTheme.colors.label),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp, max = 110.dp)
@@ -99,7 +110,9 @@ internal fun PortablePlaylistDialog(
                                 runOperation {
                                     output = ""
                                     output = store.exportPlaylist(selectedId, csv)
-                                    message = "Select and copy the exported metadata."
+                                    message = if (files != null && files.saveMetadata(output, csv))
+                                        "Playlist metadata saved."
+                                    else "Select and copy the exported metadata."
                                 }
                             }.padding(vertical = 6.dp))
                     }
