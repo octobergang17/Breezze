@@ -1,6 +1,7 @@
 package com.convx.music.playback
 
 import kotlinx.coroutines.flow.Flow
+import com.music.bitchord.data.settings.AutomixPerformanceMode
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -51,6 +52,8 @@ data class PlaybackSettings(
     val recentSearches: List<String> = emptyList(),
     val appearance: AppearanceSettings = AppearanceSettings(),
     val playerCustomization: PlayerCustomization = PlayerCustomization(),
+    @Serializable(with = AutomixPerformanceModeSerializer::class)
+    val automixPerformanceMode: AutomixPerformanceMode = AutomixPerformanceMode.EFFICIENT,
 ) {
     val transitionMode: PlaybackTransitionMode
         get() = when {

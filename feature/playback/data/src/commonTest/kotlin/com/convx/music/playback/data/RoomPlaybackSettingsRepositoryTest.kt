@@ -21,6 +21,29 @@ import kotlin.test.assertEquals
 
 class RoomPlaybackSettingsRepositoryTest {
     @Test
+    fun upstreamAutomixModePersistsAndLegacySettingsKeepSafeDefaults() = runTest {
+        val database = inMemoryDatabase()
+        try {
+            val dao = database.playbackSettingsDao()
+            val repository = RoomPlaybackSettingsRepository(dao)
+            dao.upsert(PlaybackSettingsRecord(settingsJson = """{"volume":0.4}"""))
+            assertEquals(com.music.bitchord.data.settings.AutomixPerformanceMode.EFFICIENT, repository.getSettings().automixPerformanceMode)
+            for (mode in com.music.bitchord.data.settings.AutomixPerformanceMode.entries) {
+                repository.updateSettings { it.copy(automixPerformanceMode = mode) }
+                val loaded = RoomPlaybackSettingsRepository(dao).getSettings()
+                assertEquals(mode, loaded.automixPerformanceMode)
+                assertEquals(0.4f, loaded.volume)
+            }
+            dao.upsert(PlaybackSettingsRecord(settingsJson = """{"automixPerformanceMode":"FUTURE","volume":0.7}"""))
+            val fallback = repository.getSettings()
+            assertEquals(com.music.bitchord.data.settings.AutomixPerformanceMode.EFFICIENT, fallback.automixPerformanceMode)
+            assertEquals(0.7f, fallback.volume)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun defaultSettingsCanBeUpdatedAndObserved() = runTest {
         val database = inMemoryDatabase()
         try {

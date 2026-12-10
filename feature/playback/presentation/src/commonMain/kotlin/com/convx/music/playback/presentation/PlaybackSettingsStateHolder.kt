@@ -55,6 +55,9 @@ class PlaybackSettingsStateHolder(
         }
     }
 
+    fun setAutomixPerformanceMode(mode: com.music.bitchord.data.settings.AutomixPerformanceMode) =
+        updateSettings { it.copy(automixPerformanceMode = mode) }
+
     fun setCrossfadeDuration(durationMs: Long) = updateSettings { it.copy(crossfadeDurationMs = durationMs).normalized() }
     fun setLyricsFontSize(size: Float) = updateSettings { it.copy(lyricsFontSize = size).normalized() }
     fun setLyricsOffset(offsetMs: Long) = updateSettings { it.copy(lyricsOffsetMs = offsetMs).normalized() }
