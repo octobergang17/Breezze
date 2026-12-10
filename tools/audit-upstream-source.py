@@ -137,6 +137,7 @@ def main():
         "upstream/bit_chord/app/src/main/assets/LogoTransparent.svg": white_symbol_svg,
         "upstream/bit_chord/app/src/main/ic_launcher-playstore.png": app_icon_png,
         "upstream/bit_chord/web/app/public/favicon.svg": app_icon_svg,
+        "upstream/bit_chord/web/desktop/build/icon.png": app_icon_png,
     }
     for path, expected in required_brand.items():
         if after.get(path, (None, None))[1] != expected:
