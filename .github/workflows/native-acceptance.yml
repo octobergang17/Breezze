@@ -47,7 +47,7 @@ jobs:
       - name: Compile Android resources across all locales
         run: '"$ANDROID_HOME/build-tools/36.0.0/aapt2" compile --dir app/src/main/res -o "$RUNNER_TEMP/breezze-compiled-resources.zip"'
       - name: Build and test
-        run: bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=37 :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --tests 'com.convx.music.data.settings.*' --tests 'com.convx.music.core.updater.*' --tests 'com.convx.music.playback.*' --tests 'com.convx.music.playback.dj.BulkAnalysis*Test' --tests 'com.convx.music.utils.ModulePlaybackPolicyTest' --no-configuration-cache --console=plain
+        run: bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=37 :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --no-configuration-cache --console=plain
       - uses: actions/upload-artifact@v4
         with:
           name: breezze-android-sdk37-debug
