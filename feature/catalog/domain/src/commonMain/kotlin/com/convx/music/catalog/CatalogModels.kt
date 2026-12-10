@@ -85,6 +85,7 @@ data class CatalogHomePage(
     val sections: List<CatalogSection>,
     val continuationToken: String? = null,
     val filters: List<CatalogEntry.Browse> = emptyList(),
+    val backgroundArtworkUrl: String? = null,
 )
 
 enum class CatalogSearchFilter {

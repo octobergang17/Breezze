@@ -125,8 +125,11 @@ class CatalogStateHolderTest {
 
     @Test
     fun homeCombinesHighlightsWithProviderShelvesAndKeepsItsPagination() = runTest {
+        val artworkUrl = "https://example.test/home.jpg"
         val repository = FakeCatalogRepository().apply {
-            homePages[null] = CatalogResult.Success(page("recommendations", "next", track("personal")))
+            homePages[null] = CatalogResult.Success(
+                page("recommendations", "next", track("personal")).copy(backgroundArtworkUrl = artworkUrl),
+            )
             explorePage = CatalogResult.Success(page("new-releases", null, album("new-album")))
         }
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -135,6 +138,11 @@ class CatalogStateHolderTest {
         advanceUntilIdle()
         assertEquals(listOf("new-album", "personal"), holder.state.value.sections.flatMap { it.entries }.map { it.id.value })
         assertEquals("next", holder.state.value.continuationToken)
+        assertEquals(artworkUrl, holder.state.value.homeBackgroundArtworkUrl)
+
+        holder.search("jazz", immediately = true)
+        advanceUntilIdle()
+        assertNull(holder.state.value.homeBackgroundArtworkUrl)
         holder.close()
     }
 

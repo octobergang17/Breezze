@@ -37,6 +37,7 @@ data class CatalogScreenState(
     val searchFilter: CatalogSearchFilter = CatalogSearchFilter.ALL,
     val homeFilters: List<CatalogEntry.Browse> = emptyList(),
     val selectedHomeFilter: CatalogEntry.Browse? = null,
+    val homeBackgroundArtworkUrl: String? = null,
 )
 
 private data class CatalogContinuationPage(
@@ -134,8 +135,12 @@ class CatalogStateHolder(
                     }
                 }
                 when (val result = onWorkDispatcher { catalog.home() }) {
-                    is CatalogResult.Success -> mutableState.value = CatalogScreenState(sections = result.value.sections,
-                        continuationToken = result.value.continuationToken, homeFilters = result.value.filters, pageTitle = "Listen Now")
+                    is CatalogResult.Success -> mutableState.value = CatalogScreenState(
+                        sections = result.value.sections,
+                        continuationToken = result.value.continuationToken,
+                        homeFilters = result.value.filters,
+                        homeBackgroundArtworkUrl = result.value.backgroundArtworkUrl,
+                    )
                     is CatalogResult.Failure -> mutableState.value = CatalogScreenState(pageTitle = "Listen Now", message = result.error.toMessage())
                 }
                 ready.complete(Unit)
