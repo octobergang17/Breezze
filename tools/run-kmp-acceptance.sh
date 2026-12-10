@@ -17,6 +17,4 @@ fi
 
 echo "Retrying once after the Compose Gradle plugin could not be resolved."
 sleep 5
-exec_status=0
-bash gradlew "$@" || exec_status=$?
-exit "$exec_status"
+bash gradlew "$@"
