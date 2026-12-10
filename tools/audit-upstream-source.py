@@ -10,6 +10,13 @@ RETIRED_EXAMPLES = {
     "artwork/src/main/kotlin/com/convx/artwork/83e78132aa91e1769e343035cccd3685.jpg",
 }
 RETIRED_EXAMPLE_BLOB = "d539d389ee6d49e16f58edc9332b69d3e76f7e11"
+# These aliases had no source or build references. The canonical files are pinned below.
+RETIRED_BRAND_ALIASES = {
+    "app_icons/convx_LOGO.svg",
+    "assets/banner dark.png",
+    "assets/convx-banner.png",
+    *(f"app_icons/icon-1024({variant}).png" for variant in (2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20)),
+}
 
 def blobs(ref):
     result = {}
@@ -38,7 +45,8 @@ def main():
                 if target.startswith(".github/"):
                     target = "upstream/convx-original-github/" + target[len(".github/"):]
             if target not in after:
-                if prefix == "upstream/convx/" and target in RETIRED_EXAMPLES and value[1] == RETIRED_EXAMPLE_BLOB:
+                is_example = target in RETIRED_EXAMPLES and value[1] == RETIRED_EXAMPLE_BLOB
+                if prefix == "upstream/convx/" and (is_example or target in RETIRED_BRAND_ALIASES):
                     retired.append(target)
                 else:
                     missing.append(target)
@@ -47,7 +55,7 @@ def main():
         print(f"{prefix}: {len(original) - len(missing) - len(modified) - len(retired)} unchanged, "
               f"{len(modified)} adapted, {len(retired)} retired, {len(missing)} missing")
         for path in retired:
-            print(f"RETIRED EXAMPLE {path}")
+            print(f"RETIRED ASSET {path}")
         for path in modified:
             print(f"ADAPTED {path}")
         for path in missing:
@@ -90,9 +98,6 @@ def main():
         "public/brand/breezze-logo-white.png": "caaf770a228e9a4625a31fc911c167e042c09f51",
         "public/brand/breezze-logo-black.png": "01bf04b351063ce0b1459a9f9e85945847172a33",
         "public/brand/breezze-brand-preview.png": brand_preview_png,
-        "app_icons/convx_LOGO.svg": app_icon_svg,
-        "assets/banner dark.png": brand_preview_png,
-        "assets/convx-banner.png": brand_preview_png,
         "clients/kmp/desktopHost/src/main/resources/breezze-app-icon-1024.png": app_icon_png,
         "upstream/bit_chord/Banner.png": brand_preview_png,
         "upstream/bit_chord/Logo.png": app_icon_png,
@@ -101,8 +106,6 @@ def main():
         "upstream/bit_chord/app/src/main/ic_launcher-playstore.png": app_icon_png,
         "upstream/bit_chord/web/app/public/favicon.svg": app_icon_svg,
     }
-    for variant in (2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20):
-        required_brand[f"app_icons/icon-1024({variant}).png"] = app_icon_png
     for path, expected in required_brand.items():
         if after.get(path, (None, None))[1] != expected:
             print(f"BRAND ASSET MISMATCH {path}")
