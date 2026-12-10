@@ -25,6 +25,19 @@ class BulkAnalysisQueueTest {
         assertEquals("late", queue.poll())
     }
 
+    @Test fun preemptedTrackResumesBeforeOtherQueuedTracksWithoutDuplicatingIdentity() {
+        val queue = BulkAnalysisQueue<String> { it }
+        queue.offer(listOf("a", "b"))
+        assertEquals("a", queue.poll())
+        queue.retryActive("a")
+        assertEquals(0, queue.offer(listOf("a", "b")))
+        assertEquals("a", queue.poll())
+        queue.finish()
+        assertEquals("b", queue.poll())
+        queue.finish()
+        assertTrue(queue.isEmpty())
+    }
+
     @Test fun cancellationDropsPendingButKeepsActiveIdentityUntilCompletion() {
         val queue = BulkAnalysisQueue<String> { it }
         queue.offer(listOf("a", "b"))
