@@ -1,4 +1,4 @@
-import { ArrowUpRight, ListMusic, Settings } from 'lucide-react';
+import { ArrowUpRight, Download, ListMusic, Settings } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { MdOutlineExtension } from 'react-icons/md';
 import { useLocation, useNavigate } from 'react-router';
@@ -234,7 +234,7 @@ export function Sidebar() {
             to="/home"
             state={{ restoreScroll: true }}
             className="inline-flex items-center gap-2 rounded-[6px]"
-            aria-label="BitChord, Home"
+            aria-label="Breezze, Home"
             onClick={(e) => {
               if (location.pathname === '/home') {
                 e.preventDefault();
@@ -245,11 +245,15 @@ export function Sidebar() {
           >
             {/* White on dark, as Apple's own wordmark; tints to the artist's colour on artist pages while leaving the text primary. */}
             <LogoMark size={22} className="transition-colors duration-200 [color:var(--artist-icon,var(--systemPrimary))]" />
-            <span className="type-[700_19px/24px] tracking-[-0.01em]">BitChord</span>
+            <span className="type-[700_19px/24px] tracking-[-0.01em]">Breezze</span>
           </PrefetchLink>
         </div>
         <div className="relative z-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-1 [mask-image:linear-gradient(180deg,transparent_0%,#000_10px,#000_calc(100%-12px),transparent_100%)] [scrollbar-width:none]">
           <NavList items={PRIMARY} onNavigate={close} />
+          <SectionNavLink to="/offline" className={item} onNavigate={close}>
+            <span className={icon}><Download size={20} /></span>
+            <span className={navLabel}>Offline audio</span>
+          </SectionNavLink>
           {signedIn && <LibraryNav onNavigate={close} />}
           {spotifySignedIn && <SpotifyNav onNavigate={close} />}
         </div>

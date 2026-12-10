@@ -1,0 +1,64 @@
+name: Breezze BitChord web and backend fallback acceptance
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bit-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: upstream/bit_chord/backend/go.mod
+          cache-dependency-path: upstream/bit_chord/backend/go.sum
+      - working-directory: upstream/bit_chord/backend
+        run: go test ./...
+  bit-web-settings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - name: Install exact upstream pnpm version and locked dependencies
+        working-directory: upstream/bit_chord/web
+        run: |
+          corepack pnpm@12.11.2 --version
+          corepack pnpm@12.11.2 install --frozen-lockfile
+      - name: Check Breezze brand and OLED source linkage
+        run: |
+          grep -F '<title>Breezze</title>' upstream/bit_chord/web/app/index.html
+          cmp public/brand/breezze-app-icon.svg upstream/bit_chord/web/app/public/favicon.svg
+          grep -F -- '--pageBG: #000000;' upstream/bit_chord/web/app/src/styles/tokens.css
+      - name: Typecheck imported settings and web runtime
+        working-directory: upstream/bit_chord/web
+        run: corepack pnpm@12.11.2 --filter @bitchord/app typecheck
+      - name: Test imported web runtime
+        working-directory: upstream/bit_chord/web
+        run: corepack pnpm@12.11.2 --filter @bitchord/app test
+      - name: Compile web fallback without external party service
+        working-directory: upstream/bit_chord/web
+        env:
+          VITE_PARTY_SERVER_URL: http://127.0.0.1:8787
+        run: corepack pnpm@12.11.2 --filter @bitchord/app build
+      - name: Install browser acceptance tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/breezze-browser"
+          "$RUNNER_TEMP/breezze-browser/bin/pip" install playwright==1.51.0
+          "$RUNNER_TEMP/breezze-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Exercise built web settings and persistence in Chromium
+        run: |
+          corepack pnpm@12.11.2 --dir upstream/bit_chord/web --filter @bitchord/app preview --host 127.0.0.1 --port 4173 --strictPort &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          "$RUNNER_TEMP/breezze-browser/bin/python" tools/web-settings-smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breezze-web-fallback
+          path: upstream/bit_chord/web/app/dist/
+          if-no-files-found: error

@@ -15,3 +15,10 @@ createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </StrictMode>,
 );
+
+// Registration is production-only; local development must never serve stale bundles.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
+  void navigator.serviceWorker.register('/offline-shell.js').catch(() => {
+    // Online use remains available when a browser denies service workers.
+  });
+}
