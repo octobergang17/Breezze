@@ -55,6 +55,10 @@ compose.desktop {
             includeAllModules = true
             macOS {
                 bundleID = "com.breezze.app"
+                iconFile.set(layout.projectDirectory.file("src/main/packaging/breezze.icns"))
+            }
+            windows {
+                iconFile.set(layout.projectDirectory.file("src/main/packaging/breezze.ico"))
             }
             linux {
                 iconFile.set(repositoryDirectory.file("public/brand/breezze-app-icon-1024.png"))
