@@ -1,6 +1,8 @@
 package com.music.innertube
 
 import com.convx.music.playback.AudioStreamResolver
+import com.convx.music.playback.PlaybackSettingsRepository
+import com.music.bitchord.data.settings.AudioQuality
 import com.convx.music.account.MusicAccountRepository
 import com.convx.music.catalog.MusicCatalogRepository
 import com.convx.music.library.MusicLibraryRemoteDataSource
@@ -19,7 +21,10 @@ fun innertubeDataModule(
 ) = module {
     single<InnertubeRepository> { YouTubeRepository() }
     single<InnertubeWebPoTokenProvider> { webPoTokenProvider }
-    singleOf(::InnertubeAudioStreamResolver)
+    single {
+        val settings = getOrNull<PlaybackSettingsRepository>()
+        InnertubeAudioStreamResolver(get(), get()) { settings?.getSettings()?.streamQuality ?: AudioQuality.LOSSLESS }
+    }
     single<AudioStreamResolver> { streamResolverDecorator(get<InnertubeAudioStreamResolver>()) }
     singleOf(::InnertubeMusicCatalogRepository) { bind<MusicCatalogRepository>() }
     singleOf(::InnertubeMusicLibraryDataSource) { bind<MusicLibraryRemoteDataSource>() }

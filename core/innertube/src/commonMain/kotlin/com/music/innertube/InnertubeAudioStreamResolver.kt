@@ -3,6 +3,7 @@ package com.music.innertube
 import com.convx.music.playback.AudioStreamResolver
 import com.convx.music.playback.PlaybackAudioStream
 import com.convx.music.playback.PlaybackRequestTrack
+import com.music.bitchord.data.settings.AudioQuality
 import com.music.innertube.models.SongItem
 import com.music.innertube.models.YouTubeClient
 import com.music.innertube.models.YouTubeClient.Companion.ANDROID_CREATOR
@@ -26,10 +27,12 @@ import kotlinx.coroutines.CancellationException
 class InnertubeAudioStreamResolver(
     private val repository: InnertubeRepository,
     private val webPoTokenProvider: InnertubeWebPoTokenProvider = NoOpInnertubeWebPoTokenProvider,
+    private val streamQuality: suspend () -> AudioQuality = { AudioQuality.LOSSLESS },
 ) : AudioStreamResolver {
     override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
+        val quality = streamQuality()
         val expectedTrackDurationMs = track.durationMs
-        val direct = resolveDirect(track.id, expectedTrackDurationMs)
+        val direct = resolveDirect(track.id, expectedTrackDurationMs, quality)
         val directStream = direct.getOrNull()
         val directFailure = direct.exceptionOrNull()
         val shouldFindFullTrack =
@@ -71,7 +74,7 @@ class InnertubeAudioStreamResolver(
                 .toList()
 
             for ((song, candidateDurationMs) in alternatives) {
-                val alternative = resolveDirect(song.id, candidateDurationMs)
+                val alternative = resolveDirect(song.id, candidateDurationMs, quality)
                 if (alternative.isSuccess) return alternative
                 val error = alternative.exceptionOrNull()
                 if (error is CancellationException) throw error
@@ -84,7 +87,7 @@ class InnertubeAudioStreamResolver(
         return direct
     }
 
-    private suspend fun resolveDirect(trackId: String, durationMs: Long?): Result<PlaybackAudioStream> {
+    private suspend fun resolveDirect(trackId: String, durationMs: Long?, quality: AudioQuality): Result<PlaybackAudioStream> {
         try {
             val clients = listOf(
                 ANDROID_VR_1_43_32,
@@ -157,6 +160,7 @@ class InnertubeAudioStreamResolver(
                 val expectedDurationMs = durationMs?.takeIf { it > 0L } ?: candidateDurationMs
                 val streamingDataPoToken = if (client.useWebPoTokens) webPoTokens?.streamingData else null
                 val candidates = player.audioCandidates(trackId, candidateDurationMs, streamingDataPoToken = streamingDataPoToken)
+                    .filter { quality.allowsCatalogBitrate(it.stream.bitrate) }
                 if (candidates.isEmpty()) {
                     if (player.hasAudioFormats()) {
                         unresolvedPlayers += UnresolvedPlayer(player, candidateDurationMs, streamingDataPoToken)
@@ -182,7 +186,8 @@ class InnertubeAudioStreamResolver(
                 val newPipeStreams = PlatformStreamResolver.newPipePlayer(trackId).toMap()
                 for ((player, candidateDurationMs, streamingDataPoToken) in unresolvedPlayers) {
                     val expectedDurationMs = durationMs?.takeIf { it > 0L } ?: candidateDurationMs
-                    for (candidate in player.audioCandidates(trackId, candidateDurationMs, newPipeStreams, streamingDataPoToken)) {
+                    for (candidate in player.audioCandidates(trackId, candidateDurationMs, newPipeStreams, streamingDataPoToken)
+                        .filter { quality.allowsCatalogBitrate(it.stream.bitrate) }) {
                         if (!candidate.matchesTrackDuration(expectedDurationMs)) {
                             shorterPreviewFound = true
                             continue
@@ -339,3 +344,7 @@ class InnertubeAudioStreamResolver(
         val THROTTLING_PARAMETER_PATTERN = Regex("[?&]n=")
     }
 }
+
+/** Apply BitChord's stream ceiling to known bitrates; unknown bitrate cannot satisfy a finite budget. */
+internal fun AudioQuality.allowsCatalogBitrate(bitrate: Int): Boolean =
+    maxKbps == Int.MAX_VALUE || (bitrate > 0 && bitrate.toLong() <= maxKbps.toLong() * 1_000L)

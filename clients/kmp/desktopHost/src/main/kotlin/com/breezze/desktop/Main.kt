@@ -182,6 +182,16 @@ fun main() {
                         }
                         Menu("Playback") {
                             Item("Sleep timer…", onClick = { showSleepTimer = true })
+                            Menu("Catalog audio quality") {
+                                for ((quality, label) in listOf(
+                                    com.music.bitchord.data.settings.AudioQuality.LOW to "Low · up to 64 kbps",
+                                    com.music.bitchord.data.settings.AudioQuality.LOSSLESS to "Best available",
+                                )) {
+                                    Item(label + if (currentSettings.streamQuality == quality) " ✓" else "", onClick = {
+                                        uiScope.launch { preferences.updateSettings { it.copy(streamQuality = quality) } }
+                                    })
+                                }
+                            }
                             for (level in listOf(0, 25, 50, 75, 100)) {
                                 Item("Volume $level%" + if (currentSettings.volume == level / 100f) " ✓" else "", onClick = {
                                     uiScope.launch { preferences.updateSettings { it.copy(volume = level / 100f) } }

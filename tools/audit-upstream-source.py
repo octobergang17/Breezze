@@ -43,6 +43,8 @@ def main():
         failed |= bool(missing)
     # The original BitChord models must remain byte-identical at the active source paths.
     pairs = [
+        ("upstream/bit_chord/shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/settings/PlayerEnums.kt",
+         "feature/playback/domain/src/commonMain/kotlin/com/music/bitchord/data/settings/PlayerEnums.kt"),
         ("upstream/bit_chord/shared/src/commonMain/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt",
          "app/src/main/kotlin/com/music/bitchord/data/settings/TrackAnalysisState.kt"),
         ("upstream/bit_chord/shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/settings/LibraryEnums.kt",
