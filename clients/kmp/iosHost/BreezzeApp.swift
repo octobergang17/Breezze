@@ -16,7 +16,7 @@ struct BreezzeApp: App {
     var body: some Scene {
         WindowGroup {
             BreezzeController()
-                .ignoresSafeArea(.container, edges: .all)
+                .background { Color.black.ignoresSafeArea() }
                 .preferredColorScheme(.dark)
         }
     }
