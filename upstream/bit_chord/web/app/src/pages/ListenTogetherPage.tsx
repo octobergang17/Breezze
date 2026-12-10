@@ -139,13 +139,13 @@ function StartOrJoin({ signedIn }: { signedIn: boolean }) {
           <span>Party server</span>
           <input
             className={settingsUi.input}
-            placeholder="BitChord’s server"
+            placeholder="Breezze’s server"
             value={settings.customServer}
             onChange={(e) => update({ customServer: e.currentTarget.value })}
           />
         </label>
       </section>
-      <p className={settingsUi.footer}>Leave the server empty to use BitChord’s. Anyone joining your party uses the server it’s on.</p>
+      <p className={settingsUi.footer}>Leave the server empty to use Breezze’s configured server. Anyone joining your party uses the server it’s on.</p>
     </>
   );
 }
@@ -200,8 +200,10 @@ function InParty() {
   const [copied, setCopied] = useState(false);
   const isHost = state.you?.isHost === true;
   const locked = controlsLocked(state);
-  const custom = partyServer() && partyServer() !== DEFAULT_SERVER ? partyServer() : null;
-  const link = inviteUrl(state.code!, custom);
+  const server = partyServer();
+  const webOrigin = window.location.origin;
+  const inviteServer = server !== DEFAULT_SERVER || !/^https?:/.test(webOrigin) ? server : null;
+  const link = inviteUrl(state.code!, inviteServer, webOrigin);
   useEffect(() => {
     if (!copied) return;
     const t = setTimeout(() => setCopied(false), 1500);

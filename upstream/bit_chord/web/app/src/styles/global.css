@@ -262,6 +262,51 @@
   }
 }
 
+/* Home's soft monochrome light falls off into the OLED surface. */
+.home-ambient {
+  display: none;
+}
+
+:root[data-theme='dark'] .home-ambient {
+  display: block;
+  position: absolute;
+  inset: 0 0 auto var(--web-navigation-width);
+  height: min(28rem, 65%);
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 33% 0%, rgb(53 56 61 / 0.8), transparent 69%),
+    radial-gradient(ellipse at 75% 10%, rgb(42 44 48 / 0.55), transparent 62%);
+}
+
+@media (width < 484px) {
+  :root[data-theme='dark'] .home-ambient {
+    inset-inline-start: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-ambient {
+    animation: home-ambient-drift 20s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes home-ambient-drift {
+  from {
+    opacity: 0.76;
+    transform: translateX(-3%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(3%);
+  }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root[data-theme='dark'] .home-ambient {
+    display: none;
+  }
+}
+
 /*
  * The tokens (tokens.css) as Tailwind colours, radii and easings. Inline, so
  * a utility reads the token where it's used: tinted pages (data-tint) and
