@@ -36,6 +36,25 @@ class BreezzePlaylistCodecTest {
         assertFails { BreezzePlaylistCodec.parseJspf("""{"playlist":{"track":[$rows]}}""") }
     }
 
+    @Test fun rejectsOversizedOrEmptyExportsInsteadOfSilentlyLosingTracks() {
+        val oversized = List(BreezzePlaylistCodec.MAX_TRACKS + 1) { index ->
+            track.copy(id = "commons:${index + 1}")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            BreezzePlaylistCodec.exportJspf(PortablePlaylist("Oversized", oversized))
+        }
+        assertFailsWith<IllegalArgumentException> { BreezzePlaylistCodec.exportCsv(oversized) }
+        val unsupported = listOf(track.copy(id = "file:/private/song"))
+        assertFailsWith<IllegalArgumentException> {
+            BreezzePlaylistCodec.exportJspf(PortablePlaylist("Unsupported", unsupported))
+        }
+        assertFailsWith<IllegalArgumentException> { BreezzePlaylistCodec.exportCsv(emptyList()) }
+        val atLimit = oversized.dropLast(1)
+        assertEquals(atLimit, BreezzePlaylistCodec.parseJspf(
+            BreezzePlaylistCodec.exportJspf(PortablePlaylist("At limit", atLimit))
+        ).tracks)
+    }
+
     @Test fun protectsSpreadsheetCells() {
         assertEquals(
             "recording_id,title,artist\r\n\"commons:123\",\"'=SUM(1,2)\",\"a\"\"b\"\r\n",
