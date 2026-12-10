@@ -40,7 +40,7 @@ jobs:
             keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
           fi
       - name: Build and test
-        run: ./gradlew -PbreezzeCompileSdk=37 :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --tests 'com.convx.music.data.settings.*' --tests 'com.convx.music.playback.*' --tests 'com.convx.music.playback.dj.BulkAnalysis*Test' --tests 'com.convx.music.utils.ModulePlaybackPolicyTest' --no-configuration-cache --console=plain
+        run: ./gradlew -PbreezzeCompileSdk=37 :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --tests 'com.convx.music.data.settings.*' --tests 'com.convx.music.core.updater.*' --tests 'com.convx.music.playback.*' --tests 'com.convx.music.playback.dj.BulkAnalysis*Test' --tests 'com.convx.music.utils.ModulePlaybackPolicyTest' --no-configuration-cache --console=plain
       - uses: actions/upload-artifact@v4
         with:
           name: breezze-android-sdk37-debug

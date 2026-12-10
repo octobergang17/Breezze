@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.convx.music.R
+import com.convx.music.core.updater.GitHubReleaseSource
 
 object UpdateNotificationHelper {
     private const val CHANNEL_ID = "updates"
@@ -38,13 +39,7 @@ object UpdateNotificationHelper {
             nm.createNotificationChannel(channel)
         }
 
-        // Direct download URL format from convxupdater - use the full tag (vX.X.X or bX.X.X) or nightly link
-        val apkUrl = if (versionName.contains("nightly", ignoreCase = true)) {
-            "https://nightly.link/cosmictaserdev-creator/Convx/workflows/nightly.yml/main/convx-gms-nightly.zip"
-        } else {
-            "https://github.com/cosmictaserdev-creator/Convx/releases/download/$versionName/convx-$versionName.apk"
-        }
-        val intent = Intent(Intent.ACTION_VIEW, apkUrl.toUri())
+        val intent = Intent(Intent.ACTION_VIEW, GitHubReleaseSource.RELEASES_PAGE.toUri())
 
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pending = PendingIntent.getActivity(context, NOTIFICATION_ID, intent, flags)

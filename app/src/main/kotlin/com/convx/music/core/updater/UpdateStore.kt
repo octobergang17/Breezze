@@ -9,7 +9,9 @@ class UpdateStore {
     private val prefs get() = MMKV.mmkvWithID("github_updater")
     private val json = Json { ignoreUnknownKeys = true }
     var release: UpdateRelease?
-        get() = prefs.decodeString("release")?.let { runCatching { json.decodeFromString<UpdateRelease>(it) }.getOrNull() }
+        get() = prefs.decodeString("release")?.let {
+            runCatching { json.decodeFromString<UpdateRelease>(it) }.getOrNull()
+        }?.takeIf { GitHubReleaseSource.isBreezzeAsset(it.asset.url) }
         set(value) { if (value == null) prefs.removeValueForKey("release") else prefs.encode("release", json.encodeToString(value)) }
     var lastCheck: Long
         get() = prefs.decodeLong("last_check")
