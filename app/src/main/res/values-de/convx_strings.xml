@@ -314,7 +314,7 @@
     <string name="progress_percent">Fortschritt %s%%</string>
     <string name="listening_to_convx">Breezze hören</string>
     <string name="listen_on_youtube_music">Auf YouTube Music anhören</string>
-    <string name="visit_convx">Besuchen Sie Convx</string>
+    <string name="visit_convx">Besuchen Sie Breezze</string>
     <string name="open">Öffnen</string>
     <string name="failed_to_create_image">Bild konnte nicht erstellt werden: %s</string>
     <string name="copied_title">Kopierter Titel</string>
@@ -488,7 +488,7 @@
     <string name="crash_description">Ein unerwarteter Fehler ist aufgetreten. Bitte teile uns den Absturzbericht mit, damit wir das Problem beheben können.</string>
     <string name="crash_share_logs">Protokolle teilen</string>
     <string name="crash_share_title">Absturzbericht teilen</string>
-    <string name="crash_report_subject">Convx Absturzbericht</string>
+    <string name="crash_report_subject">Breezze Absturzbericht</string>
     <string name="crash_close">Schließen</string>
     <string name="crash_no_log">Kein Absturzprotokoll verfügbar</string>
     <string name="palette_dynamic">Dynamisch</string>

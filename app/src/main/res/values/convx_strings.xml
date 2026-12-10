@@ -75,7 +75,7 @@
     <string name="v2_route_more">Audio options…</string>
     <string name="v2_menu_more">More…</string>
     <string name="save_downloads_to_music">Save downloads to Music folder</string>
-    <string name="save_downloads_to_music_desc">Also keep each download as an M4A file in Music/Convx, playable in any app</string>
+    <string name="save_downloads_to_music_desc">Also keep each download as an M4A file in your Music folder, playable in any app</string>
     <string name="audio_quality_settings">Audio Quality Settings</string>
     <string name="queue_playing_next">Playing Next</string>
     <string name="queue_playing_from">From %1$s</string>
@@ -559,7 +559,7 @@
     <string name="apple_music_style">Apple Music</string>
     <string name="apple_music_style_letter">Apple Music V2 (Letter by Letter)</string>
     <string name="lyrics_animation_bitchord">Chord Sync</string>
-    <string name="convx_1">Convx (Fluid)</string>
+    <string name="convx_1">Breezze (Fluid)</string>
     <string name="apple_music_lyrics_blur">Apple Music Lyrics Blur</string>
     <string name="apple_music_lyrics_blur_desc">Apply blur to inactive lyrics lines for a premium focus effect</string>
     <string name="lyrics_v2_fluid">Lyrics V2 (Fluid)</string>
@@ -632,7 +632,7 @@
     <string name="error_eq_apply_failed">Failed to apply EQ profile: %1$s</string>
 
     <!-- Convx Equalizer Strings -->
-    <string name="convx_equalizer">Convx Equalizer</string>
+    <string name="convx_equalizer">Breezze Equalizer</string>
     <string name="convx_equalizer_desc">Pro-grade acoustic tuning &amp; effects</string>
     <string name="eq_simple">Simple</string>
     <string name="eq_advanced">Advanced</string>
@@ -640,7 +640,7 @@
     <string name="eq_label_mid">Mids</string>
     <string name="eq_label_treble">Treble</string>
     <string name="eq_preset_flat">Flat</string>
-    <string name="eq_preset_convx_signature">Convx Signature</string>
+    <string name="eq_preset_convx_signature">Breezze Signature</string>
     <string name="eq_preset_acoustic">Acoustic</string>
     <string name="eq_preset_spatial">3D Stage</string>
     <string name="eq_preset_bass_boost">Bass Boost</string>
@@ -657,9 +657,9 @@
     <string name="eq_preset_dirac_music">Dirac Music</string>
     <string name="eq_preset_dirac_movie">Dirac Movie</string>
     <string name="eq_preset_dirac_game">Dirac Game</string>
-    <string name="eq_enable_title">Convx Equalizer</string>
+    <string name="eq_enable_title">Breezze Equalizer</string>
     <string name="eq_enable_summary">Toggle professional audio processing</string>
-    <string name="eq_label_convx">Convx Signature</string>
+    <string name="eq_label_convx">Breezze Signature</string>
     <string name="eq_label_dolby">Dolby Atmos</string>
     <string name="eq_label_dirac">Dirac Audio</string>
     <string name="eq_reset">Reset</string>
@@ -679,7 +679,7 @@
     <string name="progress_percent">Progress %s%%</string>
     <string name="listening_to_convx">Listening to Breezze</string>
     <string name="listen_on_youtube_music">Listen on YouTube Music</string>
-    <string name="visit_convx">Visit Convx</string>
+    <string name="visit_convx">Visit Breezze</string>
     <string name="open">Open</string>
     <string name="failed_to_create_image">Failed to create image: %s</string>
     <string name="copied_title">Copied Title</string>
@@ -934,7 +934,7 @@
     <string name="crash_share_logs">Share Logs</string>
     <string name="copy_logs">Copy Logs</string>
     <string name="crash_share_title">Share crash report</string>
-    <string name="crash_report_subject">Convx Crash Report</string>
+    <string name="crash_report_subject">Breezze Crash Report</string>
     <string name="crash_close">Close</string>
     <string name="crash_no_log">No crash log available</string>
 
@@ -1129,7 +1129,7 @@
     <string name="welcome_update_status">Updated</string>
     <string name="welcome_update_intro">Ensuring you have the latest features and security improvements.</string>
     <string name="welcome_checking_updates">Checking for updates…</string>
-    <string name="welcome_up_to_date">Convx is up to date!</string>
+    <string name="welcome_up_to_date">Breezze is up to date!</string>
     <string name="welcome_update_available">New version is available: %s</string>
     <string name="welcome_everything_ready">Everything is now up to date</string>
     <string name="commits_title">Commits</string>
@@ -1309,8 +1309,8 @@
     <string name="support_upi">UPI</string>
     <string name="support_kofi">Ko-fi</string>
     <string name="support_kofi_desc">Buy the developer a coffee</string>
-    <string name="donation_prompt_title">Enjoying Convx?</string>
-    <string name="donation_prompt_message">If Convx has been useful to you, consider chipping in a little to help keep it going. Totally optional, never required.</string>
+    <string name="donation_prompt_title">Support upstream development</string>
+    <string name="donation_prompt_message">Optional donations support the open-source Convx project behind Breezze.</string>
     <string name="donation_prompt_upi">Support via UPI</string>
     <string name="donation_prompt_kofi">Support via Ko-fi</string>
     <string name="donation_prompt_later">Maybe later</string>
@@ -1425,7 +1425,7 @@
     <string name="jam_reconnecting">Reconnecting…</string>
     <string name="jam_copy">Copy</string>
     <string name="jam_share">Share</string>
-    <string name="jam_share_text">Join my Convx party: %2$s (code %1$s)</string>
+    <string name="jam_share_text">Join my Breezze party: %2$s (code %1$s)</string>
     <string name="jam_now_playing">Now playing</string>
     <string name="jam_members">Members (%1$d of %2$d)</string>
     <string name="jam_you">(you)</string>

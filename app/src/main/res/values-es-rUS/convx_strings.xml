@@ -361,7 +361,7 @@
     <string name="casting_to">Transmitiendo a %s</string>
     <string name="listening_to_convx">Escuchando Breezze</string>
     <string name="listen_on_youtube_music">Escuchar en YouTube Music</string>
-    <string name="visit_convx">Visita Convx</string>
+    <string name="visit_convx">Visita Breezze</string>
     <string name="open">Abrir</string>
     <string name="failed_to_create_image">No se pudo crear la imagen: %s</string>
     <string name="copied_title">Se copió el título</string>
@@ -551,7 +551,7 @@
     <string name="crash_description">Se ha producido un error inesperado. Por favor, comparta el informe de errores para ayudarnos a solucionar el problema.</string>
     <string name="crash_share_logs">Compartir Registros</string>
     <string name="crash_share_title">Compartir informe de errores</string>
-    <string name="crash_report_subject">Informe de errores de Convx</string>
+    <string name="crash_report_subject">Informe de errores de Breezze</string>
     <string name="crash_close">Cerrar</string>
     <string name="crash_no_log">No hay registro de fallos disponible</string>
     <string name="palette_dynamic">Dinámico</string>
