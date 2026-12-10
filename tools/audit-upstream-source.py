@@ -10,6 +10,24 @@ RETIRED_EXAMPLES = {
     "artwork/src/main/kotlin/com/convx/artwork/83e78132aa91e1769e343035cccd3685.jpg",
 }
 RETIRED_EXAMPLE_BLOB = "d539d389ee6d49e16f58edc9332b69d3e76f7e11"
+# The Replay fallback contained no audio data in the upstream snapshot.
+RETIRED_EMPTY_ASSET = ("app/src/main/res/raw/wrapped_theme.mp3", "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391")
+# Unreferenced Android drawable names whose exact assets still exist.
+RETIRED_DRAWABLE_ALIASES = {
+    "chevron_right_px_legacy": "navigate_next",
+    "connect_people": "group",
+    "group_filled": "group",
+    "insert_photo": "image",
+    "library_music_filled": "library_music",
+    "music_note_legacy": "library_music",
+    "no_volume": "volume_mute",
+    "person_dev": "person",
+    "refresh_legacy": "sync",
+    "repeat_on_legacy": "repeat_legacy",
+    "search_legacy": "manage_search",
+    "shuffle_on_legacy": "shuffle_legacy",
+    "skip_next_legacy": "fast_forward",
+}
 # These aliases had no source or build references. The canonical files are pinned below.
 RETIRED_BRAND_ALIASES = {
     "app_icons/convx_LOGO.svg",
@@ -32,6 +50,11 @@ def blobs(ref):
 
 def main():
     before, after = blobs(BASELINE), blobs("HEAD")
+    drawable = "app/src/main/res/drawable/"
+    retired_drawables = {
+        f"{drawable}{alias}.xml": f"{drawable}{canonical}.xml"
+        for alias, canonical in RETIRED_DRAWABLE_ALIASES.items()
+    }
     failed = False
     for prefix, expected in (("upstream/convx/", 2523), ("upstream/bit_chord/", 1672)):
         original = {p: v for p, v in before.items() if p.startswith(prefix)}
@@ -46,7 +69,11 @@ def main():
                     target = "upstream/convx-original-github/" + target[len(".github/"):]
             if target not in after:
                 is_example = target in RETIRED_EXAMPLES and value[1] == RETIRED_EXAMPLE_BLOB
-                if prefix == "upstream/convx/" and (is_example or target in RETIRED_BRAND_ALIASES):
+                is_empty_asset = (target, value[1]) == RETIRED_EMPTY_ASSET
+                is_duplicate = after.get(retired_drawables.get(target)) == value
+                if prefix == "upstream/convx/" and (
+                    is_example or is_empty_asset or is_duplicate or target in RETIRED_BRAND_ALIASES
+                ):
                     retired.append(target)
                 else:
                     missing.append(target)
