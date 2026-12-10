@@ -135,6 +135,7 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           app="$RUNNER_TEMP/breezze-ios-build/Build/Products/Debug-iphonesimulator/Breezze.app"
           test -d "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$app/Info.plist")" = true
           xcrun simctl install "$device" "$app"
           mkdir -p "$RUNNER_TEMP/breezze-ios-diagnostics"
           diagnostics="$RUNNER_TEMP/breezze-ios-diagnostics"
@@ -147,7 +148,7 @@ jobs:
             find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'Breezze*' -type f -mmin -15 -exec cp {} "$diagnostics/" \; 2>/dev/null || true
           }
           trap collect_diagnostics EXIT
-          launch=$(xcrun simctl launch --terminate-running-process "$device" com.breezze.app)
+          launch=$(xcrun simctl launch --terminate-running-process --stdout="$diagnostics/app.stdout" --stderr="$diagnostics/app.stderr" "$device" com.breezze.app)
           printf '%s\n' "$launch" | tee "$diagnostics/launch.txt"
           pid=$(printf '%s\n' "$launch" | awk '$1 == "com.breezze.app:" && $2 ~ /^[0-9]+$/ {print $2}')
           test -n "$pid"

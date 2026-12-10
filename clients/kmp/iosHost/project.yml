@@ -8,6 +8,11 @@ targets:
     platform: iOS
     sources:
       - BreezzeApp.swift
+    info:
+      path: Generated/Info.plist
+      properties:
+        CADisableMinimumFrameDurationOnPhone: true
+        UIBackgroundModes: [audio]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.breezze.app
@@ -16,7 +21,6 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Breezze
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UIBackgroundModes: audio
         SWIFT_VERSION: "5.0"
         BREEZZE_FRAMEWORK_DIR: "$(SRCROOT)/../shared/build/bin/iosSimulatorArm64/debugFramework"
         FRAMEWORK_SEARCH_PATHS: "$(inherited) $(BREEZZE_FRAMEWORK_DIR)"
