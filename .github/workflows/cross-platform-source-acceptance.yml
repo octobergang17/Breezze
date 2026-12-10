@@ -98,7 +98,7 @@ jobs:
           :network-storage-transports:desktopTest :network-storage-presentation:desktopTest
           :listen-together-core:desktopTest :library-core:desktopTest :library-data:desktopTest
           :history-core:desktopTest :search-core:desktopTest
-          :catalog-presentation:desktopTest
+          :catalog-presentation:desktopTest :innertube:desktopTest
           --no-configuration-cache --console=plain
   ios-simulator:
     runs-on: macos-15
