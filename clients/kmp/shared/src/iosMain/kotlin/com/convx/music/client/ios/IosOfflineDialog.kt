@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 import platform.Foundation.NSURL
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIDocumentPickerDelegateProtocol
-import platform.UIKit.UIDocumentPickerModeImport
+import platform.UniformTypeIdentifiers.UTTypeAudio
 import platform.darwin.NSObject
 
 private class AudioPickerDelegate(
@@ -68,7 +68,7 @@ internal fun IosOfflineDialog(
             OfflineText("Save your own audio files. No fixed storage quota.")
             OfflineText("Import from Files…", Modifier.clickable(enabled = !busy) {
                 busy = true
-                val picker = UIDocumentPickerViewController(documentTypes = listOf("public.audio"), inMode = UIDocumentPickerModeImport)
+                val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeAudio), asCopy = false)
                 val retained = AudioPickerDelegate { url ->
                     delegate = null
                     if (url == null) busy = false

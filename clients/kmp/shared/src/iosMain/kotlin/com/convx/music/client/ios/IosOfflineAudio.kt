@@ -48,7 +48,7 @@ internal class IosOfflineAudio(private val root: String) {
     suspend fun importFile(url: NSURL): PlaybackRequestTrack = withContext(Dispatchers.Default) {
         lock.withLock {
             directory()
-            require(url.isFileURL)
+            require(url.isFileURL())
             val path = requireNotNull(url.path)
             val name = requireNotNull(url.lastPathComponent)
             require(name.isNotBlank() && name != "." && name != ".." && '/' !in name && mime(name) != null)
