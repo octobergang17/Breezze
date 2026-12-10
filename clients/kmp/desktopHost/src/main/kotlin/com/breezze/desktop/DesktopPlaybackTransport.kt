@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal class DesktopPlaybackTransport(
     private val resolver: AudioStreamResolver,
     private val settings: PlaybackSettingsRepository,
+    private val checkpoints: PlaybackCheckpointRepository? = null,
 ) : PlaybackController {
     private val localAudio = SelectedLocalAudio()
     fun playLocalFile(file: java.nio.file.Path) {
@@ -26,6 +27,9 @@ internal class DesktopPlaybackTransport(
     override val sleepTimer = PlaybackSleepTimer(scope, { (System.nanoTime() - clockOrigin) / 1_000_000L }, ::pause)
     @Volatile private var volume = 1.0
     private val generation = AtomicLong()
+    private val checkpointWriter = checkpoints?.let { PlaybackCheckpointWriter(scope, it) }
+    private var userChangedPlayback = false
+    private var restoredPosition: Long? = null
     private var resolveJob: Job? = null
     private var player: MediaPlayer? = null // JavaFX thread only
     private val tracks = mutableListOf<PlaybackRequestTrack>()
@@ -44,10 +48,42 @@ internal class DesktopPlaybackTransport(
                 fx { player?.volume = nextVolume }
             }
         }
+        if (checkpoints != null) scope.launch {
+            val stored = try { checkpoints.getCheckpoint() }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { return@launch }
+            if (userChangedPlayback) return@launch
+            val restored = desktopCheckpoint(stored)
+            tracks.addAll(restored.queue)
+            index = restored.currentIndex
+            restoredPosition = restored.positionMs.takeIf { index >= 0 }
+            val track = tracks.getOrNull(index)
+            state.value = PlaybackSnapshot.EMPTY.copy(
+                track = track?.let { PlaybackTrackSnapshot(it.id, it.title, it.artists, it.providerId, it.artworkUrl) },
+                durationMs = track?.durationMs, positionMs = restored.positionMs,
+                repeatMode = restored.repeatMode, shuffleEnabled = restored.shuffleEnabled,
+            )
+            navigator.replaceQueue(tracks.size, index, restored.shuffleEnabled)
+            publish(restoring = true)
+        }
+    }
+
+    private fun checkpoint() = desktopCheckpoint(PlaybackCheckpoint(
+        queue = tracks.toList(), currentIndex = index, positionMs = state.value.positionMs,
+        repeatMode = state.value.repeatMode, shuffleEnabled = state.value.shuffleEnabled,
+    ))
+
+    private fun persist(force: Boolean = false) {
+        if (userChangedPlayback) checkpointWriter?.save(checkpoint(), force)
+    }
+
+    suspend fun flushCheckpoint() {
+        if (userChangedPlayback) checkpointWriter?.flush(checkpoint())
     }
 
     private fun fx(action: () -> Unit) = Platform.runLater { action() }
-    private fun publish() {
+    private fun publish(restoring: Boolean = false) {
+        if (!restoring) userChangedPlayback = true
         queue.value = PlaybackQueueSnapshot(tracks.map {
             PlaybackQueueEntry(it.id, it.title, it.artists, it.artworkUrl, it.providerId, it.durationMs, it.queueOrigin)
         }, index)
@@ -55,6 +91,7 @@ internal class DesktopPlaybackTransport(
         state.value = s.copy(mediaItemIndex = index, mediaItemCount = tracks.size,
             canSkipPrevious = navigator.nextIndex(index, tracks.size, false, s.repeatMode, s.shuffleEnabled) != null,
             canSkipNext = navigator.nextIndex(index, tracks.size, true, s.repeatMode, s.shuffleEnabled) != null)
+        if (!restoring) persist()
     }
     private fun invalidate(): Long {
         resolveJob?.cancel()
@@ -75,6 +112,7 @@ internal class DesktopPlaybackTransport(
     }
     override fun updateQueue(tracks: List<PlaybackRequestTrack>) {
         invalidate()
+        restoredPosition = null
         this.tracks.clear(); this.tracks.addAll(tracks); index = -1
         state.value = PlaybackSnapshot.EMPTY.copy(repeatMode = state.value.repeatMode, shuffleEnabled = state.value.shuffleEnabled)
         navigator.replaceQueue(tracks.size, index, state.value.shuffleEnabled); publish()
@@ -83,13 +121,16 @@ internal class DesktopPlaybackTransport(
         navigator.append(this.tracks.size, tracks.size, state.value.shuffleEnabled)
         this.tracks.addAll(tracks); publish()
     }
-    override fun playQueueItem(index: Int) {
+    override fun playQueueItem(index: Int) = startQueueItem(index, 0L)
+
+    private fun startQueueItem(index: Int, resumeMs: Long) {
         val track = tracks.getOrNull(index) ?: return
         val token = invalidate()
+        restoredPosition = null
         navigator.trackSelected(index, this.index, tracks.size, state.value.shuffleEnabled)
         this.index = index
         state.value = state.value.copy(track = PlaybackTrackSnapshot(track.id, track.title, track.artists, track.providerId, track.artworkUrl),
-            phase = PlaybackPhase.BUFFERING, playWhenReady = true, isPlaying = false, positionMs = 0,
+            phase = PlaybackPhase.BUFFERING, playWhenReady = true, isPlaying = false, positionMs = resumeMs,
             durationMs = track.durationMs, errorMessage = null, audioOutput = null)
         publish()
         resolveJob = scope.launch {
@@ -118,7 +159,14 @@ internal class DesktopPlaybackTransport(
                         val duration = next.totalDuration.toMillis().takeIf { it.isFinite() && it > 0 }?.toLong()
                         current(token) {
                             state.value = state.value.copy(phase = PlaybackPhase.READY, durationMs = duration ?: stream.durationMs ?: track.durationMs)
-                            if (state.value.playWhenReady) fx { if (generation.get() == token) next.play() }
+                            val target = state.value.positionMs.coerceIn(0L, state.value.durationMs?.coerceAtLeast(0L) ?: Long.MAX_VALUE)
+                            val shouldPlay = state.value.playWhenReady
+                            fx {
+                                if (generation.get() == token) {
+                                    if (target > 0L) next.seek(Duration.millis(target.toDouble()))
+                                    if (shouldPlay) next.play()
+                                }
+                            }
                         }
                     }
                     next.setOnPlaying { current(token) { state.value = state.value.copy(isPlaying = true, phase = PlaybackPhase.READY) } }
@@ -126,7 +174,10 @@ internal class DesktopPlaybackTransport(
                     next.setOnStalled { current(token) { state.value = state.value.copy(isPlaying = false, phase = PlaybackPhase.BUFFERING) } }
                     next.currentTimeProperty().addListener { _, _, time ->
                         val ms = time.toMillis()
-                        if (ms.isFinite() && ms >= 0) current(token) { state.value = state.value.copy(positionMs = ms.toLong()) }
+                        if (ms.isFinite() && ms >= 0) current(token) {
+                            state.value = state.value.copy(positionMs = ms.toLong())
+                            persist()
+                        }
                     }
                     next.setOnEndOfMedia {
                         current(token) {
@@ -149,16 +200,23 @@ internal class DesktopPlaybackTransport(
     override fun togglePlayPause() { if (state.value.shouldPauseOnToggle()) pause() else play() }
     override fun play() {
         if (state.value.track == null) { playQueueItem(0); return }
-        if (state.value.phase in listOf(PlaybackPhase.ENDED, PlaybackPhase.IDLE)) { playQueueItem(index); return }
+        if (state.value.phase in listOf(PlaybackPhase.ENDED, PlaybackPhase.IDLE)) {
+            startQueueItem(index, restoredPosition ?: 0L); return
+        }
         state.value = state.value.copy(playWhenReady = true)
         val token = generation.get(); fx { if (generation.get() == token) player?.play() }
     }
     override fun pause() {
         state.value = state.value.copy(playWhenReady = false)
+        persist(force = true)
         val token = generation.get(); fx { if (generation.get() == token) player?.pause() }
     }
     override fun seekTo(positionMs: Long) {
         val target = positionMs.coerceIn(0, state.value.durationMs?.coerceAtLeast(0) ?: Long.MAX_VALUE)
+        userChangedPlayback = true
+        state.value = state.value.copy(positionMs = target)
+        if (restoredPosition != null) restoredPosition = target
+        persist(force = true)
         val token = generation.get(); fx { if (generation.get() == token) player?.seek(Duration.millis(target.toDouble())) }
     }
     override fun requestSkip(forward: Boolean) {
@@ -181,6 +239,7 @@ internal class DesktopPlaybackTransport(
         val active = index == this.index
         tracks.removeAt(index); navigator.remove(index, tracks.size, state.value.shuffleEnabled)
         if (active) {
+            restoredPosition = null
             invalidate(); this.index = -1
             state.value = PlaybackSnapshot.EMPTY.copy(repeatMode = state.value.repeatMode, shuffleEnabled = state.value.shuffleEnabled)
         } else if (index < this.index) this.index--

@@ -49,7 +49,8 @@ fun main() {
     Platform.startup { Platform.setImplicitExit(false) }
     try {
         application {
-            Window(onCloseRequest = ::exitApplication, title = "Breezze") {
+            var closeWindow by remember { mutableStateOf<() -> Unit>({ exitApplication() }) }
+            Window(onCloseRequest = { closeWindow() }, title = "Breezze") {
                 val directory = remember { dataDirectory() }
                 val moduleEnvironment = remember(directory) { ModuleEnvironment(DesktopModuleStore(directory.resolve("modules.json"))) }
                 DisposableEffect(moduleEnvironment) { onDispose { moduleEnvironment.close() } }
@@ -79,13 +80,29 @@ fun main() {
                     val portableStore = koinInject<com.convx.music.library.PortablePlaylistStore>()
                     val portableRepository = koinInject<com.convx.music.library.PlaylistRepository>()
                     val portableFiles = remember(window) { DesktopPlaylistFiles(window) }
-                    val playback = remember(resolver, preferences) { DesktopPlaybackTransport(resolver, preferences) }
+                    val checkpoints = koinInject<com.convx.music.playback.PlaybackCheckpointRepository>()
+                    val playback = remember(resolver, preferences, checkpoints) { DesktopPlaybackTransport(resolver, preferences, checkpoints) }
                     val timerState by playback.sleepTimer.state.collectAsState()
                     val currentPlayback by playback.playbackSnapshot.collectAsState()
                     val currentSettings by preferences.observeSettings().collectAsState(initial = com.convx.music.playback.PlaybackSettings())
                     val uiScope = rememberCoroutineScope()
                     var showSleepTimer by remember { mutableStateOf(false) }
                     var showModules by remember { mutableStateOf(false) }
+                    var closing by remember { mutableStateOf(false) }
+                    SideEffect {
+                        closeWindow = {
+                            if (!closing) {
+                                closing = true
+                                playback.pause()
+                                uiScope.launch {
+                                    try { playback.flushCheckpoint() }
+                                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                                    catch (_: Exception) { /* Do not prevent exiting on disk failure. */ }
+                                    finally { exitApplication() }
+                                }
+                            }
+                        }
+                    }
                     DisposableEffect(playback) { onDispose { playback.release() } }
                     MenuBar {
                         Menu("Sources") {
