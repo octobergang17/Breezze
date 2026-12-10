@@ -70,10 +70,13 @@ object BreezzePlaylistCodec {
         return PortablePlaylist(clean(playlist["title"].string(), 80).ifEmpty { "Imported playlist" }, tracks)
     }
 
-    private fun normalized(tracks: List<PortableRecording>): List<PortableRecording> =
-        tracks.take(MAX_TRACKS).filter { validId(it.id) }
+    private fun normalized(tracks: List<PortableRecording>): List<PortableRecording> {
+        require(tracks.size <= MAX_TRACKS) { "Too many playlist tracks to export" }
+        return tracks.filter { validId(it.id) }
             .map { it.copy(title = clean(it.title, 200), artist = clean(it.artist, 200)) }
             .filter { it.title.isNotEmpty() && it.artist.isNotEmpty() }.distinctBy { it.id }
+            .also { require(it.isNotEmpty()) { "No supported Breezze recording identities to export" } }
+    }
 
     fun exportJspf(playlist: PortablePlaylist): String {
         val body = buildJsonObject {
