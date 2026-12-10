@@ -63,7 +63,11 @@ internal class IosOfflineAudio(private val root: String) {
             check(files.createDirectoryAtPath(temporary, withIntermediateDirectories = false, attributes = null, error = null))
             try {
                 check(files.copyItemAtPath(path, toPath = "$temporary/$name", error = null)) { "Audio copy failed" }
-                check(attributes("$temporary/$name")?.get(NSFileType) == NSFileTypeRegular)
+                val copied = attributes("$temporary/$name")
+                check(copied?.get(NSFileType) == NSFileTypeRegular)
+                val copiedSize = (copied?.get(NSFileSize) as? NSNumber)?.longLongValue
+                val currentSize = (attributes(path)?.get(NSFileSize) as? NSNumber)?.longLongValue
+                require(copiedSize == size && currentSize == size) { "Audio file changed during import" }
                 check(files.moveItemAtPath(temporary, toPath = "$root/$id", error = null)) { "Could not publish offline audio" }
                 track(id, name)
             } finally {
@@ -105,15 +109,28 @@ internal class IosOfflineResolver(
     private val offline: IosOfflineAudio,
     private val upstream: AudioStreamResolver,
 ) : AudioStreamResolver {
+    override suspend fun resolveAfterFailure(track: PlaybackRequestTrack, failed: PlaybackAudioStream): Result<PlaybackAudioStream> =
+        try {
+            require(track.providerId != IosOfflineAudio.PROVIDER_ID) { "Offline files cannot use remote failover" }
+            Result.success(requireRemote(upstream.resolveAfterFailure(track, failed).getOrThrow()))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
+
+    private fun requireRemote(stream: PlaybackAudioStream): PlaybackAudioStream {
+        val url = NSURL.URLWithString(stream.url)
+        require(url?.scheme?.lowercase() == "https" && !url.host.isNullOrBlank() && url.user == null)
+        return stream
+    }
+
     override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
         return try {
             if (track.providerId == IosOfflineAudio.PROVIDER_ID) {
                 Result.success(offline.resolve(track) ?: error("Offline audio missing"))
             } else {
-                val stream = upstream.resolve(track).getOrThrow()
-                val url = NSURL.URLWithString(stream.url)
-                require(url?.scheme?.lowercase() == "https" && !url.host.isNullOrBlank() && url.user == null)
-                Result.success(stream)
+                Result.success(requireRemote(upstream.resolve(track).getOrThrow()))
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

@@ -9,6 +9,7 @@ import com.convx.music.playback.PlaybackQueueNavigator
 import com.convx.music.playback.PlaybackQueueSnapshot
 import com.convx.music.playback.moveQueueIndices
 import com.convx.music.playback.AudioStreamResolver
+import com.convx.music.playback.PlaybackAudioStream
 import com.convx.music.playback.PlaybackPhase
 import com.convx.music.playback.PlaybackRepeatMode
 import com.convx.music.playback.PlaybackRequestTrack
@@ -96,6 +97,8 @@ internal class IosPlaybackController(
     private var currentRequest: PlaybackRequestTrack? = null
     private var resolveJob: Job? = null
     private var startupTimeoutJob: Job? = null
+    private var activeStream: PlaybackAudioStream? = null
+    private var attemptedRecovery = false
     private var crossfadePreloadJob: Job? = null
     private var crossfadeJob: Job? = null
     private var crossfadePreloadKey: String? = null
@@ -209,6 +212,8 @@ internal class IosPlaybackController(
         generation += 1L
         val requestGeneration = generation
         currentRequest = track
+        activeStream = null
+        attemptedRecovery = false
         currentIndex = queueIndex.takeIf { queue.getOrNull(it)?.sameTrack(track) == true }
             ?: queue.indexOfFirst { it.sameTrack(track) }
         queueNavigator.trackSelected(currentIndex, previousIndex, queue.size, shuffleEnabled)
@@ -228,24 +233,28 @@ internal class IosPlaybackController(
         publishQueueSnapshot()
         publish()
 
+        resolveAndPrepare(track, requestGeneration)
+    }
+
+    private fun resolveAndPrepare(track: PlaybackRequestTrack, requestGeneration: Long, rejected: PlaybackAudioStream? = null) {
         startupTimeoutJob?.cancel()
         startupTimeoutJob = scope.launch {
             delay(STARTUP_TIMEOUT_MS)
             if (generation == requestGeneration && phase == PlaybackPhase.BUFFERING) {
-                generation += 1L
-                resolveJob?.cancel()
-                fail("Playback timed out while opening the audio stream.")
+                recoverOrFail("Playback timed out while opening the audio stream.")
             }
         }
         resolveJob = scope.launch {
             try {
-                val stream = streamResolver.resolve(track).getOrElse { throw it }
+                val stream = if (rejected == null) streamResolver.resolve(track).getOrThrow()
+                    else streamResolver.resolveAfterFailure(track, rejected).getOrThrow()
                 if (generation != requestGeneration) return@launch
                 val url = NSURL.URLWithString(stream.url)
                 if (url == null) {
                     fail("The audio stream returned an invalid URL.")
                     return@launch
                 }
+                activeStream = stream
                 setDeckGain(activePlayer, 1.0)
                 convx_av_player_replace_item(activePlayer, AVPlayerItem(uRL = url))
                 isPlaying = false
@@ -297,6 +306,13 @@ internal class IosPlaybackController(
     override fun seekTo(positionMs: Long) {
         hasUserPlaybackChanges = true
         val position = positionMs.coerceAtLeast(0L)
+        if (phase == PlaybackPhase.BUFFERING || phase == PlaybackPhase.IDLE) {
+            restoredPositionPendingMs = durationMs?.let(position::coerceAtMost) ?: position
+            this.positionMs = restoredPositionPendingMs ?: 0L
+            publish()
+            persistCheckpoint(force = true)
+            return
+        }
         stopCrossfade(clearPrepared = true)
         trackAnalysisCollector.invalidate(activePlayer)
         convx_av_player_seek_to_seconds(activePlayer, position / 1_000.0)
@@ -424,7 +440,37 @@ internal class IosPlaybackController(
         }
     }
 
+    private fun recoverOrFail(message: String) {
+        val track = currentRequest
+        val failed = activeStream
+        if (track == null || failed == null || attemptedRecovery || track.providerId != "youtube_music") {
+            fail(message)
+            return
+        }
+        attemptedRecovery = true
+        generation += 1L
+        resolveJob?.cancel()
+        playbackMonitor?.cancel()
+        startupTimeoutJob?.cancel()
+        stopCrossfade(clearPrepared = true)
+        restoredPositionPendingMs = positionMs.takeIf { it > 0L }
+        trackAnalysisCollector.setTrack(activePlayer, track)
+        convx_av_player_pause(activePlayer)
+        convx_av_player_replace_item(activePlayer, null)
+        activeStream = null
+        phase = PlaybackPhase.BUFFERING
+        isPlaying = false
+        errorMessage = null
+        publish()
+        resolveAndPrepare(track, generation, failed)
+    }
+
     private fun fail(message: String) {
+        generation += 1L
+        resolveJob?.cancel()
+        playbackMonitor?.cancel()
+        activeStream = null
+        restoredPositionPendingMs = positionMs.takeIf { it > 0L }
         startupTimeoutJob?.cancel()
         startupTimeoutJob = null
         stopCrossfade(clearPrepared = true)
@@ -580,6 +626,10 @@ internal class IosPlaybackController(
         if (!isCrossfadeTargetCurrent(target)) return false
         val previousIndex = currentIndex
         currentRequest = target.incoming
+        // The standby deck was resolved separately. Never retry the outgoing URL
+        // as if it were the incoming recording.
+        activeStream = null
+        attemptedRecovery = false
         currentIndex = target.incomingIndex
         queueNavigator.trackSelected(currentIndex, previousIndex, queue.size, shuffleEnabled)
         crossfadePreloadJob?.cancel()
@@ -711,12 +761,12 @@ internal class IosPlaybackController(
 
                 val itemStatus = convx_av_player_item_status(activePlayer)
                 if (itemStatus == AVPlayerItemStatusFailed) {
-                    fail("The audio stream could not be played.")
+                    recoverOrFail("The audio stream could not be played.")
                     break
                 }
 
                 val positionSeconds = convx_av_player_current_time_seconds(activePlayer)
-                if (positionSeconds.isFinite() && positionSeconds >= 0.0) {
+                if (restoredPositionPendingMs == null && positionSeconds.isFinite() && positionSeconds >= 0.0) {
                     positionMs = (positionSeconds * 1_000.0).toLong()
                 }
                 val durationSeconds = convx_av_player_duration_seconds(activePlayer)

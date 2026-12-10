@@ -122,4 +122,23 @@ jobs:
         working-directory: clients/kmp/iosHost
         run: |
           xcodegen generate
-          xcodebuild -project Breezze.xcodeproj -scheme Breezze -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project Breezze.xcodeproj -scheme Breezze -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/breezze-ios-build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: Install and launch Breezze on an available iPhone simulator
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in reversed(list(d.items())) if ".iOS-" in k for x in v if x["name"].startswith("iPhone") and x.get("isAvailable")))')
+          xcrun simctl boot "$device" || xcrun simctl list devices booted | grep -F "$device"
+          xcrun simctl bootstatus "$device" -b
+          app="$RUNNER_TEMP/breezze-ios-build/Build/Products/Debug-iphonesimulator/Breezze.app"
+          test -d "$app"
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch "$device" com.breezze.app
+          sleep 10
+          # Require a live process after startup, not just a successful installation.
+          xcrun simctl spawn "$device" launchctl list | grep -F com.breezze.app
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/breezze-ios-launch.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breezze-ios-launch
+          path: ${{ runner.temp }}/breezze-ios-launch.png
+          if-no-files-found: error
