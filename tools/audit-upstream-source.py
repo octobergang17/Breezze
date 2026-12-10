@@ -3,6 +3,13 @@ import subprocess
 import sys
 
 BASELINE = "1411cd2d65d9a6e8330819b7ae16863bfe7ee147"
+# Unreferenced copies of one artwork development screenshot.
+RETIRED_EXAMPLES = {
+    "artwork/heatmap effect example.jpg",
+    "artwork/heatmap.jpg",
+    "artwork/src/main/kotlin/com/convx/artwork/83e78132aa91e1769e343035cccd3685.jpg",
+}
+RETIRED_EXAMPLE_BLOB = "d539d389ee6d49e16f58edc9332b69d3e76f7e11"
 
 def blobs(ref):
     result = {}
@@ -23,7 +30,7 @@ def main():
         original = {p: v for p, v in before.items() if p.startswith(prefix)}
         if len(original) != expected:
             raise RuntimeError(f"Unexpected snapshot count: {prefix}: {len(original)}")
-        missing, modified = [], []
+        missing, modified, retired = [], [], []
         for path, value in sorted(original.items()):
             target = path
             if prefix == "upstream/convx/":
@@ -31,11 +38,16 @@ def main():
                 if target.startswith(".github/"):
                     target = "upstream/convx-original-github/" + target[len(".github/"):]
             if target not in after:
-                missing.append(target)
+                if prefix == "upstream/convx/" and target in RETIRED_EXAMPLES and value[1] == RETIRED_EXAMPLE_BLOB:
+                    retired.append(target)
+                else:
+                    missing.append(target)
             elif after[target] != value:
                 modified.append(target)
-        print(f"{prefix}: {len(original) - len(missing) - len(modified)} unchanged, "
-              f"{len(modified)} adapted, {len(missing)} missing")
+        print(f"{prefix}: {len(original) - len(missing) - len(modified) - len(retired)} unchanged, "
+              f"{len(modified)} adapted, {len(retired)} retired, {len(missing)} missing")
+        for path in retired:
+            print(f"RETIRED EXAMPLE {path}")
         for path in modified:
             print(f"ADAPTED {path}")
         for path in missing:
