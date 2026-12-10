@@ -119,8 +119,9 @@ describe('invites', () => {
     expect(cleanCode(' ab-12 cd ')).toBe('AB12CD');
   });
 
-  it('links to a custom server’s own invite page', () => {
-    expect(inviteUrl('ab12cd', null)).toBe('https://bitchord.kushagrasingh.in/invite/AB12CD');
-    expect(inviteUrl('AB12CD', 'https://jam.example.com/')).toBe('https://jam.example.com/invite/AB12CD');
+  it('links to the running app or the custom server’s invite page', () => {
+    const breezze = 'https://breezze.example';
+    expect(inviteUrl('ab12cd', null, breezze)).toBe('https://breezze.example/invite/AB12CD');
+    expect(inviteUrl('AB12CD', 'https://jam.example.com/', breezze)).toBe('https://jam.example.com/invite/AB12CD');
   });
 });
