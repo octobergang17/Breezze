@@ -1,7 +1,12 @@
 name: Breezze cross-platform source acceptance
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -29,7 +34,7 @@ jobs:
           cache-read-only: true
       - name: Test original Convx shared modules
         shell: bash
-        run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :catalog-core:desktopTest :playback-core:desktopTest :account-core:desktopTest :shared:desktopTest :desktopHost:test :desktopHost:compileKotlin --no-configuration-cache --console=plain
+        run: bash tools/run-kmp-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :catalog-core:desktopTest :playback-core:desktopTest :account-core:desktopTest :shared:desktopTest :desktopHost:test :desktopHost:compileKotlin --no-configuration-cache --console=plain
   desktop-media-runtime:
     name: Desktop local media runtime (Linux)
     runs-on: ubuntu-24.04
@@ -61,7 +66,7 @@ jobs:
         run: |
           export BREEZZE_VIDEO_FIXTURE="$RUNNER_TEMP/breezze-generated-video.mp4"
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 8 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart "$BREEZZE_VIDEO_FIXTURE"
-          xvfb-run -a bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :desktopHost:test --tests com.breezze.desktop.DesktopMediaRuntimeTest --no-configuration-cache --console=plain
+          xvfb-run -a bash tools/run-kmp-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp :desktopHost:test --tests com.breezze.desktop.DesktopMediaRuntimeTest --no-configuration-cache --console=plain
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           from pathlib import Path
@@ -92,7 +97,7 @@ jobs:
           cache-read-only: true
       - name: Test persistence, provider routing, local network media and group synchronization
         run: >-
-          bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp
+          bash tools/run-kmp-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp
           :playback-data:desktopTest :playback-presentation:desktopTest
           :lyrics-data:desktopTest :modules-core:desktopTest :modules-runtime:desktopTest
           :network-storage-transports:desktopTest :network-storage-presentation:desktopTest
@@ -118,7 +123,7 @@ jobs:
         with:
           cache-read-only: true
       - name: Build original Convx iOS framework
-        run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :shared:linkDebugFrameworkIosSimulatorArm64 --no-configuration-cache --console=plain
+        run: bash tools/run-kmp-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp :shared:linkDebugFrameworkIosSimulatorArm64 --no-configuration-cache --console=plain
       - run: brew install xcodegen
       - name: Compile Breezze host with original UI controller
         working-directory: clients/kmp/iosHost

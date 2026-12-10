@@ -1,7 +1,12 @@
 name: Breezze Convx native acceptance (SDK 37)
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -45,6 +50,7 @@ jobs:
         with:
           name: breezze-android-sdk37-debug
           path: app/build/outputs/apk/universalFoss/debug/*.apk
+          if-no-files-found: error
   shared:
     runs-on: ubuntu-latest
     timeout-minutes: 55
@@ -59,4 +65,4 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: true
-      - run: ./gradlew -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :playback-core:desktopTest :catalog-core:desktopTest :shared:desktopTest --no-configuration-cache --console=plain
+      - run: bash tools/run-kmp-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :playback-core:desktopTest :catalog-core:desktopTest :shared:desktopTest --no-configuration-cache --console=plain
