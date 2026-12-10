@@ -21,6 +21,49 @@ import kotlin.test.assertTrue
 
 class RoomPlaylistRepositoryTest {
     @Test
+    fun portableImportIsAtomicAndDoesNotOverwriteTrustedTrackMetadata() = runTest {
+        val database = inMemoryDatabase()
+        val otherDatabase = inMemoryDatabase()
+        try {
+            val repository = RoomPlaylistRepository(database)
+            val first = "abcdefghijk"
+            val second = "commons:123"
+            repository.saveTracks(listOf(track(first), track(second)))
+            val dao = database.musicLibraryDao()
+            dao.insertTrack(track(first).toRecord().copy(totalPlayTimeMillis = 1234))
+            val raw = com.convx.music.library.BreezzePlaylistCodec.exportJspf(
+                com.convx.music.library.PortablePlaylist("Imported", listOf(
+                    com.convx.music.library.PortableRecording(second, "Untrusted", "Untrusted"),
+                    com.convx.music.library.PortableRecording(first, "Untrusted", "Untrusted"),
+                )),
+            )
+            val other = RoomPlaylistRepository(otherDatabase)
+            assertEquals(
+                com.convx.music.library.PortablePlaylistImportResult.Unmatched(listOf(second, first)),
+                other.importJspf(raw),
+            )
+            assertTrue(other.observePlaylists(PlaylistOrder.CREATED, false).first().isEmpty())
+            val result = repository.importJspf(raw)
+            assertTrue(result is com.convx.music.library.PortablePlaylistImportResult.Imported)
+            val entries = repository.observePlaylistTracks(result.playlistId).first()
+            assertEquals(listOf(second, first), entries.map { it.songId })
+            assertEquals("Track $first", entries.last().title)
+            assertEquals(1234L, entries.last().totalPlayTimeMillis)
+            assertEquals(listOf("cover-$second", "cover-$first"), repository.observePlaylist(result.playlistId).first()?.artworkUrls)
+            assertEquals(1, repository.observePlaylists(PlaylistOrder.CREATED, false).first().size)
+            val missing = raw.replace("commons:123", "commons:999")
+            assertEquals(
+                com.convx.music.library.PortablePlaylistImportResult.Unmatched(listOf("commons:999")),
+                repository.importJspf(missing),
+            )
+            assertEquals(1, repository.observePlaylists(PlaylistOrder.CREATED, false).first().size)
+        } finally {
+            database.close()
+            otherDatabase.close()
+        }
+    }
+
+    @Test
     fun localPlaylistPersistsTrackMetadataAndSupportsQueueOrderChanges() = runTest {
         val database = inMemoryDatabase()
         try {

@@ -1,5 +1,8 @@
 package com.convx.music.library.data
 
+import com.convx.music.library.BreezzePlaylistCodec
+import com.convx.music.library.PortablePlaylistStore
+import com.convx.music.library.PortablePlaylistImportResult
 import com.convx.music.library.PlaylistDetail
 import com.convx.music.library.PlaylistEntryReference
 import com.convx.music.library.MusicLibraryWriter
@@ -16,7 +19,7 @@ import kotlinx.coroutines.flow.map
 /** Room-backed implementation used by the new iOS and desktop clients. */
 class RoomPlaylistRepository(
     private val database: MusicLibraryDatabase,
-) : PlaylistRepository, MusicLibraryWriter {
+) : PlaylistRepository, MusicLibraryWriter, PortablePlaylistStore {
     private val dao = database.musicLibraryDao()
 
     override fun observePlaylists(order: PlaylistOrder, descending: Boolean): Flow<List<PlaylistSummary>> =
@@ -66,6 +69,26 @@ class RoomPlaylistRepository(
                 isAutoSync = existing?.isAutoSync ?: false,
                 pinnedAtEpochMillis = playlist.pinnedAtEpochMillis ?: existing?.pinnedAtEpochMillis,
             ),
+        )
+    }
+
+    override suspend fun importJspf(raw: String): PortablePlaylistImportResult {
+        val parsed = BreezzePlaylistCodec.parseJspf(raw)
+        var id: String
+        do {
+            id = "LP${kotlin.random.Random.nextLong().toULong().toString(36)}"
+        } while (dao.getPlaylist(id) != null)
+        val now = nowEpochMillis()
+        return dao.importMatchedPlaylist(
+            MusicLibraryPlaylistRecord(
+                id = id, name = parsed.name, browseId = null,
+                createdAtEpochMillis = now, lastUpdatedAtEpochMillis = now,
+                isEditable = true, bookmarkedAtEpochMillis = null, remoteSongCount = null,
+                playEndpointParams = null, thumbnailUrl = null, artworkUrlsJson = "[]",
+                description = null, shuffleEndpointParams = null, radioEndpointParams = null,
+                isLocal = true, isAutoSync = false, pinnedAtEpochMillis = null,
+            ),
+            parsed.tracks.map { it.id },
         )
     }
 

@@ -29,6 +29,8 @@ import org.koin.core.module.Module
 import org.koin.dsl.module
 import com.convx.music.library.PlaylistRepository
 import com.convx.music.library.MusicLibraryWriter
+import com.convx.music.library.PortablePlaylistStore
+import com.convx.music.library.PortablePlaylistImportResult
 import kotlin.time.Clock
 
 @Entity(tableName = "music_library_playlist")
@@ -135,6 +137,30 @@ interface MusicLibraryDao {
 
     @Upsert
     suspend fun upsertPlaylist(playlist: MusicLibraryPlaylistRecord)
+
+    @Insert
+    suspend fun insertNewPlaylist(playlist: MusicLibraryPlaylistRecord)
+
+    @Transaction
+    suspend fun importMatchedPlaylist(
+        playlist: MusicLibraryPlaylistRecord,
+        recordingIds: List<String>,
+    ): PortablePlaylistImportResult {
+        // Chunk queries for SQLite variable limits. Use stored identities and artwork,
+        // not untrusted file metadata, and never alter existing track rows.
+        val tracks = recordingIds.chunked(500).flatMap { getTracks(it) }.associateBy { it.id }
+        val missing = recordingIds.filterNot { it in tracks }
+        if (missing.isNotEmpty()) return PortablePlaylistImportResult.Unmatched(missing)
+        val artwork = recordingIds.mapNotNull { tracks[it]?.thumbnailUrl }
+            .filter { it.isNotBlank() }.distinct().take(4)
+        insertNewPlaylist(playlist.copy(artworkUrlsJson = artwork.encodeStoredStringList()))
+        recordingIds.forEachIndexed { index, id ->
+            insertEntry(MusicLibraryPlaylistEntryRecord(
+                playlistId = playlist.id, songId = id, position = index, setVideoId = null,
+            ))
+        }
+        return PortablePlaylistImportResult.Imported(playlist.id, recordingIds.size)
+    }
 
     @Update
     suspend fun updatePlaylist(playlist: MusicLibraryPlaylistRecord)
@@ -338,6 +364,7 @@ fun libraryDataModule(database: MusicLibraryDatabase): Module = module {
     single { RoomPlaylistRepository(get()) }
     single<PlaylistRepository> { get<RoomPlaylistRepository>() }
     single<MusicLibraryWriter> { get<RoomPlaylistRepository>() }
+    single<PortablePlaylistStore> { get<RoomPlaylistRepository>() }
 }
 
 /** Applies the shared SQLite driver and migration policy to each platform's path-specific builder. */
