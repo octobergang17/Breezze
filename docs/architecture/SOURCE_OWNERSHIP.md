@@ -1,0 +1,15 @@
+# Breezze source ownership and replacement acceptance
+
+Convx is the actual application foundation (not a visual reference). Keep Breezze's name, original logo, neutral OLED defaults and Home artwork ambience. BitChord is the complementary source for settings and persistence, engines, authorized provider integrations and features missing in Convx. Preserve upstream licenses, notices and attribution. Do not enable upstream release, signing or notification automation.
+
+Pinned baseline: 1411cd2d65d9a6e8330819b7ae16863bfe7ee147. Audit at dcaab859899d6f07fb97db2187a4349b997467bc: all 2,523 Convx snapshot files are represented (2,435 identical, 88 adapted); all 1,672 BitChord files are represented (1,659 identical, 13 adapted). Convx .github files are archived under upstream/convx-original-github. Counts measure Git blobs, not working product functionality. The CI audit reports modified paths and fails on missing paths, mismatched active BitChord model copies or return of legacy root application entrypoints.
+
+Runtime completion requires explicit linkage and tests for:
+- Convx Android UI, navigation, settings surfaces, artwork, account, catalog, playback, lyrics, library, offline and network media.
+- BitChord settings persistence, complete settings hierarchy, playback-aware analysis scheduling, audio processing, provider adapters, integration/account settings and corresponding native consumers. The three linked models are not complete settings parity.
+- Convx KMP iOS and macOS/Windows/Linux hosts, native playback and video, browser fallback where Convx has no equivalent. Compile and runtime/device proof are separate.
+- One authoritative implementation per active capability, with source snapshots retained for provenance and necessary fallback code; remove legacy runtime only after replacement acceptance. No unapproved provider access or distribution rights are implied by source availability.
+- User-authorized audio/video and offline media with actual free device/browser storage, not a fixed application quota.
+- Production migration, monitoring, deployment and capacity acceptance remain independent release gates.
+
+PR #199 merged the verified BitChord web subtree and browser acceptance workflow into main at 1333bfa4eb511de3eaed2d8a3588dfd63252fc62. All 19 changed files matched the replacement branch at dcaab859899d6f07fb97db2187a4349b997467bc byte-for-byte. Reconciliation preserves these files and main history without restoring the retired root implementation.
