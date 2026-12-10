@@ -133,14 +133,41 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           app="$RUNNER_TEMP/breezze-ios-build/Build/Products/Debug-iphonesimulator/Breezze.app"
           test -d "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$app/Info.plist")" = true
+          font=sf_pro_text_regular.otf
+          cmp "core/design-system/src/commonMain/composeResources/font/$font" \
+            "$app/compose-resources/composeResources/com.convx.music.designsystem.resources/font/$font"
           xcrun simctl install "$device" "$app"
-          xcrun simctl launch "$device" com.breezze.app
-          sleep 10
-          # Require a live process after startup, not just a successful installation.
-          xcrun simctl spawn "$device" launchctl list | grep -F com.breezze.app
-          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/breezze-ios-launch.png"
+          mkdir -p "$RUNNER_TEMP/breezze-ios-diagnostics"
+          diagnostics="$RUNNER_TEMP/breezze-ios-diagnostics"
+          collect_diagnostics() {
+            xcrun simctl io "$device" screenshot "$diagnostics/launch.png" || true
+            xcrun simctl spawn "$device" launchctl list > "$diagnostics/launchctl.txt" 2>&1 || true
+            ps -axo pid,command > "$diagnostics/processes.txt" || true
+            xcrun simctl spawn "$device" log show --last 5m --style compact --predicate 'process == "Breezze" OR (eventMessage CONTAINS[c] "com.breezze.app")' > "$diagnostics/runtime.log" 2>&1 || true
+            # Simulator crash reports can also be written to the host diagnostic directory.
+            find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'Breezze*' -type f -mmin -15 -exec cp {} "$diagnostics/" \; 2>/dev/null || true
+          }
+          trap collect_diagnostics EXIT
+          launch=$(xcrun simctl launch --terminate-running-process --stdout="$diagnostics/app.stdout" --stderr="$diagnostics/app.stderr" "$device" com.breezze.app)
+          printf '%s\n' "$launch" | tee "$diagnostics/launch.txt"
+          pid=$(printf '%s\n' "$launch" | awk '$1 == "com.breezze.app:" && $2 ~ /^[0-9]+$/ {print $2}')
+          test -n "$pid"
+          # A successful launch response alone is not proof that the application survived.
+          # CoreSimulator runs app processes on the host; launchctl labels can differ by OS.
+          for elapsed in 1 5 10; do
+            sleep "$elapsed"
+            command=$(ps -p "$pid" -o command= || true)
+            if [[ "$command" != *"/Breezze.app/Breezze"* ]]; then
+              echo "::error::Breezze PID $pid exited or changed before launch acceptance"
+              exit 1
+            fi
+            printf 'Breezze PID %s alive: %s\n' "$pid" "$command"
+          done
+          xcrun simctl io "$device" screenshot "$diagnostics/launch.png"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: breezze-ios-launch
-          path: ${{ runner.temp }}/breezze-ios-launch.png
-          if-no-files-found: error
+          name: breezze-ios-launch-diagnostics
+          path: ${{ runner.temp }}/breezze-ios-diagnostics/
+          if-no-files-found: warn
