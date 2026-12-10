@@ -23,12 +23,14 @@ import com.convx.music.listentogether.ListenTogetherPlayerConnectionBridge
 import org.koin.core.context.GlobalContext
 import com.convx.music.playback.smart.TrackAnalyzer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,7 +44,6 @@ import com.convx.music.utils.get
 import com.convx.music.utils.dataStore
 import com.convx.music.extensions.toEnum
 import kotlinx.coroutines.flow.first
-import java.util.concurrent.ConcurrentLinkedQueue
 
 @OptIn(UnstableApi::class)
 object LibraryAnalysis {
@@ -81,27 +82,47 @@ object LibraryAnalysis {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val queue = ConcurrentLinkedQueue<Target>()
+    private val queue = BulkAnalysisQueue<Target> { it.id }
     private var job: Job? = null
     private val _progress = MutableStateFlow(Progress())
     val progress: StateFlow<Progress> = _progress
 
     @Synchronized
     fun analyze(context: Context, targets: List<Target>) {
-        if (GlobalContext.get().get<ListenTogetherPlayerConnectionBridge>().jamActive.value) return
-        val waiting = queue.mapTo(HashSet()) { it.id }
-        val fresh = targets.filter { waiting.add(it.id) }
-        if (fresh.isEmpty()) return
-        queue.addAll(fresh)
-        _progress.value = _progress.value.copy(running = true, total = _progress.value.total + fresh.size)
-        if (job?.isActive != true) job = scope.launch { work(context.applicationContext) }
+        val bridge = GlobalContext.get().get<ListenTogetherPlayerConnectionBridge>()
+        if (bridge.jamActive.value || job?.isCancelled == true) return
+        val added = queue.offer(targets)
+        if (added == 0) return
+        _progress.update { it.copy(running = true, total = it.total + added) }
+        if (job == null) startWorker(context.applicationContext) { bridge.jamActive.value }
+    }
+
+    // Caller holds the LibraryAnalysis monitor. A completed worker owns cleanup until
+    // its callback hands the queue to a successor; new submissions cannot be lost.
+    private fun startWorker(context: Context, jamActive: () -> Boolean) {
+        val next = scope.launch(start = CoroutineStart.LAZY) { work(context) }
+        job = next
+        next.invokeOnCompletion { failure ->
+            synchronized(this@LibraryAnalysis) {
+                if (job === next) {
+                    job = null
+                    queue.finish()
+                    if (failure != null || jamActive()) queue.clear()
+                    if (queue.isEmpty()) _progress.value = Progress()
+                    else startWorker(context, jamActive)
+                }
+            }
+        }
+        next.start()
     }
 
     suspend fun analyzeLibrary(context: Context, database: MusicDatabase, stems: Boolean = false) {
         analyze(context, database.localSongDurations().map { Target(it.id, it.duration, it.title, stems) })
     }
 
+    @Synchronized
     fun cancel() {
+        queue.clear()
         job?.cancel()
     }
 
@@ -111,13 +132,15 @@ object LibraryAnalysis {
         val cancelReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) = cancel()
         }
-        ContextCompat.registerReceiver(context, cancelReceiver, IntentFilter(ACTION_CANCEL), ContextCompat.RECEIVER_NOT_EXPORTED)
-        val quality = context.dataStore.data.first()[StemQualityKey].toEnum(StemQuality.FAST)
+        var receiverRegistered = false
         try {
+            ContextCompat.registerReceiver(context, cancelReceiver, IntentFilter(ACTION_CANCEL), ContextCompat.RECEIVER_NOT_EXPORTED)
+            receiverRegistered = true
+            val quality = context.dataStore.data.first()[StemQualityKey].toEnum(StemQuality.FAST)
             while (!bridge.jamActive.value) {
                 if (queue.isEmpty() || !awaitBulkSlot(context) { bridge.jamActive.value }) break
                 val song = queue.poll() ?: break
-                _progress.value = _progress.value.copy(current = song.title)
+                _progress.update { it.copy(current = song.title) }
                 notify(context, _progress.value)
                 val uri = if (song.id.startsWith("content://") || song.id.startsWith("file://")) song.id.toUri()
                 else "https://music.youtube.com/watch?v=${song.id}".toUri()
@@ -131,14 +154,16 @@ object LibraryAnalysis {
                         if (split) analyzer.applyStemMask(song.id)
                     }
                 }
-                _progress.value = _progress.value.copy(done = _progress.value.done + 1)
+                _progress.update { it.copy(done = it.done + 1) }
+                queue.finish()
             }
         } finally {
-            runCatching { context.unregisterReceiver(cancelReceiver) }
-            analyzer.release()
-            queue.clear()
-            _progress.value = Progress()
-            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
+            if (receiverRegistered) runCatching { context.unregisterReceiver(cancelReceiver) }
+            try {
+                analyzer.release()
+            } finally {
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
+            }
         }
     }
 
