@@ -103,17 +103,20 @@ export function claimVideoSurface(host: HTMLElement, fit: VideoFit, mode: VideoS
   const entry = { host, fit, mode };
   stack.push(entry);
   place();
-  useVideo.setState((s) => ({
-    surfaces: s.surfaces + 1,
-    fullSurfaces: s.fullSurfaces + (mode === 'full' ? 1 : 0),
-  }));
+  useVideo.setState({
+    surfaces: stack.length,
+    fullSurfaces: stack.filter((surface) => surface.mode === 'full').length,
+  });
   return () => {
     const at = stack.indexOf(entry);
-    if (at >= 0) stack.splice(at, 1);
+    // Cleanup may be called repeatedly during route transitions. Only release
+    // this claim once; another live surface must keep its playback subscription.
+    if (at < 0) return;
+    stack.splice(at, 1);
     place();
-    useVideo.setState((s) => ({
-      surfaces: Math.max(0, s.surfaces - 1),
-      fullSurfaces: Math.max(0, s.fullSurfaces - (mode === 'full' ? 1 : 0)),
-    }));
+    useVideo.setState({
+      surfaces: stack.length,
+      fullSurfaces: stack.filter((surface) => surface.mode === 'full').length,
+    });
   };
 }

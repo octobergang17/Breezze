@@ -4,7 +4,7 @@ import { startPartySync } from '@/party/partySync';
 import { useDiscordPresence } from '@/playback/discordPresence';
 import { startHistoryReporting } from '@/playback/historyReporting';
 import { startLivePresence } from '@/playback/livePresence';
-import { Outlet } from 'react-router';
+import { Outlet, useMatch } from 'react-router';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { config } from '@/config';
 import { useExtension } from '@/extension/useExtension';
@@ -42,6 +42,7 @@ function FullScreenHost() {
   );
 }
 export function AppShell() {
+  const home = useMatch('/home');
   useKeyboardShortcuts();
   useDiscordPresence();
   // Listen Together: pick a party back up after a reload, and keep the player in step with it.
@@ -146,6 +147,7 @@ export function AppShell() {
             willChange: 'transform, opacity',
           }}
         >
+          {home && <div className="home-ambient" aria-hidden="true" />}
           <Sidebar />
           <MobileTopBar />
           <main

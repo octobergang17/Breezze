@@ -30,4 +30,43 @@ describe('video surface modes', () => {
     expect(useVideo.getState().fullSurfaces).toBe(0);
     expect(miniHost.querySelector('video')).toBeNull();
   });
+
+  it('keeps another surface alive when a previous claim is released twice', () => {
+    const mini = document.createElement('div');
+    const full = document.createElement('div');
+    const releaseMini = claimVideoSurface(mini, 'cover', 'mini');
+    const releaseFull = claimVideoSurface(full, 'contain', 'full');
+    try {
+      releaseMini();
+      releaseMini();
+      expect(useVideo.getState().surfaces).toBe(1);
+      expect(useVideo.getState().fullSurfaces).toBe(1);
+      expect(full.querySelector('video')).not.toBeNull();
+      releaseFull();
+      releaseFull();
+      expect(useVideo.getState().surfaces).toBe(0);
+      expect(useVideo.getState().fullSurfaces).toBe(0);
+      expect(full.querySelector('video')).toBeNull();
+    } finally {
+      releaseFull();
+      releaseMini();
+    }
+  });
+
+  it('preserves the lower full-screen claim when the upper full-screen claim is cleaned twice', () => {
+    const lower = document.createElement('div');
+    const upper = document.createElement('div');
+    const releaseLower = claimVideoSurface(lower, 'contain', 'full');
+    const releaseUpper = claimVideoSurface(upper, 'cover', 'full');
+    try {
+      releaseUpper();
+      releaseUpper();
+      expect(useVideo.getState().surfaces).toBe(1);
+      expect(useVideo.getState().fullSurfaces).toBe(1);
+      expect(lower.querySelector('video')).not.toBeNull();
+    } finally {
+      releaseUpper();
+      releaseLower();
+    }
+  });
 });
