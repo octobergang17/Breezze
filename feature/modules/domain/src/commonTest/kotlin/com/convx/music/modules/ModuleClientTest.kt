@@ -28,7 +28,7 @@ internal class FixtureScripts : ModuleScriptRuntime {
     var answer = """{"tracks":[{"id":"track","title":"Song"}],"total":1}"""
     val calls = mutableListOf<Pair<String, List<String>>>()
     var failure: Exception? = null
-    var responseFor: ((String, List<String>) -> String)? = null
+    var responseFor: (suspend (String, List<String>) -> String)? = null
     override suspend fun manifest(source: String, baseUrl: String): ModuleManifest = manifest
     override suspend fun call(source: String, baseUrl: String, export: String, arguments: List<String>): String {
         failure?.let { throw it }

@@ -8,6 +8,7 @@ import com.convx.music.playback.PlaybackRequestTrack
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -32,6 +33,8 @@ data class ModulePreferences(
 data class ModuleTrack(val moduleKey: String, val moduleName: String, val track: ModuleSearchResult)
 data class ModuleSearch(val tracks: List<ModuleTrack>, val failures: Map<String, String>)
 data class ModuleResolvedTrack(val track: ModuleSearchResult, val stream: ModuleStreamResponse)
+
+private const val PREFERRED_SOURCE_TIMEOUT_MS = 5_000L
 
 class ModuleRepository(private val client: ModuleClient, private val store: ModuleStore) {
     private val mutex = Mutex()
@@ -148,26 +151,32 @@ class ModuleRepository(private val client: ModuleClient, private val store: Modu
         restoreLocked()
         for (key in preferences.value.enabled) {
             try {
-                val module = loadLocked(key)
-                val settings = preferences.value.settings[key].orEmpty()
-                val query = (listOf(request.title) + request.artists).joinToString(" ")
-                var tracks = client.search(module, query, settings, limit = 8).tracks
-                if (tracks.isEmpty() && request.artists.isNotEmpty()) {
-                    tracks = client.search(module, request.artists.first() + " " + request.title, settings, limit = 8).tracks
-                }
-                val expected = request.durationMs?.div(1_000L)
-                val candidates = tracks.filter { it.matches(request) }
-                    .sortedBy { abs(it.duration.toLong() - (expected ?: it.duration.toLong())) }.take(2)
-                for (candidate in candidates) {
-                    try {
-                        val stream = client.stream(module, candidate.id, settings)
-                        if (accepts(stream)) return@withLock ModuleResolvedTrack(candidate, stream)
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        // Try the next exact recording or source before the original provider.
+                // Bound each provider independently so one hung source cannot consume
+                // the entire resolver budget. Caller cancellation still propagates.
+                val resolved = withTimeoutOrNull(PREFERRED_SOURCE_TIMEOUT_MS) {
+                    val module = loadLocked(key)
+                    val settings = preferences.value.settings[key].orEmpty()
+                    val query = (listOf(request.title) + request.artists).joinToString(" ")
+                    var tracks = client.search(module, query, settings, limit = 8).tracks
+                    if (tracks.isEmpty() && request.artists.isNotEmpty()) {
+                        tracks = client.search(module, request.artists.first() + " " + request.title, settings, limit = 8).tracks
                     }
+                    val expected = request.durationMs?.div(1_000L)
+                    val candidates = tracks.filter { it.matches(request) }
+                        .sortedBy { abs(it.duration.toLong() - (expected ?: it.duration.toLong())) }.take(2)
+                    for (candidate in candidates) {
+                        try {
+                            val stream = client.stream(module, candidate.id, settings)
+                            if (accepts(stream)) return@withTimeoutOrNull ModuleResolvedTrack(candidate, stream)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // Try the next exact recording or source before the original provider.
+                        }
+                    }
+                    null
                 }
+                if (resolved != null) return@withLock resolved
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

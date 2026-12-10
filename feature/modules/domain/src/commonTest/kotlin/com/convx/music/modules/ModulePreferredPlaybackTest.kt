@@ -5,6 +5,7 @@ import com.convx.music.playback.PlaybackAudioStream
 import com.convx.music.playback.PlaybackRequestTrack
 import com.music.spine.ModuleSearchResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -54,6 +55,39 @@ class ModulePreferredPlaybackTest {
         repository.move(keys[1], -1)
         assertEquals("https://cdn.example/second", resolver.resolve(request).getOrThrow().url)
         assertEquals(listOf("second"), scripts.calls.filter { it.first == "getTrackStreamUrl" }.map { quality(it.second) })
+    }
+
+    @Test fun stalledPreferredSourceDoesNotStarveNextEnabledProvider() = runTest {
+        val transport = FixtureTransport().apply {
+            respond(source, """{"category:modules":[
+                {"id":"slow","name":"Slow","download":"slow.js"},
+                {"id":"fast","name":"Fast","download":"fast.js"}
+            ]}""")
+            respond("https://source.example/slow.js", "slow")
+            respond("https://source.example/fast.js", "fast")
+        }
+        val scripts = FixtureScripts().apply {
+            manifest = moduleJson.decodeFromString("""{"settings":{"quality":{"defaultValue":"default"}}}""")
+            responseFor = { export, arguments ->
+                if (quality(arguments) == "slow") delay(60_000L)
+                if (export == "searchTracks") """{"tracks":[{"id":"song","title":"Song","artist":"Artist","duration":200}]}"""
+                else """{"streamUrl":"https://cdn.example/fast","mimeType":"audio/flac"}"""
+            }
+        }
+        val repository = ModuleRepository(ModuleClient(transport, scripts), FixtureStore())
+        repository.addSource(source)
+        repository.preferences.value.modules.forEach { module ->
+            val key = repository.preferences.value.key(module)
+            repository.setEnabled(key, true)
+            repository.saveSettings(key, mapOf("quality" to module.id))
+        }
+        val resolver = ModuleAudioStreamResolver(repository, object : AudioStreamResolver {
+            override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> =
+                error("The next enabled provider should be used before the catalog fallback")
+        })
+        assertEquals("https://cdn.example/fast", resolver.resolve(request).getOrThrow().url)
+        assertEquals(5_000L, testScheduler.currentTime)
+        assertEquals(listOf("slow", "fast"), scripts.calls.filter { it.first == "searchTracks" }.map { quality(it.second) })
     }
 
     @Test fun incompatiblePreferredFormatFallsBackWithoutChangingRecordingIdentity() = runTest {
