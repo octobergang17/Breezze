@@ -2,6 +2,11 @@ package com.breezze.desktop
 
 import com.convx.music.playback.*
 import javafx.application.Platform
+import javafx.embed.swing.JFXPanel
+import javafx.scene.Scene
+import javafx.scene.layout.StackPane
+import javafx.scene.media.MediaView
+import javafx.scene.paint.Color
 import javafx.scene.media.Media
 import javafx.scene.media.MediaPlayer
 import javafx.util.Duration
@@ -23,6 +28,11 @@ internal class DesktopPlaybackTransport(
         val track = localAudio.register(file) ?: return
         playTrack(track)
     }
+    fun playLocalVideo(file: java.nio.file.Path) {
+        val track = localAudio.registerVideo(file) ?: return
+        playTrack(track)
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val clockOrigin = System.nanoTime()
     override val sleepTimer = PlaybackSleepTimer(scope, { (System.nanoTime() - clockOrigin) / 1_000_000L }, ::pause)
@@ -34,6 +44,33 @@ internal class DesktopPlaybackTransport(
     private var resolveJob: Job? = null
     private var startupJob: Job? = null
     private var player: MediaPlayer? = null // JavaFX thread only
+    private var videoPanel: JFXPanel? = null
+    private var videoView: MediaView? = null
+    private var playerIsVideo = false
+
+    // The view renders the existing media player; it never owns another audio transport.
+    fun attachVideo(panel: JFXPanel) = fx {
+        videoView?.mediaPlayer = null
+        videoPanel?.scene = null
+        val view = MediaView().apply { isPreserveRatio = true }
+        val root = StackPane(view)
+        root.style = "-fx-background-color: black;"
+        view.fitWidthProperty().bind(root.widthProperty())
+        view.fitHeightProperty().bind(root.heightProperty())
+        videoPanel = panel
+        videoView = view
+        panel.scene = Scene(root, Color.BLACK)
+        if (playerIsVideo) view.mediaPlayer = player
+    }
+
+    fun detachVideo(panel: JFXPanel) = fx {
+        if (videoPanel === panel) {
+            videoView?.mediaPlayer = null
+            panel.scene = null
+            videoView = null
+            videoPanel = null
+        }
+    }
     private val tracks = mutableListOf<PlaybackRequestTrack>()
     private val navigator = PlaybackQueueNavigator()
     private var index = -1
@@ -99,7 +136,12 @@ internal class DesktopPlaybackTransport(
         resolveJob?.cancel()
         startupJob?.cancel()
         val token = generation.incrementAndGet()
-        fx { player?.dispose(); player = null }
+        fx {
+            videoView?.mediaPlayer = null
+            player?.dispose()
+            player = null
+            playerIsVideo = false
+        }
         return token
     }
     private fun current(token: Long, action: () -> Unit) {
@@ -183,6 +225,8 @@ internal class DesktopPlaybackTransport(
                     val media = Media(uri.toASCIIString())
                     val next = MediaPlayer(media)
                     player = next
+                    playerIsVideo = stream.mimeType.startsWith("video/")
+                    if (playerIsVideo) videoView?.mediaPlayer = next
                     next.volume = volume
                     media.setOnError { decoderFailure("Media source unavailable") }
                     next.setOnError { decoderFailure("Desktop audio playback failed") }

@@ -30,7 +30,7 @@ dependencies {
     implementation(libs.koin.compose)
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.ktor.client.okhttp)
-    listOf("base", "graphics", "media").forEach {
+    listOf("base", "graphics", "media", "swing").forEach {
         implementation("org.openjfx:javafx-$it:" + libs.versions.javafx.get() + ":$fxPlatform")
     }
 }

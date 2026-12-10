@@ -1,6 +1,13 @@
 package com.breezze.desktop
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.SwingPanel
+import androidx.compose.ui.unit.dp
+import javafx.embed.swing.JFXPanel
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.MenuBar
 import java.awt.FileDialog
@@ -182,6 +189,13 @@ fun main() {
                             }
                         }
                         Menu("File") {
+                            Item("Open local music video…", onClick = {
+                                val dialog = FileDialog(window, "Open local MP4 music video", FileDialog.LOAD)
+                                try {
+                                    dialog.isVisible = true
+                                    dialog.files.firstOrNull()?.let { playback.playLocalVideo(it.toPath()) }
+                                } finally { dialog.dispose() }
+                            })
                             Item("Open local audio…", onClick = {
                                 val dialog = FileDialog(window, "Open local audio", FileDialog.LOAD)
                                 try {
@@ -209,10 +223,28 @@ fun main() {
                                 onBack = { showModules = false },
                             )
                         } else {
-                            MusicBrowserScreen(playbackController = playback, modifier = modifier,
-                                isSleepTimerActive = timerState.isActive,
-                                onSleepTimerRequested = { showSleepTimer = true },
-                                portableStore = portableStore, portableRepository = portableRepository, portableFiles = portableFiles)
+                            val track = currentPlayback.track
+                            val showVideo = track?.providerId == SelectedLocalAudio.PROVIDER_ID &&
+                                SelectedLocalAudio.isVideoTitle(track.title)
+                            if (showVideo) {
+                                Column(modifier) {
+                                    val panel = remember { JFXPanel() }
+                                    DisposableEffect(panel, playback) {
+                                        playback.attachVideo(panel)
+                                        onDispose { playback.detachVideo(panel) }
+                                    }
+                                    SwingPanel(factory = { panel }, modifier = Modifier.fillMaxWidth().height(260.dp))
+                                    MusicBrowserScreen(playbackController = playback, modifier = Modifier.weight(1f),
+                                        isSleepTimerActive = timerState.isActive,
+                                        onSleepTimerRequested = { showSleepTimer = true },
+                                        portableStore = portableStore, portableRepository = portableRepository, portableFiles = portableFiles)
+                                }
+                            } else {
+                                MusicBrowserScreen(playbackController = playback, modifier = modifier,
+                                    isSleepTimerActive = timerState.isActive,
+                                    onSleepTimerRequested = { showSleepTimer = true },
+                                    portableStore = portableStore, portableRepository = portableRepository, portableFiles = portableFiles)
+                            }
                         }
                     }
                     if (showSleepTimer) {

@@ -2,6 +2,9 @@ package com.breezze.desktop
 
 import com.convx.music.playback.*
 import javafx.application.Platform
+import javafx.embed.swing.JFXPanel
+import javafx.scene.layout.StackPane
+import javafx.scene.media.MediaView
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -79,6 +82,31 @@ class DesktopMediaRuntimeTest {
                     withContext(Dispatchers.Main) { transport.playTrack(saved) }
                     await { it.track?.title == second.fileName.toString() && it.isPlaying && it.positionMs >= 150 }
                     assertEquals(0, networkCalls.get())
+
+                    // CI supplies a generated, non-copyrighted video fixture.
+                    val video = Path.of(requireNotNull(System.getenv("BREEZZE_VIDEO_FIXTURE")))
+                    assertTrue(Files.isRegularFile(video))
+                    val panel = withContext(Dispatchers.Main) {
+                        JFXPanel().also { transport.attachVideo(it) }
+                    }
+                    try {
+                        withContext(Dispatchers.Main) { transport.playLocalVideo(video) }
+                        await { it.track?.title == video.fileName.toString() && it.isPlaying && it.positionMs >= 150 }
+                        val decodedVideo = CompletableDeferred<Boolean>()
+                        Platform.runLater {
+                            try {
+                                val view = (panel.scene.root as StackPane).children.single() as MediaView
+                                val media = view.mediaPlayer?.media
+                                decodedVideo.complete(media != null && media.width > 0 && media.height > 0)
+                            } catch (error: Exception) { decodedVideo.completeExceptionally(error) }
+                        }
+                        assertTrue(withTimeout(10_000L) { decodedVideo.await() })
+                        withContext(Dispatchers.Main) { transport.pause() }
+                        await { !it.isPlaying && !it.playWhenReady }
+                        assertEquals(0, networkCalls.get())
+                    } finally {
+                        withContext(Dispatchers.Main) { transport.detachVideo(panel) }
+                    }
                 } finally {
                     withContext(Dispatchers.Main) { transport.release() }
                 }

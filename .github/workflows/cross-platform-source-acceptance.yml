@@ -51,14 +51,16 @@ jobs:
       - name: Prepare virtual display and audio sink
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth pulseaudio pulseaudio-utils libgtk-3-0t64 libasound2t64
+          sudo apt-get install -y xvfb xauth pulseaudio pulseaudio-utils libgtk-3-0t64 libasound2t64 ffmpeg
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=breezze_test
           pactl set-default-sink breezze_test
-      - name: Decode and play generated local audio without provider access
+      - name: Decode generated local audio and video without provider access
         env:
           BREEZZE_DESKTOP_MEDIA_TEST: '1'
         run: |
+          export BREEZZE_VIDEO_FIXTURE="$RUNNER_TEMP/breezze-generated-video.mp4"
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 8 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart "$BREEZZE_VIDEO_FIXTURE"
           xvfb-run -a bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :desktopHost:test --tests com.breezze.desktop.DesktopMediaRuntimeTest --no-configuration-cache --console=plain
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
