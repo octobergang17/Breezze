@@ -56,6 +56,9 @@ jobs:
           corepack pnpm@12.11.2 --dir upstream/bit_chord/web --filter @bitchord/app preview --host 127.0.0.1 --port 4173 --strictPort &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          export BREEZZE_OFFLINE_VIDEO_FIXTURE="$RUNNER_TEMP/offline-test.webm"
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=160x120:rate=15 -f lavfi -i sine=frequency=440:sample_rate=16000 -t 4 -c:v libvpx -c:a libopus "$BREEZZE_OFFLINE_VIDEO_FIXTURE"
           "$RUNNER_TEMP/breezze-browser/bin/python" tools/web-settings-smoke.py
       - uses: actions/upload-artifact@v4
         with:
