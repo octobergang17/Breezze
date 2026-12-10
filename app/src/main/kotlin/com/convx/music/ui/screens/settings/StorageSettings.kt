@@ -66,6 +66,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okio.ByteString.Companion.encodeUtf8
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Box
@@ -118,6 +119,7 @@ fun StorageSettings(
     var downloadCacheSize by remember {
         mutableLongStateOf(tryOrNull { downloadCache.cacheSpace } ?: 0)
     }
+    var freeDownloadBytes by remember { mutableLongStateOf(-1L) }
     val imageCacheProgress by animateFloatAsState(
         targetValue = (imageCacheSize.toFloat() / (maxImageCacheSize * 1024 * 1024L)).coerceIn(
             0f,
@@ -166,7 +168,12 @@ fun StorageSettings(
     LaunchedEffect(downloadCache) {
         while (isActive) {
             delay(500)
-            downloadCacheSize = tryOrNull { downloadCache.cacheSpace } ?: 0
+            val (used, free) = withContext(Dispatchers.IO) {
+                (tryOrNull { downloadCache.cacheSpace } ?: 0L) to
+                    (tryOrNull { android.os.StatFs(context.filesDir.absolutePath).availableBytes } ?: -1L)
+            }
+            downloadCacheSize = used
+            freeDownloadBytes = free
         }
     }
 
@@ -278,7 +285,13 @@ fun StorageSettings(
                     icon = painterResource(R.drawable.storage),
                     title = { Text(stringResource(R.string.downloaded_songs)) },
                     description = {
-                        Text(text = formatFileSize(downloadCacheSize))
+                        Column {
+                            Text(text = formatFileSize(downloadCacheSize))
+                            Text(stringResource(R.string.breezze_download_storage_policy))
+                            if (freeDownloadBytes >= 0L) {
+                                Text(stringResource(R.string.breezze_download_available_storage, formatFileSize(freeDownloadBytes)))
+                            }
+                        }
                     }
                 ),
                 IosSettingsItem(

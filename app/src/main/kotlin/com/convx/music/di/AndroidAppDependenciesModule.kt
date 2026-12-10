@@ -81,6 +81,8 @@ val androidAppDependenciesModule = module {
     }
     single<SimpleCache>(named("downloadCache")) {
         val context: Context = androidContext()
+        // Saved offline media is never subject to the streaming cache quota or LRU eviction.
+        // Capacity grows with the user’s downloads, limited only by available device storage.
         SimpleCache(context.filesDir.resolve("download"), NoOpCacheEvictor(), get())
     }
     single<NetworkServerStore> { EncryptedNetworkServerStore(androidContext()) }
