@@ -47,7 +47,6 @@ import com.convx.music.db.entities.SpeedDialItem
 import com.convx.music.extensions.filterVideoSongs
 import com.convx.music.extensions.toEnum
 import com.convx.music.models.SimilarRecommendation
-import com.convx.music.ui.screens.wrapped.WrappedAudioService
 import com.convx.music.ui.screens.wrapped.WrappedManager
 import com.convx.music.utils.SyncUtils
 import com.convx.music.utils.dataStore
@@ -173,7 +172,6 @@ class HomeViewModel(
     private val listenHistorySettingsRepository: ValueProvider<ListenHistorySettingsRepository>,
     private val syncUtils: ValueProvider<SyncUtils>,
     val wrappedManager: WrappedManager,
-    private val wrappedAudioService: WrappedAudioService,
 ) : ViewModel() {
     // Share the ViewModel job so background aggregation stops when it clears.
     private val feedStateScope = CoroutineScope(viewModelScope.coroutineContext + Dispatchers.Default)
@@ -955,17 +953,7 @@ class HomeViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             showWrappedCard.collect { shouldShow ->
                 if (shouldShow && !wrappedManager.state.value.isDataReady) {
-                    try {
-                        wrappedManager.prepare()
-                        val state = wrappedManager.state.first { it.isDataReady }
-                        val trackMap = state.trackMap
-                        if (trackMap.isNotEmpty()) {
-                            val firstTrackId = trackMap.entries.first().value
-                            wrappedAudioService.prepareTrack(firstTrackId)
-                        }
-                    } catch (e: Exception) {
-                        reportException(e)
-                    }
+                    wrappedManager.prepare()
                 }
             }
         }

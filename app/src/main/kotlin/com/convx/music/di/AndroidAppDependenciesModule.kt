@@ -51,7 +51,6 @@ import com.convx.music.widget.ConvxWidgetManager
 import com.convx.storage.data.EncryptedNetworkServerStore
 import com.convx.storage.data.NetworkMusicRepository
 import com.convx.storage.domain.NetworkServerStore
-import com.convx.music.ui.screens.wrapped.WrappedAudioService
 import com.convx.music.ui.screens.wrapped.WrappedManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -117,7 +116,6 @@ val androidAppDependenciesModule = module {
     single { EqualizerService() }
     single { EQProfileRepository(androidContext()) }
     single { WrappedManager(get(), androidContext()) }
-    single { WrappedAudioService(androidContext()) }
     single {
         DownloadUtil(
             context = androidContext(),
