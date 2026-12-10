@@ -24,6 +24,8 @@ dependencies {
     implementation(project(":playback-presentation"))
     implementation(project(":library-core"))
     implementation(project(":library-data"))
+    implementation(project(":modules-runtime"))
+    implementation(project(":modules-presentation"))
     implementation(libs.room.runtime)
     implementation(libs.koin.compose)
     implementation(libs.kotlinx.coroutines.swing)

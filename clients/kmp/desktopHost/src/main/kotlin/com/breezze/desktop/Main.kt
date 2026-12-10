@@ -16,6 +16,10 @@ import com.convx.music.library.data.MusicLibraryDatabase
 import com.convx.music.library.data.buildMusicLibraryDatabase
 import com.convx.music.library.data.libraryDataModule
 import com.convx.music.playback.AudioStreamResolver
+import com.convx.music.modules.DesktopModuleStore
+import com.convx.music.modules.ModuleEnvironment
+import com.convx.music.modules.ModuleAudioStreamResolver
+import com.convx.music.modules.ModulesScreen
 import com.convx.music.playback.PlaybackSettingsRepository
 import com.convx.music.playback.presentation.PlaybackSleepTimerSheet
 import kotlinx.coroutines.launch
@@ -47,6 +51,8 @@ fun main() {
         application {
             Window(onCloseRequest = ::exitApplication, title = "Breezze") {
                 val directory = remember { dataDirectory() }
+                val moduleEnvironment = remember(directory) { ModuleEnvironment(DesktopModuleStore(directory.resolve("modules.json"))) }
+                DisposableEffect(moduleEnvironment) { onDispose { moduleEnvironment.close() } }
                 val library = remember { buildMusicLibraryDatabase(Room.databaseBuilder<MusicLibraryDatabase>(directory.resolve("library.db").toString())) }
                 val settings = remember { buildPlaybackSettingsDatabase(Room.databaseBuilder<PlaybackSettingsDatabase>(directory.resolve("playback.db").toString())) }
                 val guestModule = remember {
@@ -63,7 +69,9 @@ fun main() {
                 DisposableEffect(library, settings) { onDispose { library.close(); settings.close() } }
                 KoinApplication(application = {
                     modules(libraryDataModule(library), playbackDataModule(settings), libraryCoreModule,
-                        playbackPresentationModule(), guestModule, innertubeDataModule(),
+                        playbackPresentationModule(), guestModule, innertubeDataModule {
+                            ModuleAudioStreamResolver(moduleEnvironment.repository, it)
+                        },
                         musicAccountPresentationModule, catalogPresentationModule)
                 }) {
                     val resolver = koinInject<AudioStreamResolver>()
@@ -77,8 +85,12 @@ fun main() {
                     val currentSettings by preferences.observeSettings().collectAsState(initial = com.convx.music.playback.PlaybackSettings())
                     val uiScope = rememberCoroutineScope()
                     var showSleepTimer by remember { mutableStateOf(false) }
+                    var showModules by remember { mutableStateOf(false) }
                     DisposableEffect(playback) { onDispose { playback.release() } }
                     MenuBar {
+                        Menu("Sources") {
+                            Item("Manage modules…", onClick = { showModules = true })
+                        }
                         Menu("Playback") {
                             Item("Sleep timer…", onClick = { showSleepTimer = true })
                             for (level in listOf(0, 25, 50, 75, 100)) {
@@ -100,15 +112,25 @@ fun main() {
                         }
                     }
                     ConvxMusicClientShell(
+                        onModulesAction = { showModules = !showModules },
                         accountSubtitle = "Guest",
                         accountActionLabel = "Sign-in unavailable",
                         accountActionEnabled = false,
                         onAccountAction = {},
                     ) { modifier ->
-                        MusicBrowserScreen(playbackController = playback, modifier = modifier,
-                            isSleepTimerActive = timerState.isActive,
-                            onSleepTimerRequested = { showSleepTimer = true },
-                            portableStore = portableStore, portableRepository = portableRepository, portableFiles = portableFiles)
+                        if (showModules) {
+                            ModulesScreen(
+                                repository = moduleEnvironment.repository,
+                                onPlay = { track -> playback.playTrack(track); showModules = false },
+                                modifier = modifier,
+                                onBack = { showModules = false },
+                            )
+                        } else {
+                            MusicBrowserScreen(playbackController = playback, modifier = modifier,
+                                isSleepTimerActive = timerState.isActive,
+                                onSleepTimerRequested = { showSleepTimer = true },
+                                portableStore = portableStore, portableRepository = portableRepository, portableFiles = portableFiles)
+                        }
                     }
                     if (showSleepTimer) {
                         PlaybackSleepTimerSheet(timer = playback.sleepTimer, playback = currentPlayback,

@@ -92,7 +92,7 @@ jobs:
         run: >-
           bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp
           :playback-data:desktopTest :playback-presentation:desktopTest
-          :lyrics-data:desktopTest :modules-core:desktopTest
+          :lyrics-data:desktopTest :modules-core:desktopTest :modules-runtime:desktopTest
           :network-storage-transports:desktopTest :network-storage-presentation:desktopTest
           :listen-together-core:desktopTest :library-core:desktopTest :library-data:desktopTest
           :history-core:desktopTest :search-core:desktopTest
