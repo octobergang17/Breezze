@@ -1,3 +1,6 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.compose.multiplatform)
@@ -34,6 +37,28 @@ dependencies {
         implementation("org.openjfx:javafx-$it:" + libs.versions.javafx.get() + ":$fxPlatform")
     }
 }
+val repositoryDirectory = rootProject.layout.projectDirectory.dir("../..")
+val versionProperties = Properties().apply {
+    repositoryDirectory.file("version.properties").asFile.inputStream().use(::load)
+}
+val breezzeVersion = listOf("MAJOR", "MINOR", "PATCH").joinToString(".") { part ->
+    versionProperties.getProperty("VERSION_$part").toInt().toString()
+}
+
 compose.desktop {
-    application { mainClass = "com.breezze.desktop.MainKt" }
+    application {
+        mainClass = "com.breezze.desktop.MainKt"
+        nativeDistributions {
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            packageName = "Breezze"
+            packageVersion = breezzeVersion
+            includeAllModules = true
+            macOS {
+                bundleID = "com.breezze.app"
+            }
+            linux {
+                iconFile.set(repositoryDirectory.file("public/brand/breezze-app-icon-1024.png"))
+            }
+        }
+    }
 }

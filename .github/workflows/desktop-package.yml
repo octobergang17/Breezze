@@ -1,0 +1,45 @@
+name: Breezze desktop packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            format: deb
+          - os: windows-latest
+            format: msi
+          - os: macos-15
+            format: dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Debian packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fakeroot
+      - name: Build native desktop installer
+        shell: bash
+        run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :desktopHost:packageDistributionForCurrentOS --no-configuration-cache --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breezze-${{ matrix.os }}-${{ matrix.format }}
+          path: clients/kmp/desktopHost/build/compose/binaries/main/${{ matrix.format }}/*.${{ matrix.format }}
+          if-no-files-found: error
