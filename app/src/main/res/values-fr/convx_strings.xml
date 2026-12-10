@@ -59,7 +59,7 @@
     <string name="excluded_folders">Dossiers exclus</string>
     <string name="excluded_folders_desc">Choisir quels dossiers de l\'appareil sont analysés par le mode local uniquement</string>
     <string name="excluded_folders_empty">Aucun dossier contenant de la musique n\'a encore été trouvé. Appuyez sur Analyser l\'appareil pour chercher à nouveau.</string>
-    <string name="excluded_folders_permission">Convx a besoin de l\'autorisation de lire les fichiers audio sur cet appareil avant de pouvoir lister vos dossiers.</string>
+    <string name="excluded_folders_permission">Breezze a besoin de l\'autorisation de lire les fichiers audio sur cet appareil avant de pouvoir lister vos dossiers.</string>
     <string name="excluded_folders_custom">Exclus manuellement</string>
     <string name="exclude_folder_add">Ajouter un dossier</string>
     <string name="v2_menu_add">Ajouter</string>
@@ -256,7 +256,7 @@
     <string name="slim">Mince</string>
     <string name="waveform">Forme d\'onde</string>
     <string name="brand_font">Police d\'affichage</string>
-    <string name="brand_font_desc">Utiliser Chillax pour le nom CONVX et le titre de la page d\'artiste</string>
+    <string name="brand_font_desc">Utiliser Chillax pour le nom Breezze et le titre de la page d\'artiste</string>
     <string name="custom_font">Police personnalisée</string>
     <string name="custom_font_none">Appuyez pour installer une police .ttf ou .otf, appliquée à toute l\'application</string>
     <string name="custom_font_set">Police personnalisée installée — appuyez pour remplacer</string>
@@ -490,7 +490,7 @@
     <string name="enable_scrobbling">Activer le scrobbling</string>
     <string name="lastfm_now_playing">Envoyer « En cours de lecture »</string>
     <string name="last_fm_send_likes">Envoyer les mentions J\'aime / Je n\'aime pas</string>
-    <string name="last_fm_send_likes_description">Aimer / Ne plus aimer les chansons sur Last.fm lorsqu\'elles le sont dans Convx</string>
+    <string name="last_fm_send_likes_description">Aimer / Ne plus aimer les chansons sur Last.fm lorsqu\'elles le sont dans Breezze</string>
     <string name="logging_in">Connexion en cours…</string>
 
     <string name="scrobbling_configuration">Configuration du scrobbling</string>
@@ -589,19 +589,19 @@
     <string name="wrapped_total_artists_subtitle">artistes uniques</string>
     <string name="wrapped_total_songs_title">Vous avez écouté</string>
     <string name="wrapped_total_songs_subtitle">chansons uniques</string>
-    <string name="wrapped_intro_title">Convx</string>
+    <string name="wrapped_intro_title">Breezze</string>
     <string name="wrapped_intro_subtitle">il est temps de découvrir ce que vous avez écouté</string>
     <string name="wrapped_intro_button">C\'est parti !</string>
-    <string name="wrapped_end_thanks">Merci d\'avoir écouté la musique avec Convx !</string>
+    <string name="wrapped_end_thanks">Merci d\'avoir écouté la musique avec Breezze !</string>
     <string name="wrapped_end_create_playlist">Créer votre playlist Rétrospective</string>
     <string name="wrapped_end_creating_playlist">Création en cours…</string>
     <string name="wrapped_end_playlist_saved">Playlist enregistrée</string>
-    <string name="wrapped_logo_content_description">Logo Convx</string>
+    <string name="wrapped_logo_content_description">Logo Breezze</string>
     <string name="wrapped_year">2025</string>
 	<string name="wrapped_ready_title">VOTRE RÉTROSPECTIVE EST PRÊTE !</string>
     <string name="wrapped_ready_subtitle">Il est temps de découvrir ce que vous avez aimé cette année.</string>
     <string name="wrapped_thank_you">Merci de votre écoute</string>
-    <string name="wrapped_special_thanks">Remerciements particuliers à la communauté open-source sur laquelle Convx est bâti</string>
+    <string name="wrapped_special_thanks">Remerciements particuliers à la communauté open-source sur laquelle Breezze est bâti</string>
     <string name="wrapped_close">Fermer la rétrospective</string>
     <string name="wrapped_playlist_title">Votre Rétrospective %s</string>
     <string name="wrapped_create_playlist">Créer une playlist</string>
@@ -677,7 +677,7 @@
     <string name="plays">écoutes</string>
     <string name="casting_to">Diffusion sur %s</string>
     <string name="progress_percent">Progression %s%%</string>
-    <string name="listening_to_convx">Écoute sur Convx</string>
+    <string name="listening_to_convx">Écoute sur Breezze</string>
     <string name="listen_on_youtube_music">Écouter sur YouTube Music</string>
     <string name="visit_convx">Visiter Convx</string>
     <string name="open">Ouvrir</string>
@@ -696,13 +696,13 @@
     <!-- Widget strings -->
     <string name="album_art">Pochette d\'album</string>
     <string name="no_song_playing">Aucune chanson en cours de lecture</string>
-    <string name="tap_to_open">Appuyez pour ouvrir Convx</string>
+    <string name="tap_to_open">Appuyez pour ouvrir Breezze</string>
     <string name="previous">Précédent</string>
     <string name="play_pause">Lecture/Pause</string>
     <string name="next">Suivant</string>
     <string name="like">J\'aime</string>
     <string name="not_playing">Aucune chanson en cours de lecture</string>
-    <string name="tap_to_play">Appuyez pour ouvrir Convx</string>
+    <string name="tap_to_play">Appuyez pour ouvrir Breezze</string>
     <string name="widget_description">Widget de lecteur de musique avec commandes de lecture</string>
     <string name="queue_widget_description">Lecteur de musique avec aperçu de la file d\'attente</string>
     <string name="turntable_widget_description">Widget de musique circulaire avec commandes de lecture et de favoris</string>
@@ -988,7 +988,7 @@
     <string name="delete_from_history">Supprimer de l\'historique</string>
     <string name="re_listen">Réécouter</string>
     <string name="hold_to_recognize">Maintenir l\'icône de recherche pour reconnaître la musique</string>
-    <string name="play_on_app">Écouter sur Convx</string>
+    <string name="play_on_app">Écouter sur Breezze</string>
     <string name="recognized_track">Titre reconnu</string>
 
 	<!-- CSV Import Strings -->
@@ -1027,9 +1027,9 @@
     <string name="discord_rpc_preview">Aperçu du Rich Presence</string>
     <string name="discord_presence">Présence</string>
     <string name="discord_connect_description">Connectez-vous à Discord pour partager ce que vous écoutez</string>
-    <string name="discord_playing_convx">Joue à Convx</string>
-    <string name="discord_watching_convx">Regarde Convx</string>
-    <string name="discord_competing_convx">Participe à Convx</string>
+    <string name="discord_playing_convx">Joue à Breezze</string>
+    <string name="discord_watching_convx">Regarde Breezze</string>
+    <string name="discord_competing_convx">Participe à Breezze</string>
     <string name="discord_activity_name">Nom de l\'activité</string>
     <string name="discord_activity_name_description">Nom personnalisé pour l\'activité (laisser vide par défaut)</string>
     <string name="discord_advanced_mode">Mode avancé</string>
@@ -1089,7 +1089,7 @@
 
     <string name="perm_required">Requis</string>
     <string name="perm_permissions">Autorisations</string>
-    <string name="perm_intro_text">Ces autorisations sont nécessaires au bon fonctionnement de Convx. Veuillez les accorder pour continuer.</string>
+    <string name="perm_intro_text">Ces autorisations sont nécessaires au bon fonctionnement de Breezze. Veuillez les accorder pour continuer.</string>
 
     <string name="perm_notif_title">Notifications</string>
     <string name="perm_notif_desc">Sachez immédiatement quand votre musique est en cours de lecture et contrôlez-la depuis la barre de notification.</string>
@@ -1099,7 +1099,7 @@
 
     <string name="feat_discover">Découvrir</string>
     <string name="feat_features">Fonctionnalités</string>
-    <string name="feat_intro">Explorez tout ce que Convx a à offrir pour votre expérience musicale.</string>
+    <string name="feat_intro">Explorez tout ce que Breezze a à offrir pour votre expérience musicale.</string>
 
     <string name="feat_lyrics_title">Paroles intelligentes</string>
     <string name="feat_lyrics_desc">Profitez de paroles synchronisées mot à mot pour des millions de chansons.</string>
@@ -1409,7 +1409,7 @@
     <string name="network_storage_scanned">%1$d chansons ajoutées, %2$d déjà présentes dans la bibliothèque.</string>
     <string name="network_storage_truncated"> L\'analyse s\'est arrêtée à la limite autorisée.</string>
     <string name="network_storage_remove_title">Supprimer %1$s ?</string>
-    <string name="network_storage_remove_text">Le serveur sera retiré de Convx. Les chansons déjà ajoutées resteront dans la bibliothèque.</string>
+    <string name="network_storage_remove_text">Le serveur sera retiré de Breezze. Les chansons déjà ajoutées resteront dans la bibliothèque.</string>
     <string name="network_storage_err_auth">Nom d\'utilisateur ou mot de passe incorrect.</string>
     <string name="network_storage_err_not_found">Dossier ou partage introuvable.</string>
     <string name="network_storage_err_connection">Impossible d\'atteindre le serveur.</string>

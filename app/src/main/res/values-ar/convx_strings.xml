@@ -307,11 +307,11 @@
     <string name="wrapped_total_songs_subtitle">أغاني فريدة</string>
     <string name="wrapped_intro_subtitle">حان الوقت لمعرفة ما كنت تستمع إليه</string>
     <string name="wrapped_intro_button">هيا بنا!</string>
-    <string name="wrapped_end_thanks">شكرًا لاستماعكم مع متروليست !</string>
+    <string name="wrapped_end_thanks">شكرًا لاستماعكم مع Breezze !</string>
     <string name="wrapped_end_create_playlist">أنشئ قائمة التشغيل الخاصة بك</string>
     <string name="wrapped_end_creating_playlist">جارٍ الإنشاء...</string>
     <string name="wrapped_end_playlist_saved">تم حفظ قائمة التشغيل</string>
-    <string name="wrapped_logo_content_description">شعار متروليست</string>
+    <string name="wrapped_logo_content_description">شعار Breezze</string>
     <string name="wrapped_year">2025</string>
     <string name="wrapped_ready_title">ملخصك السنوي جاهز!</string>
     <string name="wrapped_ready_subtitle">حان الوقت لمعرفة ما أحببته في هذا السنة.</string>
@@ -328,7 +328,7 @@
     <string name="wrapped_playlist_saved">تم حفظ قائمة التشغيل</string>
     <string name="casting_to">التحويل إلى %s</string>
     <string name="progress_percent">التقدم %s%%</string>
-    <string name="listening_to_convx">الاستماع إلى متروليست</string>
+    <string name="listening_to_convx">الاستماع إلى Breezze</string>
     <string name="listen_on_youtube_music">استمع عبر يوتيوب ميوزك</string>
     قم بزيارة Convx
     <string name="open">فتح</string>
@@ -385,7 +385,7 @@
     <string name="system_equalizer">معادل النظام</string>
     <string name="album_art">صورة الالبوم</string>
     <string name="no_song_playing">لا اغنية حاليا</string>
-    <string name="tap_to_open">اضغط لفتح تطبيق متروليست</string>
+    <string name="tap_to_open">اضغط لفتح تطبيق Breezze</string>
     <string name="previous">السابق</string>
     <string name="play_pause">تشغيل\\ايقاف مؤقت</string>
     <string name="next">التالي</string>
