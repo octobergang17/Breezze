@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import javafx.embed.swing.JFXPanel
 import androidx.compose.ui.window.Window
@@ -60,7 +61,7 @@ fun main() {
     try {
         application {
             var closeWindow by remember { mutableStateOf<() -> Unit>({ exitApplication() }) }
-            Window(onCloseRequest = { closeWindow() }, title = "Breezze") {
+            Window(onCloseRequest = { closeWindow() }, title = "Breezze", icon = painterResource("breezze-app-icon-1024.png")) {
                 val directory = remember { dataDirectory() }
                 val offlineAudio = remember(directory) { DesktopOfflineAudio(directory.resolve("offline-audio")) }
                 val moduleEnvironment = remember(directory) { ModuleEnvironment(DesktopModuleStore(directory.resolve("modules.json"))) }

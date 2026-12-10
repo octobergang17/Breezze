@@ -22,7 +22,11 @@ pluginManagement {
 
     repositories {
         google()
-        mavenCentral()
+        val central = mavenCentral()
+        exclusiveContent {
+            forRepositories(central)
+            filter { includeModule("org.jetbrains.compose", "compose-gradle-plugin") }
+        }
         maven("https://jitpack.io")
         gradlePluginPortal()
     }
