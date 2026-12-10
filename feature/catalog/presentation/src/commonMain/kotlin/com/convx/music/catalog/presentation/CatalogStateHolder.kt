@@ -113,8 +113,9 @@ class CatalogStateHolder(
                 launch {
                     val charts = onWorkDispatcher { catalog.charts() } as? CatalogResult.Success ?: return@launch
                     val top = charts.value.sections.firstOrNull { it.id.startsWith("charts-top-") } ?: charts.value.sections.firstOrNull()
-                    if (top != null) publish(0, listOf(top.copy(title = "Top Picks for You")))
-                    charts.value.sections.firstOrNull { it.id.startsWith("charts-trending-") }?.let { publish(30, listOf(it.copy(title = "Trending"))) }
+                    if (top != null) publish(0, listOf(top))
+                    val trending = charts.value.sections.firstOrNull { it.id.startsWith("charts-trending-") }
+                    if (trending != null && trending.id != top?.id) publish(30, listOf(trending))
                 }
                 if (includeRecentActivity) {
                     launch {

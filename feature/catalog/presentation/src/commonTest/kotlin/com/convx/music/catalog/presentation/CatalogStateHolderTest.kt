@@ -146,18 +146,84 @@ class CatalogStateHolderTest {
         holder.close()
     }
 
+    @Test
+    fun homeKeepsProviderChartsGenericAndLoadsListeningShelvesOnlyWhenRequested() = runTest {
+        val latest = track("latest-play")
+        val chartTitle = "Top songs in Canada"
+        val savedPlaylist = CatalogEntry.Playlist(
+            id = CatalogId(latest.id.providerId, "saved-playlist"),
+            title = "Saved playlist",
+            artworkUrls = emptyList(),
+            description = null,
+            trackCount = null,
+            isEditable = true,
+        )
+        val repository = FakeCatalogRepository().apply {
+            homePages[null] = CatalogResult.Success(page("home", null, track("provider-home")))
+            chartsPage = CatalogResult.Success(CatalogHomePage(
+                listOf(CatalogSection("charts-top-ca", chartTitle, listOf(track("charted")))),
+            ))
+            libraryPages[CatalogLibraryCollection.HISTORY] = CatalogResult.Success(CatalogLibraryPage(
+                CatalogLibraryCollection.HISTORY, listOf(latest, latest, track("earlier-play")),
+            ))
+            libraryPages[CatalogLibraryCollection.PLAYLISTS] = CatalogResult.Success(CatalogLibraryPage(
+                CatalogLibraryCollection.PLAYLISTS, listOf(savedPlaylist),
+            ))
+            relatedPage = CatalogResult.Success(page("related", null, track("related-recording")))
+        }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val holder = CatalogStateHolder(repository, dispatcher, dispatcher)
+
+        holder.loadHome()
+        advanceUntilIdle()
+        assertEquals(listOf(chartTitle, "Home"), holder.state.value.sections.map { it.title })
+        assertTrue(repository.libraryRequests.isEmpty())
+        assertTrue(repository.relatedSeeds.isEmpty())
+
+        holder.loadHome(includeRecentActivity = true)
+        advanceUntilIdle()
+        val signedIn = holder.state.value.sections
+        assertEquals(
+            listOf(latest.id.value, "earlier-play"),
+            signedIn.single { it.title == "Listen Again" }.entries.map { it.id.value },
+        )
+        assertEquals("related-recording", signedIn.single { it.title == "Daily Discover" }.entries.single().id.value)
+        assertEquals(savedPlaylist, signedIn.single { it.title == "Your Playlists" }.entries.single())
+        assertEquals(listOf(latest.id), repository.relatedSeeds)
+        assertEquals(
+            setOf(CatalogLibraryCollection.HISTORY, CatalogLibraryCollection.PLAYLISTS),
+            repository.libraryRequests.toSet(),
+        )
+
+        holder.loadHome()
+        advanceUntilIdle()
+        assertEquals(listOf(chartTitle, "Home"), holder.state.value.sections.map { it.title })
+        assertEquals(2, repository.libraryRequests.size)
+        holder.close()
+    }
+
     private class FakeCatalogRepository : MusicCatalogRepository {
         val homePages = mutableMapOf<String?, CatalogResult<CatalogHomePage>>()
         val searchQueries = mutableListOf<String>()
         val searchFilters = mutableListOf<CatalogSearchFilter>()
         var explorePage: CatalogResult<CatalogHomePage> = failure()
+        var chartsPage: CatalogResult<CatalogHomePage> = failure()
+        var relatedPage: CatalogResult<CatalogHomePage> = failure()
+        val libraryPages = mutableMapOf<CatalogLibraryCollection, CatalogResult<CatalogLibraryPage>>()
+        val libraryRequests = mutableListOf<CatalogLibraryCollection>()
+        val relatedSeeds = mutableListOf<CatalogId>()
 
         override suspend fun home(continuationToken: String?) =
             homePages[continuationToken] ?: failure()
 
         override suspend fun explore() = explorePage
 
-        override suspend fun charts(continuationToken: String?) = failure<CatalogHomePage>()
+        override suspend fun charts(continuationToken: String?) = chartsPage
+
+        override suspend fun related(track: CatalogId): CatalogResult<CatalogHomePage> {
+            relatedSeeds += track
+            return relatedPage
+        }
 
         override suspend fun browse(id: CatalogId, params: String?) = failure<CatalogHomePage>()
 
@@ -183,7 +249,10 @@ class CatalogStateHolderTest {
         override suspend fun library(
             collection: CatalogLibraryCollection,
             continuationToken: String?,
-        ) = failure<CatalogLibraryPage>()
+        ): CatalogResult<CatalogLibraryPage> {
+            libraryRequests += collection
+            return libraryPages[collection] ?: failure()
+        }
 
         private fun <T> failure(): CatalogResult<T> = CatalogResult.Failure(CatalogError.Unknown)
     }

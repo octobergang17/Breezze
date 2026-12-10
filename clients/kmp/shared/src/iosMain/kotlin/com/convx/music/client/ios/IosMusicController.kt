@@ -14,6 +14,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -137,6 +138,7 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
         val sleepTimerState by sleepTimer.state.collectAsState()
         val accountHolder = koinInject<MusicAccountStateHolder>()
         val account by accountHolder.state.collectAsState()
+        val signedInAccount = (account.account as? MusicAccountState.SignedIn)?.account
         var showSignIn by remember { mutableStateOf(false) }
         var showModules by remember { mutableStateOf(false) }
         var showOffline by remember { mutableStateOf(false) }
@@ -204,19 +206,21 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
                     onBack = { showModules = false },
                 )
             } else {
-            MusicBrowserScreen(
-                playbackController = playbackController,
-                crossfadeAvailable = true,
-                equalizerAvailable = true,
-                modifier = contentModifier,
-                isSignedIn = account.account is MusicAccountState.SignedIn,
-                isSleepTimerActive = sleepTimerState.isActive,
-                onSleepTimerRequested = { showSleepTimer = true },
-                onSignInRequested = { showSignIn = true },
-                portableStore = portableStore,
-                portableRepository = portableRepository,
-                onOfflineRequested = { showOffline = true },
-            )
+                key(signedInAccount?.dataSyncId, signedInAccount?.takeIf { it.dataSyncId.isBlank() }) {
+                    MusicBrowserScreen(
+                        playbackController = playbackController,
+                        crossfadeAvailable = true,
+                        equalizerAvailable = true,
+                        modifier = contentModifier,
+                        isSignedIn = signedInAccount != null,
+                        isSleepTimerActive = sleepTimerState.isActive,
+                        onSleepTimerRequested = { showSleepTimer = true },
+                        onSignInRequested = { showSignIn = true },
+                        portableStore = portableStore,
+                        portableRepository = portableRepository,
+                        onOfflineRequested = { showOffline = true },
+                    )
+                }
             }
         }
 

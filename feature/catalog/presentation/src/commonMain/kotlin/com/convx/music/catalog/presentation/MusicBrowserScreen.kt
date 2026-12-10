@@ -90,15 +90,14 @@ fun MusicBrowserScreen(
     var showFullPlayer by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
     var showPortableLibrary by remember { mutableStateOf(false) }
-    DisposableEffect(catalog, libraryActions, playlistActions, playbackSettingsStateHolder) {
+    DisposableEffect(catalog, libraryActions, playlistActions) {
         onDispose {
             catalog.close()
             libraryActions.close()
             playlistActions.close()
-            playbackSettingsStateHolder.close()
         }
     }
-    LaunchedEffect(catalog) { catalog.loadHome() }
+    LaunchedEffect(catalog, isSignedIn) { catalog.loadHome(includeRecentActivity = isSignedIn) }
     ProvideIosTheme(colors = darkIosColors(), typography = iosTypography()) {
         Box(modifier.fillMaxSize().background(ConvxDesignTokens.Colors.Background).layerBackdrop(playerBackdrop)) {
         state.homeBackgroundArtworkUrl?.takeIf(String::isNotBlank)?.let { HomeArtworkBackdrop(it) }
@@ -147,7 +146,9 @@ fun MusicBrowserScreen(
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                BrowserDestination("Home", pageState.pageTitle == "Listen Now" && !pageState.canGoBack) { catalog.loadHome() }
+                BrowserDestination("Home", pageState.pageTitle == "Listen Now" && !pageState.canGoBack) {
+                    catalog.loadHome(includeRecentActivity = isSignedIn)
+                }
                 BrowserDestination("Library", pageState.pageTitle == "Recent activity" && !pageState.canGoBack) {
                     catalog.loadLibrary(CatalogLibraryCollection.RECENT_ACTIVITY)
                 }
