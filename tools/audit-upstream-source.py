@@ -10,6 +10,8 @@ RETIRED_EXAMPLES = {
     "artwork/src/main/kotlin/com/convx/artwork/83e78132aa91e1769e343035cccd3685.jpg",
 }
 RETIRED_EXAMPLE_BLOB = "d539d389ee6d49e16f58edc9332b69d3e76f7e11"
+# The Replay fallback contained no audio data in the upstream snapshot.
+RETIRED_EMPTY_ASSET = ("app/src/main/res/raw/wrapped_theme.mp3", "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391")
 # These aliases had no source or build references. The canonical files are pinned below.
 RETIRED_BRAND_ALIASES = {
     "app_icons/convx_LOGO.svg",
@@ -46,7 +48,8 @@ def main():
                     target = "upstream/convx-original-github/" + target[len(".github/"):]
             if target not in after:
                 is_example = target in RETIRED_EXAMPLES and value[1] == RETIRED_EXAMPLE_BLOB
-                if prefix == "upstream/convx/" and (is_example or target in RETIRED_BRAND_ALIASES):
+                is_empty_asset = (target, value[1]) == RETIRED_EMPTY_ASSET
+                if prefix == "upstream/convx/" and (is_example or is_empty_asset or target in RETIRED_BRAND_ALIASES):
                     retired.append(target)
                 else:
                     missing.append(target)
