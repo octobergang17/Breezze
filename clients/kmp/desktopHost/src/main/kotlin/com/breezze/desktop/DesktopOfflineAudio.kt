@@ -41,15 +41,13 @@ internal class DesktopOfflineAudio(
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
-                        // The filesystem is the only capacity limit. Check again if the source
-                        // grows while being copied; a concurrent disk-full error also rolls back.
-                        if (count.toLong() > expectedSize - total) {
-                            require(count.toLong() <= usableBytes(base)) { "Not enough free device storage" }
-                        }
+                        // Reject a changing source instead of publishing an incomplete or
+                        // inconsistent copy. There is no application-level storage quota.
+                        require(count.toLong() <= expectedSize - total) { "Audio file changed during import" }
                         output.write(buffer, 0, count)
                         total += count
                     }
-                    require(total > 0)
+                    require(total == expectedSize && Files.size(path) == expectedSize) { "Audio file changed during import" }
                 }
             }
             try {

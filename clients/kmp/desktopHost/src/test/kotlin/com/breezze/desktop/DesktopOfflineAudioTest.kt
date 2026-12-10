@@ -34,6 +34,22 @@ class DesktopOfflineAudioTest {
         } finally { folder.toFile().deleteRecursively() }
     }
 
+    @Test fun changedSourceNeverPublishesPartialCopy() {
+        val folder = Files.createTempDirectory("breezze-offline-changing-source")
+        try {
+            val original = folder.resolve("song.wav")
+            Files.write(original, byteArrayOf(1, 2, 3))
+            val root = folder.resolve("library")
+            val library = DesktopOfflineAudio(root) {
+                Files.write(original, byteArrayOf(1))
+                100L
+            }
+            assertFailsWith<IllegalArgumentException> { library.importFile(original) }
+            assertTrue(library.list().isEmpty())
+            Files.list(root).use { assertEquals(0L, it.count()) }
+        } finally { folder.toFile().deleteRecursively() }
+    }
+
     @Test fun importedCopySurvivesReopenAndOriginalRemoval() {
         val folder = Files.createTempDirectory("breezze-offline")
         val original = folder.resolve("test.wav")
