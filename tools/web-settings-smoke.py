@@ -1,11 +1,15 @@
 """Browser acceptance for the compiled Breezze web fallback, without live provider access."""
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import time
 from urllib.request import urlopen
 from urllib.error import URLError
 
 from playwright.sync_api import sync_playwright, expect
 
-BASE = "http://127.0.0.1:4173"
+BASE = os.environ.get("BREEZZE_TEST_WEB_ORIGIN", "http://127.0.0.1:4173").rstrip("/")
 for attempt in range(60):
     try:
         with urlopen(BASE, timeout=2) as response:
@@ -106,8 +110,6 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Remove", exact=True).click()
     expect(page.get_by_text("No offline media yet.", exact=True)).to_be_visible()
     context.set_offline(False)
-    import os
-    from pathlib import Path
     fixture = Path(os.environ["BREEZZE_OFFLINE_VIDEO_FIXTURE"])
     page.get_by_label("Import your media files").set_input_files(str(fixture))
     expect(page.get_by_role("status").filter(has_text="1 of 1 files saved.")).to_be_visible(timeout=15000)
@@ -125,3 +127,28 @@ with sync_playwright() as p:
     context.close()
     browser.close()
 print("Chromium: Breezze Home ambient appearance, settings, and offline audio/video playback passed")
+
+extension_dir = os.environ.get("BREEZZE_COMPANION_DIR")
+if extension_dir:
+    extension = Path(extension_dir).resolve()
+    manifest = json.loads((extension / "manifest.json").read_text())
+    with sync_playwright() as p, TemporaryDirectory() as profile:
+        browser = p.chromium.launch_persistent_context(
+            profile,
+            channel="chromium",
+            headless=True,
+            args=[
+                f"--disable-extensions-except={extension}",
+                f"--load-extension={extension}",
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+            ],
+        )
+        try:
+            page = browser.new_page()
+            page.goto(BASE + "/extension", wait_until="domcontentloaded")
+            expect(page.get_by_role("heading", name="Breezze Extension")).to_be_visible()
+            expect(page.get_by_text(f"Installed · v{manifest['version']}", exact=True)).to_be_visible(timeout=30000)
+            expect(page.get_by_text("Direct · Chromium", exact=True)).to_be_visible()
+        finally:
+            browser.close()
+    print("Chromium: the Breezze browser companion connected to the configured web app")
