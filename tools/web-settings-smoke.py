@@ -111,7 +111,12 @@ with sync_playwright() as p:
     expect(page.get_by_text("No offline media yet.", exact=True)).to_be_visible()
     context.set_offline(False)
     fixture = Path(os.environ["BREEZZE_OFFLINE_VIDEO_FIXTURE"])
-    page.get_by_label("Import your media files").set_input_files(str(fixture))
+    # File pickers can supply only a generic type for a video WebM.
+    page.get_by_label("Import your media files").set_input_files({
+        "name": fixture.name,
+        "mimeType": "application/octet-stream",
+        "buffer": fixture.read_bytes(),
+    })
     expect(page.get_by_role("status").filter(has_text="1 of 1 files saved.")).to_be_visible(timeout=15000)
     context.set_offline(True)
     page.reload(wait_until="domcontentloaded")
