@@ -72,6 +72,20 @@ class RoomPlaylistRepository(
         )
     }
 
+    override suspend fun exportPlaylist(playlistId: String, csv: Boolean): String {
+        val (playlist, entries) = requireNotNull(dao.portablePlaylistSnapshot(playlistId)) { "Playlist not found" }
+        val tracks = entries.map { entry ->
+            val track = entry.track
+            com.convx.music.library.PortableRecording(
+                track.id, track.title, track.artistNamesJson.decodeStoredStringList().joinToString(", "),
+            )
+        }
+        require(tracks.isNotEmpty() && tracks.size <= BreezzePlaylistCodec.MAX_TRACKS)
+        require(tracks.all { BreezzePlaylistCodec.validId(it.id) && it.title.isNotBlank() && it.artist.isNotBlank() })
+        return if (csv) BreezzePlaylistCodec.exportCsv(tracks)
+        else BreezzePlaylistCodec.exportJspf(com.convx.music.library.PortablePlaylist(playlist.name, tracks))
+    }
+
     override suspend fun importJspf(raw: String): PortablePlaylistImportResult {
         val parsed = BreezzePlaylistCodec.parseJspf(raw)
         var id: String

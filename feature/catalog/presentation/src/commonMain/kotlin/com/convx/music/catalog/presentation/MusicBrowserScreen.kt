@@ -65,6 +65,8 @@ fun MusicBrowserScreen(
     equalizerAvailable: Boolean = false,
     onSleepTimerRequested: () -> Unit = {},
     onSignInRequested: () -> Unit = {},
+    portableStore: com.convx.music.library.PortablePlaylistStore? = null,
+    portableRepository: com.convx.music.library.PlaylistRepository? = null,
 ) {
     val catalog: CatalogStateHolder = koinInject()
     val libraryActions: CatalogLibraryActionStateHolder = koinInject()
@@ -81,6 +83,7 @@ fun MusicBrowserScreen(
     var showQueue by remember { mutableStateOf(false) }
     var showFullPlayer by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
+    var showPortableLibrary by remember { mutableStateOf(false) }
     DisposableEffect(catalog, libraryActions, playlistActions, playbackSettingsStateHolder) {
         onDispose {
             catalog.close()
@@ -147,6 +150,10 @@ fun MusicBrowserScreen(
                 BrowserDestination("Songs", pageState.pageTitle == "Liked songs" && !pageState.canGoBack) {
                     catalog.loadLibrary(CatalogLibraryCollection.LIKED_TRACKS)
                 }
+            }
+            if (portableStore != null && portableRepository != null && !pageState.canGoBack) {
+                IosText("Local playlists & portability", color = IosTheme.colors.accent,
+                    modifier = Modifier.clickable { showPortableLibrary = true }.padding(vertical = 4.dp))
             }
             if (!pageState.canGoBack) {
                 BasicTextField(
@@ -241,6 +248,9 @@ fun MusicBrowserScreen(
                     }
                 }
             }
+        }
+        if (showPortableLibrary && portableStore != null && portableRepository != null) {
+            PortablePlaylistDialog(portableStore, portableRepository, onDismiss = { showPortableLibrary = false })
         }
         if (showQueue && playbackController != null) {
             PlaybackQueueDialog(

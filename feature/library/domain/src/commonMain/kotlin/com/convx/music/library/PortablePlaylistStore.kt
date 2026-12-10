@@ -11,4 +11,5 @@ sealed interface PortablePlaylistImportResult {
  */
 interface PortablePlaylistStore {
     suspend fun importJspf(raw: String): PortablePlaylistImportResult
+    suspend fun exportPlaylist(playlistId: String, csv: Boolean): String
 }

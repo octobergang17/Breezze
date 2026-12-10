@@ -142,6 +142,12 @@ interface MusicLibraryDao {
     suspend fun insertNewPlaylist(playlist: MusicLibraryPlaylistRecord)
 
     @Transaction
+    suspend fun portablePlaylistSnapshot(playlistId: String): Pair<MusicLibraryPlaylistRecord, List<MusicLibraryEntryWithTrack>>? {
+        val playlist = getPlaylist(playlistId) ?: return null
+        return playlist to getEntriesWithTracks(playlistId)
+    }
+
+    @Transaction
     suspend fun importMatchedPlaylist(
         playlist: MusicLibraryPlaylistRecord,
         recordingIds: List<String>,

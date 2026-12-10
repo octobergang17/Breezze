@@ -124,6 +124,8 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
         )
     }) {
         val playbackController = koinInject<PlaybackController>()
+        val portableStore = koinInject<com.convx.music.library.PortablePlaylistStore>()
+        val portableRepository = koinInject<com.convx.music.library.PlaylistRepository>()
         val watch = koinInject<com.convx.music.client.watch.WatchCompanion>()
         DisposableEffect(watch) {
             val connection = IosWatchCompanion(watch)
@@ -209,6 +211,8 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
                 isSleepTimerActive = sleepTimerState.isActive,
                 onSleepTimerRequested = { showSleepTimer = true },
                 onSignInRequested = { showSignIn = true },
+                portableStore = portableStore,
+                portableRepository = portableRepository,
             )
             }
         }
