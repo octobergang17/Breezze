@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -57,7 +58,7 @@ import platform.Foundation.NSHomeDirectory
 
 private val iosHostModule = module {
     single<SecureSessionStore> { IosSecureSessionStore() }
-    single<PlaybackController> {
+    single {
         IosPlaybackController(
             streamResolver = get<AudioStreamResolver>(),
             playbackSettingsRepository = get<PlaybackSettingsRepository>(),
@@ -65,6 +66,7 @@ private val iosHostModule = module {
             trackAnalysisRepository = get<PlaybackTrackAnalysisRepository>(),
         )
     }
+    single<PlaybackController> { get<IosPlaybackController>() }
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -124,7 +126,7 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
             com.convx.music.client.watch.watchCompanionModule(),
         )
     }) {
-        val playbackController = koinInject<PlaybackController>()
+        val playbackController = koinInject<IosPlaybackController>()
         val portableStore = koinInject<com.convx.music.library.PortablePlaylistStore>()
         val portableRepository = koinInject<com.convx.music.library.PlaylistRepository>()
         val watch = koinInject<com.convx.music.client.watch.WatchCompanion>()
@@ -133,6 +135,7 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
             onDispose(connection::close)
         }
         val playback by playbackController.playbackSnapshot.collectAsState()
+        val videoPlayer by playbackController.videoPlayer.collectAsState()
         val sleepTimer = remember(playbackController) { requireNotNull(playbackController.sleepTimer) }
         val sleepTimerState by sleepTimer.state.collectAsState()
         val accountHolder = koinInject<MusicAccountStateHolder>()
@@ -204,19 +207,24 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
                     onBack = { showModules = false },
                 )
             } else {
-            MusicBrowserScreen(
-                playbackController = playbackController,
-                crossfadeAvailable = true,
-                equalizerAvailable = true,
-                modifier = contentModifier,
-                isSignedIn = account.account is MusicAccountState.SignedIn,
-                isSleepTimerActive = sleepTimerState.isActive,
-                onSleepTimerRequested = { showSleepTimer = true },
-                onSignInRequested = { showSignIn = true },
-                portableStore = portableStore,
-                portableRepository = portableRepository,
-                onOfflineRequested = { showOffline = true },
-            )
+                Column(contentModifier.fillMaxWidth()) {
+                    videoPlayer?.let { player ->
+                        IosVideoSurface(player, Modifier.fillMaxWidth().height(220.dp))
+                    }
+                    MusicBrowserScreen(
+                        playbackController = playbackController,
+                        crossfadeAvailable = true,
+                        equalizerAvailable = true,
+                        modifier = Modifier.weight(1f),
+                        isSignedIn = account.account is MusicAccountState.SignedIn,
+                        isSleepTimerActive = sleepTimerState.isActive,
+                        onSleepTimerRequested = { showSleepTimer = true },
+                        onSignInRequested = { showSignIn = true },
+                        portableStore = portableStore,
+                        portableRepository = portableRepository,
+                        onOfflineRequested = { showOffline = true },
+                    )
+                }
             }
         }
 
