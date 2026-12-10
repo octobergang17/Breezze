@@ -1,5 +1,7 @@
 name: Breezze BitChord web and backend fallback acceptance
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
