@@ -36,6 +36,9 @@ import kotlin.coroutines.coroutineContext
 import com.convx.music.playback.smart.StemQuality
 import com.convx.music.playback.smart.StemSeparator
 import com.convx.music.constants.StemQualityKey
+import com.convx.music.constants.AutomixPerformanceModeKey
+import com.music.bitchord.data.settings.AutomixPerformanceMode
+import com.convx.music.utils.get
 import com.convx.music.utils.dataStore
 import com.convx.music.extensions.toEnum
 import kotlinx.coroutines.flow.first
@@ -57,6 +60,25 @@ object LibraryAnalysis {
     private const val CHANNEL_ID = "analysis_progress"
     private const val NOTIFICATION_ID = 5679
     private const val ACTION_CANCEL = "com.convx.music.ANALYSIS_CANCEL"
+
+    /** Set by the media service on its player thread; read only as a thread-safe snapshot. */
+    @Volatile private var playbackBusy = false
+
+    fun updatePlaybackBusy(busy: Boolean) {
+        playbackBusy = busy
+    }
+
+    internal fun shouldDeferBulkAnalysis(mode: AutomixPerformanceMode, busy: Boolean): Boolean =
+        mode.yieldsToPlayback && busy
+
+    private suspend fun awaitBulkSlot(context: Context, jamActive: () -> Boolean): Boolean {
+        while (!jamActive()) {
+            val mode = context.dataStore[AutomixPerformanceModeKey].toEnum(AutomixPerformanceMode.EFFICIENT)
+            if (!shouldDeferBulkAnalysis(mode, playbackBusy)) return true
+            delay(POLL_MS)
+        }
+        return false
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val queue = ConcurrentLinkedQueue<Target>()
@@ -93,6 +115,7 @@ object LibraryAnalysis {
         val quality = context.dataStore.data.first()[StemQualityKey].toEnum(StemQuality.FAST)
         try {
             while (!bridge.jamActive.value) {
+                if (queue.isEmpty() || !awaitBulkSlot(context) { bridge.jamActive.value }) break
                 val song = queue.poll() ?: break
                 _progress.value = _progress.value.copy(current = song.title)
                 notify(context, _progress.value)
@@ -102,6 +125,7 @@ object LibraryAnalysis {
                 awaitAnalysis(analyzer, song.id)
                 if (bridge.jamActive.value) break
                 if (song.stems) {
+                    if (!awaitBulkSlot(context) { bridge.jamActive.value }) break
                     withContext(Dispatchers.IO) {
                         val split = StemSeparator.separate(context, song.id, uri, song.durationSeconds, quality) { coroutineContext.isActive && !bridge.jamActive.value }
                         if (split) analyzer.applyStemMask(song.id)

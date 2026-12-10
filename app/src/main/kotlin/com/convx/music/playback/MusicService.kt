@@ -207,6 +207,7 @@ import com.convx.music.models.toMediaMetadata
 import com.convx.music.playback.audio.TrackAnalyzerAudioProcessor
 import com.convx.music.playback.dj.BeatGrid
 import com.convx.music.playback.dj.DjEngine
+import com.convx.music.playback.dj.LibraryAnalysis
 import com.convx.music.playback.audio.DelayAudioProcessor
 import com.convx.music.playback.audio.DjFilterAudioProcessor
 import com.convx.music.playback.audio.DjTailAudioProcessor
@@ -2881,6 +2882,9 @@ class MusicService :
         player: Player,
         events: Player.Events,
     ) {
+        // Buffering with play intent also deserves CPU headroom.
+        LibraryAnalysis.updatePlaybackBusy(player.playWhenReady &&
+            (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_READY))
         if (events.containsAny(
                 Player.EVENT_PLAYBACK_STATE_CHANGED,
                 Player.EVENT_PLAY_WHEN_READY_CHANGED
@@ -3996,6 +4000,7 @@ class MusicService :
     private val queueRepository = QueuePersistenceRepository()
 
     override fun onDestroy() {
+        LibraryAnalysis.updatePlaybackBusy(false)
         isRunning = false
 
         try {
@@ -4302,6 +4307,8 @@ class MusicService :
         sleepTimer.player = incoming
 
         player = incoming
+        LibraryAnalysis.updatePlaybackBusy(incoming.playWhenReady &&
+            (incoming.playbackState == Player.STATE_BUFFERING || incoming.playbackState == Player.STATE_READY))
         sparePlayer = outgoing
         _crossfadeDurationMs.value = fadeMs
         _playerFlow.value = player
