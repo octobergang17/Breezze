@@ -5,6 +5,35 @@ import java.net.URI
 import kotlin.test.*
 
 class DesktopOfflineAudioTest {
+    @Test fun libraryCanGrowBeyondPreviousTrackLimit() {
+        val folder = Files.createTempDirectory("breezze-offline-growth")
+        try {
+            val original = folder.resolve("song.wav")
+            Files.write(original, byteArrayOf(1))
+            val library = DesktopOfflineAudio(folder.resolve("library"))
+            repeat(201) { library.importFile(original) }
+            assertEquals(201, library.list().size)
+        } finally { folder.toFile().deleteRecursively() }
+    }
+
+    @Test fun insufficientDeviceSpaceDoesNotCreatePartialTracks() {
+        val folder = Files.createTempDirectory("breezze-offline-space")
+        try {
+            val original = folder.resolve("song.wav")
+            Files.write(original, byteArrayOf(1, 2, 3))
+            var freeBytes = 2L
+            val library = DesktopOfflineAudio(folder.resolve("library")) { freeBytes }
+            assertFails { library.importFile(original) }
+            assertTrue(library.list().isEmpty())
+            freeBytes = 3L
+            library.importFile(original)
+            assertEquals(1, library.list().size)
+            freeBytes = 0L
+            assertFails { library.importFile(original) }
+            assertEquals(1, library.list().size)
+        } finally { folder.toFile().deleteRecursively() }
+    }
+
     @Test fun importedCopySurvivesReopenAndOriginalRemoval() {
         val folder = Files.createTempDirectory("breezze-offline")
         val original = folder.resolve("test.wav")

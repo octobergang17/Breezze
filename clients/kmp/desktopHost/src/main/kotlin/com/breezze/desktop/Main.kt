@@ -135,7 +135,7 @@ fun main() {
                                             }
                                             offlineMessage = "Audio saved for offline listening."
                                         } catch (cancelled: CancellationException) { throw cancelled }
-                                        catch (_: Exception) { offlineMessage = "Import failed. Check file format and storage limits." }
+                                        catch (_: Exception) { offlineMessage = "Import failed. Check file format and available device storage." }
                                         finally { offlineBusy = false }
                                     }
                                 }

@@ -10,7 +10,10 @@ import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 /** An opt-in, app-owned offline library for user-selected audio files only. */
-internal class DesktopOfflineAudio(private val root: Path) {
+internal class DesktopOfflineAudio(
+    private val root: Path,
+    private val usableBytes: (Path) -> Long = { Files.getFileStore(it).usableSpace },
+) {
     private val lock = Any()
     private fun directory(): Path {
         Files.createDirectories(root)
@@ -24,11 +27,9 @@ internal class DesktopOfflineAudio(private val root: Path) {
         require(Files.isRegularFile(path) && Files.isReadable(path))
         val name = path.fileName.toString()
         require(mime(name) != null) { "Unsupported audio format" }
-        require(Files.size(path) in 1..MAX_FILE_BYTES) { "Audio file exceeds 256 MiB or is empty" }
-        val existing = records(base)
-        require(existing.size < MAX_TRACKS) { "Offline library track limit reached" }
-        val available = MAX_TOTAL_BYTES - existing.sumOf { Files.size(it.second) }
-        require(available > 0 && Files.size(path) <= available) { "Offline library storage limit reached" }
+        val expectedSize = Files.size(path)
+        require(expectedSize > 0L) { "Audio file is empty" }
+        require(expectedSize <= usableBytes(base)) { "Not enough free device storage" }
         val id = UUID.randomUUID().toString()
         val temporary = Files.createTempDirectory(base, ".import-")
         val copy = temporary.resolve(name)
@@ -40,9 +41,13 @@ internal class DesktopOfflineAudio(private val root: Path) {
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
-                        total += count
-                        require(total <= minOf(MAX_FILE_BYTES, available)) { "Offline storage limit reached" }
+                        // The filesystem is the only capacity limit. Check again if the source
+                        // grows while being copied; a concurrent disk-full error also rolls back.
+                        if (count.toLong() > expectedSize - total) {
+                            require(count.toLong() <= usableBytes(base)) { "Not enough free device storage" }
+                        }
                         output.write(buffer, 0, count)
+                        total += count
                     }
                     require(total > 0)
                 }
@@ -117,8 +122,5 @@ internal class DesktopOfflineAudio(private val root: Path) {
 
     companion object {
         const val PROVIDER_ID = "breezze_offline_audio"
-        const val MAX_FILE_BYTES = 256L * 1024 * 1024
-        const val MAX_TOTAL_BYTES = 2L * 1024 * 1024 * 1024
-        const val MAX_TRACKS = 200
     }
 }
