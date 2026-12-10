@@ -60,7 +60,12 @@ with sync_playwright() as p:
         sound.setsampwidth(2)
         sound.setframerate(8000)
         sound.writeframes(bytes(16000))
-    page.get_by_label("Import your audio files").set_input_files({"name": "offline-test.wav", "mimeType": "audio/wav", "buffer": buffer.getvalue()})
+    page.get_by_label("Import your audio files").set_input_files([
+        {"name": "unsupported.txt", "mimeType": "text/plain", "buffer": b"not audio"},
+        {"name": "offline-test.wav", "mimeType": "audio/wav", "buffer": buffer.getvalue()},
+    ])
+    expect(page.get_by_role("status").filter(has_text="1 of 2 files saved. 1 unsupported.")).to_be_visible(timeout=15000)
+    expect(page.get_by_text("1 tracks", exact=False)).to_be_visible()
     expect(page.get_by_text("offline-test.wav", exact=True)).to_be_visible(timeout=15000)
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60000)
