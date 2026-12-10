@@ -92,6 +92,7 @@ fun iosMusicController() = iosMusicController(runKeychainProbe = false)
 fun iosMusicControllerWithKeychainProbe() = iosMusicController(runKeychainProbe = true)
 
 private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewController {
+    val offlineAudio = remember { IosOfflineAudio(iosDatabasePath("offline-audio")) }
     val moduleEnvironment = remember { ModuleEnvironment(IosModuleStore()) }
     val webPoTokenProvider = remember { IosWebPoTokenProvider() }
     val libraryDatabase = remember {
@@ -114,7 +115,7 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
             playbackDataModule(playbackSettingsDatabase),
             playbackPresentationModule(),
             innertubeDataModule(webPoTokenProvider) {
-                ModuleAudioStreamResolver(moduleEnvironment.repository, it)
+                IosOfflineResolver(offlineAudio, ModuleAudioStreamResolver(moduleEnvironment.repository, it))
             },
             libraryCoreModule,
             musicAccountPresentationModule,
@@ -138,6 +139,7 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
         val account by accountHolder.state.collectAsState()
         var showSignIn by remember { mutableStateOf(false) }
         var showModules by remember { mutableStateOf(false) }
+        var showOffline by remember { mutableStateOf(false) }
         var showSleepTimer by remember { mutableStateOf(false) }
         var keychainProbeMessage by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(account.account, account.isWorking, account.message) {
@@ -213,8 +215,13 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
                 onSignInRequested = { showSignIn = true },
                 portableStore = portableStore,
                 portableRepository = portableRepository,
+                onOfflineRequested = { showOffline = true },
             )
             }
+        }
+
+        if (showOffline) {
+            IosOfflineDialog(offlineAudio, playback.track?.id, playbackController::playTrack, onDismiss = { showOffline = false })
         }
 
         if (showSleepTimer) {

@@ -68,6 +68,7 @@ fun MusicBrowserScreen(
     portableStore: com.convx.music.library.PortablePlaylistStore? = null,
     portableRepository: com.convx.music.library.PlaylistRepository? = null,
     portableFiles: PortablePlaylistFileActions? = null,
+    onOfflineRequested: (() -> Unit)? = null,
 ) {
     val catalog: CatalogStateHolder = koinInject()
     val libraryActions: CatalogLibraryActionStateHolder = koinInject()
@@ -151,6 +152,10 @@ fun MusicBrowserScreen(
                 BrowserDestination("Songs", pageState.pageTitle == "Liked songs" && !pageState.canGoBack) {
                     catalog.loadLibrary(CatalogLibraryCollection.LIKED_TRACKS)
                 }
+            }
+            if (!pageState.canGoBack && onOfflineRequested != null) {
+                IosText("Offline audio", color = IosTheme.colors.accent,
+                    modifier = Modifier.clickable(onClick = onOfflineRequested).padding(vertical = 4.dp))
             }
             if (portableStore != null && portableRepository != null && !pageState.canGoBack) {
                 IosText("Local playlists & portability", color = IosTheme.colors.accent,

@@ -4,6 +4,7 @@ Saved offline media grows on demand. No fixed application quota on saved media, 
 
 - Desktop: explicit local file imports use filesystem free space and transactional publication of complete copies. Deleting a copy leaves the original file untouched.
 - Android: Media3 download storage already uses NoOpCacheEvictor, separate from the bounded streaming cache. The storage screen reports downloaded cache bytes and available device space. Exported public Music-folder copies are separate files and are not included in the download-cache counter.
-- iOS and web: equivalent managed offline libraries remain acceptance targets; no fixed quota should be introduced in those implementations. Browser/OS storage constraints remain applicable.
+- iOS: managed local audio imports, deletion and offline resolver are implemented in the native host; simulator build and physical-device acceptance remain required.
+- Web: equivalent managed offline library remains an acceptance target. Browser/OS storage constraints remain applicable.
 
 This policy does not authorize downloading content against provider terms or imply that every catalog track supports offline playback.
