@@ -28,10 +28,14 @@ class DesktopMediaRuntimeTest {
         }
         val first = Files.createTempFile("breezze-tone-a-", ".wav")
         val second = Files.createTempFile("breezze-tone-b-", ".wav")
+        val offlineDirectory = Files.createTempDirectory("breezze-offline-runtime")
         try {
             assertTrue(ready.await(15, TimeUnit.SECONDS), "JavaFX startup timed out")
             writeTone(first, 440.0)
             writeTone(second, 660.0)
+            val saved = DesktopOfflineAudio(offlineDirectory).importFile(second)
+            Files.delete(second)
+            val reopenedOffline = DesktopOfflineAudio(offlineDirectory)
             val networkCalls = AtomicInteger()
             val resolver = object : AudioStreamResolver {
                 override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
@@ -49,7 +53,7 @@ class DesktopMediaRuntimeTest {
                 }
             }
             runBlocking {
-                val transport = withContext(Dispatchers.Main) { DesktopPlaybackTransport(resolver, settings) }
+                val transport = withContext(Dispatchers.Main) { DesktopPlaybackTransport(resolver, settings, offlineAudio = reopenedOffline) }
                 try {
                     suspend fun await(predicate: (PlaybackSnapshot) -> Boolean): PlaybackSnapshot {
                         val result = withTimeout(20_000) {
@@ -72,7 +76,7 @@ class DesktopMediaRuntimeTest {
                     }
                     await { it.phase == PlaybackPhase.ENDED && !it.isPlaying && !it.playWhenReady }
                     assertFalse(transport.sleepTimer.state.value.isActive)
-                    withContext(Dispatchers.Main) { transport.playLocalFile(second) }
+                    withContext(Dispatchers.Main) { transport.playTrack(saved) }
                     await { it.track?.title == second.fileName.toString() && it.isPlaying && it.positionMs >= 150 }
                     assertEquals(0, networkCalls.get())
                 } finally {
@@ -83,6 +87,7 @@ class DesktopMediaRuntimeTest {
             Platform.exit()
             Files.deleteIfExists(first)
             Files.deleteIfExists(second)
+            offlineDirectory.toFile().deleteRecursively()
         }
     }
 

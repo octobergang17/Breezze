@@ -16,6 +16,7 @@ internal class DesktopPlaybackTransport(
     private val resolver: AudioStreamResolver,
     private val settings: PlaybackSettingsRepository,
     private val checkpoints: PlaybackCheckpointRepository? = null,
+    private val offlineAudio: DesktopOfflineAudio? = null,
 ) : PlaybackController {
     private val localAudio = SelectedLocalAudio()
     fun playLocalFile(file: java.nio.file.Path) {
@@ -135,15 +136,19 @@ internal class DesktopPlaybackTransport(
         publish()
         resolveJob = scope.launch {
             val stream = try {
-                if (track.providerId == SelectedLocalAudio.PROVIDER_ID) {
-                    localAudio.resolve(track) ?: error("Local file not selected or unavailable")
-                } else resolver.resolve(track).getOrThrow()
+                when (track.providerId) {
+                    SelectedLocalAudio.PROVIDER_ID -> localAudio.resolve(track) ?: error("Local file not selected or unavailable")
+                    DesktopOfflineAudio.PROVIDER_ID -> offlineAudio?.resolve(track) ?: error("Offline audio missing")
+                    else -> resolver.resolve(track).getOrThrow()
+                }
             }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { fail(token, "Audio source could not be resolved"); return@launch }
             if (generation.get() != token) return@launch
             val uri = runCatching { URI(stream.url) }.getOrNull()
-            if (uri == null || !localAudio.permits(track, uri)) {
+            val permitted = uri != null && if (track.providerId == DesktopOfflineAudio.PROVIDER_ID)
+                offlineAudio?.permits(track, uri) == true else localAudio.permits(track, uri)
+            if (uri == null || !permitted) {
                 fail(token, "Unsupported desktop audio source"); return@launch
             }
             fx {

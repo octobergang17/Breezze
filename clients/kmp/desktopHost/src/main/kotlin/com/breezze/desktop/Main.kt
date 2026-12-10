@@ -23,6 +23,9 @@ import com.convx.music.modules.ModulesScreen
 import com.convx.music.playback.PlaybackSettingsRepository
 import com.convx.music.playback.presentation.PlaybackSleepTimerSheet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import com.convx.music.playback.data.PlaybackSettingsDatabase
 import com.convx.music.playback.data.buildPlaybackSettingsDatabase
 import com.convx.music.playback.data.playbackDataModule
@@ -52,6 +55,7 @@ fun main() {
             var closeWindow by remember { mutableStateOf<() -> Unit>({ exitApplication() }) }
             Window(onCloseRequest = { closeWindow() }, title = "Breezze") {
                 val directory = remember { dataDirectory() }
+                val offlineAudio = remember(directory) { DesktopOfflineAudio(directory.resolve("offline-audio")) }
                 val moduleEnvironment = remember(directory) { ModuleEnvironment(DesktopModuleStore(directory.resolve("modules.json"))) }
                 DisposableEffect(moduleEnvironment) { onDispose { moduleEnvironment.close() } }
                 val library = remember { buildMusicLibraryDatabase(Room.databaseBuilder<MusicLibraryDatabase>(directory.resolve("library.db").toString())) }
@@ -81,13 +85,21 @@ fun main() {
                     val portableRepository = koinInject<com.convx.music.library.PlaylistRepository>()
                     val portableFiles = remember(window) { DesktopPlaylistFiles(window) }
                     val checkpoints = koinInject<com.convx.music.playback.PlaybackCheckpointRepository>()
-                    val playback = remember(resolver, preferences, checkpoints) { DesktopPlaybackTransport(resolver, preferences, checkpoints) }
+                    val playback = remember(resolver, preferences, checkpoints) { DesktopPlaybackTransport(resolver, preferences, checkpoints, offlineAudio) }
                     val timerState by playback.sleepTimer.state.collectAsState()
                     val currentPlayback by playback.playbackSnapshot.collectAsState()
                     val currentSettings by preferences.observeSettings().collectAsState(initial = com.convx.music.playback.PlaybackSettings())
                     val uiScope = rememberCoroutineScope()
                     var showSleepTimer by remember { mutableStateOf(false) }
                     var showModules by remember { mutableStateOf(false) }
+                    var offlineTracks by remember { mutableStateOf(emptyList<com.convx.music.playback.PlaybackRequestTrack>()) }
+                    var offlineBusy by remember { mutableStateOf(false) }
+                    var offlineMessage by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(offlineAudio) {
+                        try { offlineTracks = withContext(Dispatchers.IO) { offlineAudio.list() } }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { offlineMessage = "Could not read offline library." }
+                    }
                     var closing by remember { mutableStateOf(false) }
                     SideEffect {
                         closeWindow = {
@@ -105,6 +117,59 @@ fun main() {
                     }
                     DisposableEffect(playback) { onDispose { playback.release() } }
                     MenuBar {
+                        Menu("Offline") {
+                            Item("Import audio for offline listening…", enabled = !offlineBusy, onClick = {
+                                val dialog = FileDialog(window, "Copy your audio into Breezze offline library", FileDialog.LOAD)
+                                val selected = try {
+                                    dialog.isVisible = true
+                                    dialog.files.firstOrNull()?.toPath()
+                                } finally { dialog.dispose() }
+                                if (selected != null) {
+                                    offlineBusy = true
+                                    offlineMessage = "Importing offline audio…"
+                                    uiScope.launch {
+                                        try {
+                                            offlineTracks = withContext(Dispatchers.IO) {
+                                                offlineAudio.importFile(selected)
+                                                offlineAudio.list()
+                                            }
+                                            offlineMessage = "Audio saved for offline listening."
+                                        } catch (cancelled: CancellationException) { throw cancelled }
+                                        catch (_: Exception) { offlineMessage = "Import failed. Check file format and storage limits." }
+                                        finally { offlineBusy = false }
+                                    }
+                                }
+                            })
+                            Menu("Play saved audio", enabled = offlineTracks.isNotEmpty() && !offlineBusy) {
+                                for (track in offlineTracks) {
+                                    Item(track.title, onClick = { playback.playTrack(track) })
+                                }
+                            }
+                            Menu("Remove offline copy", enabled = offlineTracks.isNotEmpty() && !offlineBusy) {
+                                for (track in offlineTracks) {
+                                    Item(track.title, enabled = currentPlayback.track?.id != track.id, onClick = {
+                                        val confirmed = javax.swing.JOptionPane.showConfirmDialog(
+                                            window, "Remove the Breezze offline copy of ${track.title}? Your original file is untouched.",
+                                            "Remove offline audio", javax.swing.JOptionPane.YES_NO_OPTION,
+                                        ) == javax.swing.JOptionPane.YES_OPTION
+                                        if (confirmed) {
+                                            offlineBusy = true
+                                            uiScope.launch {
+                                                try {
+                                                    offlineTracks = withContext(Dispatchers.IO) {
+                                                        offlineAudio.remove(track.id)
+                                                        offlineAudio.list()
+                                                    }
+                                                    offlineMessage = "Offline copy removed."
+                                                } catch (cancelled: CancellationException) { throw cancelled }
+                                                catch (_: Exception) { offlineMessage = "Could not remove offline copy." }
+                                                finally { offlineBusy = false }
+                                            }
+                                        }
+                                    })
+                                }
+                            }
+                        }
                         Menu("Sources") {
                             Item("Manage modules…", onClick = { showModules = true })
                         }
@@ -131,6 +196,7 @@ fun main() {
                     ConvxMusicClientShell(
                         onModulesAction = { showModules = !showModules },
                         accountSubtitle = "Guest",
+                        statusMessages = listOfNotNull(offlineMessage),
                         accountActionLabel = "Sign-in unavailable",
                         accountActionEnabled = false,
                         onAccountAction = {},
