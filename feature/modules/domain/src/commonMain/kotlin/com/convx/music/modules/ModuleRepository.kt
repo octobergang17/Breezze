@@ -141,7 +141,10 @@ class ModuleRepository(private val client: ModuleClient, private val store: Modu
     }
 
     /** User priority wins; a failing provider never substitutes a different recording. */
-    suspend fun preferredStream(request: PlaybackRequestTrack): ModuleResolvedTrack? = mutex.withLock {
+    suspend fun preferredStream(
+        request: PlaybackRequestTrack,
+        accepts: (ModuleStreamResponse) -> Boolean = { true },
+    ): ModuleResolvedTrack? = mutex.withLock {
         restoreLocked()
         for (key in preferences.value.enabled) {
             try {
@@ -157,7 +160,8 @@ class ModuleRepository(private val client: ModuleClient, private val store: Modu
                     .sortedBy { abs(it.duration.toLong() - (expected ?: it.duration.toLong())) }.take(2)
                 for (candidate in candidates) {
                     try {
-                        return@withLock ModuleResolvedTrack(candidate, client.stream(module, candidate.id, settings))
+                        val stream = client.stream(module, candidate.id, settings)
+                        if (accepts(stream)) return@withLock ModuleResolvedTrack(candidate, stream)
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {

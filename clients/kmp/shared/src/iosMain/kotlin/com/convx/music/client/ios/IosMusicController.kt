@@ -115,7 +115,7 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
             playbackDataModule(playbackSettingsDatabase),
             playbackPresentationModule(),
             innertubeDataModule(webPoTokenProvider) {
-                IosOfflineResolver(offlineAudio, ModuleAudioStreamResolver(moduleEnvironment.repository, it))
+                IosOfflineResolver(offlineAudio, ModuleAudioStreamResolver(moduleEnvironment.repository, it, com.convx.music.playback.NativeAudioCapabilities::ios))
             },
             libraryCoreModule,
             musicAccountPresentationModule,

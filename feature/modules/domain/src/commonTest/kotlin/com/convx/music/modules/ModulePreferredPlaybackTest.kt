@@ -56,6 +56,36 @@ class ModulePreferredPlaybackTest {
         assertEquals(listOf("second"), scripts.calls.filter { it.first == "getTrackStreamUrl" }.map { quality(it.second) })
     }
 
+    @Test fun incompatiblePreferredFormatFallsBackWithoutChangingRecordingIdentity() = runTest {
+        val transport = FixtureTransport().apply {
+            respond(source, """{"category:modules":[{"id":"m","name":"Module","download":"main.js"}]}""")
+            respond("https://source.example/main.js", "source")
+        }
+        val scripts = FixtureScripts().apply {
+            responseFor = { export, _ ->
+                if (export == "searchTracks") """{"tracks":[{"id":"song","title":"Song","artist":"Artist","duration":200}]}"""
+                else """{"streamUrl":"https://cdn.example/audio","mimeType":"audio/flac"}"""
+            }
+        }
+        val repository = ModuleRepository(ModuleClient(transport, scripts), FixtureStore())
+        repository.addSource(source)
+        val key = repository.preferences.value.key(repository.preferences.value.modules.single())
+        repository.setEnabled(key, true)
+        var forwarded: PlaybackRequestTrack? = null
+        val resolver = ModuleAudioStreamResolver(repository, object : AudioStreamResolver {
+            override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
+                forwarded = track
+                return Result.success(PlaybackAudioStream("https://example.test/audio", "audio/mp4", track.durationMs, 128000))
+            }
+        }, accepts = { it.mimeType == "audio/mp4" })
+        assertEquals("https://example.test/audio", resolver.resolve(request).getOrThrow().url)
+        assertEquals(request, forwarded)
+        forwarded = null
+        val explicit = ModuleTrack(key, "Module", ModuleSearchResult(id = "song")).playbackRequest()
+        assertTrue(resolver.resolve(explicit).isFailure)
+        assertEquals(null, forwarded)
+    }
+
     @Test fun alternateRecordingsOrProviderOutagesRetainTheOriginalCatalogResolver() = runTest {
         val transport = FixtureTransport().apply {
             respond(source, """{"category:modules":[{"id":"m","name":"Module","download":"main.js"}]}""")

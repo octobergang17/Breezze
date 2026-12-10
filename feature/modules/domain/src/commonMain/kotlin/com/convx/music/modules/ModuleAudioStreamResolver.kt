@@ -26,12 +26,15 @@ fun ModuleTrack.playbackRequest() = PlaybackRequestTrack(
 class ModuleAudioStreamResolver(
     private val modules: ModuleRepository,
     private val fallback: AudioStreamResolver,
+    private val accepts: (PlaybackAudioStream) -> Boolean = { true },
 ) : AudioStreamResolver {
     override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
         if (!isModuleProvider(track.providerId)) {
             if (track.providerId == "youtube_music") {
                 val preferred = try {
-                    withTimeoutOrNull(15_000) { modules.preferredStream(track) }
+                    withTimeoutOrNull(15_000) {
+                        modules.preferredStream(track) { stream -> accepts(stream.playbackAudio(track.durationMs)) }
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -43,7 +46,15 @@ class ModuleAudioStreamResolver(
                     ))
                 }
             }
-            return fallback.resolve(track)
+            return try {
+                val stream = fallback.resolve(track).getOrThrow()
+                require(accepts(stream)) { "No compatible audio format for this player" }
+                Result.success(stream)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            }
         }
         return try {
             val key = Base64.UrlSafe.decode(track.providerId.removePrefix(MODULE_PROVIDER_PREFIX)).decodeToString()
@@ -51,7 +62,9 @@ class ModuleAudioStreamResolver(
             val module = modules.preferences.value.module(key) ?: error("This module source has been removed")
             val sourceTrack = ModuleTrack(key, module.name, com.music.spine.ModuleSearchResult(id = track.id))
             val stream = modules.stream(sourceTrack)
-            Result.success(stream.playbackAudio(track.durationMs))
+            val audio = stream.playbackAudio(track.durationMs)
+            require(accepts(audio)) { "This source uses an unsupported audio format" }
+            Result.success(audio)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

@@ -75,7 +75,7 @@ fun main() {
                 KoinApplication(application = {
                     modules(libraryDataModule(library), playbackDataModule(settings), libraryCoreModule,
                         playbackPresentationModule(), guestModule, innertubeDataModule {
-                            ModuleAudioStreamResolver(moduleEnvironment.repository, it)
+                            ModuleAudioStreamResolver(moduleEnvironment.repository, it, com.convx.music.playback.NativeAudioCapabilities::desktop)
                         },
                         musicAccountPresentationModule, catalogPresentationModule)
                 }) {
