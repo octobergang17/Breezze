@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { pauseForSleep, usePlayer } from '@/state/player';
-import { listOfflineAudio, readOfflineAudio, removeOfflineAudio, saveOfflineAudio, type OfflineRecord } from '@/playback/offlineLibrary';
+import { listOfflineAudio, readOfflineAudio, removeOfflineAudio, saveOfflineAudio, supportsLocalAudio, type OfflineRecord } from '@/playback/offlineLibrary';
 import { settingsUi } from './settingsStyles';
 
 function formatBytes(bytes: number): string {
@@ -15,6 +15,7 @@ export default function OfflineAudioPage() {
   const [active, setActive] = useState<{ id: string; url: string; name: string } | null>(null);
   const [storage, setStorage] = useState<StorageEstimate | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
+  const busyRef = useRef(false);
   async function refresh() {
     setRows(await listOfflineAudio());
     if (navigator.storage?.estimate) setStorage(await navigator.storage.estimate().catch(() => null));
@@ -29,14 +30,19 @@ export default function OfflineAudioPage() {
     if (['loading', 'playing', 'buffering'].includes(state.status)) audio.current?.pause();
   }), []);
   async function run(task: () => Promise<void>) {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setMessage('');
-    try { await task(); await refresh(); }
+    try { await task(); }
     catch (error) { setMessage(error instanceof DOMException && error.name === 'QuotaExceededError'
       ? 'Browser storage is full. Free space and try again.'
       : 'Could not complete the operation. Check file format and available browser storage.'); }
-    finally { setBusy(false); }
+    finally {
+      try { await refresh(); }
+      catch { setMessage((previous) => [previous, 'Could not refresh browser storage.'].filter(Boolean).join(' ')); }
+      finally { busyRef.current = false; setBusy(false); }
+    }
   }
   return (
     <div className={settingsUi.centered}>
@@ -44,7 +50,7 @@ export default function OfflineAudioPage() {
       <div className={settingsUi.body}>
         <section className={settingsUi.group}>
           <div className="p-4">
-            <p>No fixed offline storage limit. Saved files stay in this browser unless removed or browser data is cleared.</p>
+            <p>No fixed offline storage limit. Saved files use browser storage and may be reclaimed under storage pressure unless persistent storage is granted.</p>
             <p className={settingsUi.rowDetail}>{rows.length} tracks · {formatBytes(rows.reduce((sum, row) => sum + row.bytes, 0))} saved</p>
             {typeof storage?.quota === 'number' && typeof storage.usage === 'number' && <p className={settingsUi.rowDetail}>Estimated browser space available: {formatBytes(Math.max(0, storage.quota - storage.usage))}</p>}
             <label className="mt-4 block">
@@ -54,8 +60,29 @@ export default function OfflineAudioPage() {
                   const files = Array.from(event.currentTarget.files ?? []);
                   event.currentTarget.value = '';
                   if (files.length) void run(async () => {
-                    for (const file of files) await saveOfflineAudio(file);
-                    setMessage('Audio saved.');
+                    let saved = 0;
+                    let unsupported = 0;
+                    let failed = 0;
+                    let full = false;
+                    for (const file of files) {
+                      if (!supportsLocalAudio(file)) { unsupported++; continue; }
+                      try { await saveOfflineAudio(file); saved++; }
+                      catch (error) {
+                        failed++;
+                        if (error instanceof DOMException && error.name === 'QuotaExceededError') {
+                          full = true;
+                          break;
+                        }
+                      }
+                    }
+                    const remaining = files.length - saved - unsupported - failed;
+                    setMessage([
+                      `${saved} of ${files.length} files saved.`,
+                      unsupported ? `${unsupported} unsupported.` : '',
+                      failed ? `${failed} failed.` : '',
+                      remaining ? `${remaining} not attempted.` : '',
+                      full ? 'Browser storage is full. Free space and try again.' : '',
+                    ].filter(Boolean).join(' '));
                   });
                 }} />
             </label>
