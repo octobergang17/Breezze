@@ -19,7 +19,7 @@ import com.convx.music.R
 import com.convx.music.ui.ios.compat.AppTheme
 
 /**
- * The Convx monogram, black on a light theme and white on a dark one. Neutral on
+ * The Breezze symbol, black on a light theme and white on a dark one. Neutral on
  * purpose: it never takes the artwork-derived accent, so the brand mark reads the
  * same on every screen.
  */
