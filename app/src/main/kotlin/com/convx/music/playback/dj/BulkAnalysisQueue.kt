@@ -24,6 +24,14 @@ internal class BulkAnalysisQueue<T>(private val identity: (T) -> String) {
         return pending.removeFirstOrNull()?.also { active = identity(it) }
     }
 
+    /** Return a preempted active track to the front without losing its identity. */
+    @Synchronized
+    fun retryActive(target: T) {
+        check(active == identity(target)) { "Only the active track can be retried" }
+        pending.addFirst(target)
+        active = null
+    }
+
     @Synchronized
     fun finish() {
         active?.let { identities.remove(it) }
