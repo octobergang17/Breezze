@@ -63,6 +63,33 @@ def main():
     if any(p.startswith("services/ytmusicapi_gateway/") for p in after):
         print("LEGACY ROOT GATEWAY PRESENT")
         failed = True
+    # Pin owner-supplied brand assets, not upstream logo geometry.
+    required_brand = {
+        "public/brand/breezze-app-icon.svg": "f03421141c8486a190a93021d6e594d053dce147",
+        "public/brand/breezze-logo-black.svg": "596879b7371902d5d797e2c43098d58bfbdaf3ea",
+        "public/brand/breezze-logo-white.svg": "5af598284ff6c0329db32f463fe7d018549bd647",
+        "public/brand/breezze-symbol-black.svg": "f0aa05c2f38fbbedb36bd49bcd90eeb94d23da86",
+        "public/brand/breezze-symbol-white.svg": "85f7cac184ce07995a7a9edfb7bbb4274545efdd",
+        "app_icons/convx_LOGO.svg": "f03421141c8486a190a93021d6e594d053dce147",
+        "upstream/bit_chord/app/src/main/assets/Logo.svg": "f03421141c8486a190a93021d6e594d053dce147",
+        "upstream/bit_chord/app/src/main/assets/LogoTransparent.svg": "85f7cac184ce07995a7a9edfb7bbb4274545efdd",
+        "upstream/bit_chord/web/app/public/favicon.svg": "f03421141c8486a190a93021d6e594d053dce147",
+    }
+    pending_rasters = {
+        "public/brand/breezze-app-icon-1024.png": "0aac4e14a692a30b9da8d5a701ebe62427fb1168",
+        "public/brand/breezze-logo-white.png": "caaf770a228e9a4625a31fc911c167e042c09f51",
+        "public/brand/breezze-logo-black.png": "01bf04b351063ce0b1459a9f9e85945847172a33",
+        "public/brand/breezze-brand-preview.png": "5cd7ca9b608d2383f2679586e566b19f3d2e7672",
+    }
+    for path, expected in pending_rasters.items():
+        if path not in after:
+            print(f"BRAND RASTER IMPORT PENDING {path}")
+        else:
+            required_brand[path] = expected
+    for path, expected in required_brand.items():
+        if after.get(path, (None, None))[1] != expected:
+            print(f"BRAND ASSET MISMATCH {path}")
+            failed = True
     return 1 if failed else 0
 
 if __name__ == "__main__":
