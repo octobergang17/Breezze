@@ -1,6 +1,13 @@
 name: Breezze desktop packages
 
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop-package.yml'
+      - 'clients/kmp/desktopHost/**'
+      - 'clients/kmp/gradle/**'
+      - 'public/brand/breezze-app-icon-1024.png'
+      - 'version.properties'
   workflow_dispatch:
 
 permissions:
@@ -13,6 +20,8 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
+            format: deb
+          - os: ubuntu-24.04-arm
             format: deb
           - os: windows-latest
             format: msi
@@ -42,4 +51,16 @@ jobs:
         with:
           name: breezze-${{ matrix.os }}-${{ matrix.format }}
           path: clients/kmp/desktopHost/build/compose/binaries/main/${{ matrix.format }}/*.${{ matrix.format }}
+          if-no-files-found: error
+      - name: Archive the portable Linux app
+        if: runner.os == 'Linux'
+        run: |
+          image=clients/kmp/desktopHost/build/compose/binaries/main/app
+          test -x "$image/Breezze/bin/Breezze"
+          tar -C "$image" -czf "$RUNNER_TEMP/breezze-${{ runner.arch }}.tar.gz" Breezze
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: breezze-linux-portable-${{ runner.arch }}
+          path: ${{ runner.temp }}/breezze-${{ runner.arch }}.tar.gz
           if-no-files-found: error

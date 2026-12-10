@@ -1,10 +1,17 @@
 # Breezze
 
-Breezze is based on the actual Convx application source at revision `00377fe3b6ff63dfaa8abb385c6035eb137a596f`, with original Breezze branding and OLED defaults. The root Gradle project replaces the former React/Python application. This is a migration candidate, not a verified public release. BitChord source is retained for settings and engine linkage. Upstream release workflows are archived, not activated. See LICENSE and NOTICE.
+Breezze uses the complete Convx application source at revision `00377fe3b6ff63dfaa8abb385c6035eb137a596f`. It retains Breezze's logos, color palette, OLED defaults, and Home ambient styling. The imported BitChord source provides the browser client and Listen Together backend, and supplies settings models and features used by the native clients. The [source inventory audit](tools/audit-upstream-source.py) checks both imported snapshots. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for attribution.
 
-## Platform commitment
+## Platform builds
 
-Breezze remains a music and music-video streaming platform for Web, iOS, Android, macOS, Windows and Linux. The upstream source replacement is not a reduction in that scope. Android has the original full app; the KMP shared code and iOS controller are present, with a thin iOS host at clients/kmp/iosHost. A desktop host at clients/kmp/desktopHost mounts original Convx shared screens with a JavaFX audio transport; compilation, packaging, video and device acceptance remain pending. A browser host using Convx source components still needs implementation and acceptance. Do not merge this replacement into the active release branch until every platform has its own working entry point and audio/video acceptance evidence.
+| Platform | Source and current coverage |
+| --- | --- |
+| Android | The full Convx app builds from the root Gradle project. CI builds an SDK 37 FOSS debug APK and runs targeted playback and settings tests. |
+| iOS | The [SwiftUI host](clients/kmp/iosHost) runs the original Convx shared controller with AVPlayer. Simulator launch and physical-device playback require separate checks. In-app video and complete settings integration are pending. |
+| macOS, Windows, Linux | The [desktop host](clients/kmp/desktopHost) runs the same Convx shared catalog and playback UI. CI checks macOS, Windows, and Linux builds and exercises local audio and video on Linux. Packaging jobs build DMG, MSI, and Linux DEB and portable archives. Provider video and device acceptance are pending. |
+| Web | The [BitChord web source](upstream/bit_chord/web) supplies the browser interface, settings, and player while the Convx shared UI has no browser target. Chromium acceptance uses generated local audio and video. Live provider playback requires the browser companion and a separate session test. |
+
+Build the browser companion for your Breezze web origin using `BITCHORD_SITE_ORIGINS` and the extension's `package` script in the BitChord web workspace. Build the app with `VITE_PARTY_SERVER_URL` pointing to your deployment of the [imported backend](upstream/bit_chord/backend). Use the workspace's pinned pnpm version and lockfile.
 
 <div align="center">
   <picture>
