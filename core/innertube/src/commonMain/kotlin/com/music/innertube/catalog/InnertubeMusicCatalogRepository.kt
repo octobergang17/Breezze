@@ -64,6 +64,7 @@ class InnertubeMusicCatalogRepository(
                     }
                 },
                 continuationToken = page.continuation,
+                backgroundArtworkUrl = page.background,
                 filters = page.chips.orEmpty().mapNotNull { chip -> chip.endpoint?.let { endpoint ->
                     CatalogEntry.Browse(CatalogId(YOUTUBE_MUSIC_PROVIDER, endpoint.browseId), chip.title, params = endpoint.params)
                 } },
