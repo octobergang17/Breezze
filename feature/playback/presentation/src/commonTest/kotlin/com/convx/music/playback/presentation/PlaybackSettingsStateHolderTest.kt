@@ -3,6 +3,7 @@ package com.convx.music.playback.presentation
 import com.convx.music.playback.PlaybackSettings
 import com.convx.music.playback.PlaybackSettingsRepository
 import com.convx.music.playback.PlaybackTransitionMode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -117,6 +118,47 @@ class PlaybackSettingsStateHolderTest {
             val unchanged = holder.state.value
             assertEquals(enabled.equalizerProfile, unchanged.equalizerProfile)
         } finally {
+            holder.close()
+        }
+    }
+
+    @Test
+    fun rapidSettingsChangesPersistInInvocationOrderEvenWhenFirstWriteSuspends() = runBlocking {
+        val settings = MutableStateFlow(PlaybackSettings())
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val completed = MutableStateFlow(0)
+        val repository = object : PlaybackSettingsRepository {
+            override fun observeSettings(): Flow<PlaybackSettings> = settings
+            override suspend fun getSettings(): PlaybackSettings = settings.value
+            override suspend fun updateSettings(transform: (PlaybackSettings) -> PlaybackSettings): PlaybackSettings {
+                if (completed.value == 0) {
+                    firstStarted.complete(Unit)
+                    releaseFirst.await()
+                }
+                val updated = transform(settings.value).normalized()
+                settings.value = updated
+                completed.value += 1
+                return updated
+            }
+        }
+        val holder = PlaybackSettingsStateHolder(repository)
+        try {
+            holder.setAutoMixEnabled(true)
+            withTimeout(5_000L) { firstStarted.await() }
+            holder.setCrossfadeEnabled(false)
+            holder.setCrossfadeDuration(2_000L)
+            holder.setCrossfadeDuration(9_000L)
+            holder.setAutomixPerformanceMode(com.music.bitchord.data.settings.AutomixPerformanceMode.PERFORMANCE)
+            releaseFirst.complete(Unit)
+            withTimeout(5_000L) { completed.first { it == 5 } }
+            val persisted = repository.getSettings()
+            assertEquals(PlaybackTransitionMode.OFF, persisted.transitionMode)
+            assertFalse(persisted.autoMixEnabled)
+            assertEquals(9_000L, persisted.crossfadeDurationMs)
+            assertEquals(com.music.bitchord.data.settings.AutomixPerformanceMode.PERFORMANCE, persisted.automixPerformanceMode)
+        } finally {
+            releaseFirst.complete(Unit)
             holder.close()
         }
     }

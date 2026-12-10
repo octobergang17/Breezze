@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,8 @@ class PlaybackSettingsStateHolder(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutableState = MutableStateFlow(PlaybackSettings())
     private val mutableErrorMessage = MutableStateFlow<String?>(null)
+    // A single writer preserves the order in which settings controls were changed.
+    private val updates = Channel<(PlaybackSettings) -> PlaybackSettings>(Channel.UNLIMITED)
 
     val state: StateFlow<PlaybackSettings> = mutableState.asStateFlow()
     val errorMessage: StateFlow<String?> = mutableErrorMessage.asStateFlow()
@@ -29,22 +32,24 @@ class PlaybackSettingsStateHolder(
         scope.launch {
             repository.observeSettings().collect { mutableState.value = it }
         }
-    }
-
-    fun setCrossfadeEnabled(enabled: Boolean) {
         scope.launch {
-            try {
-                repository.updateSettings { current ->
-                    current.copy(crossfadeEnabled = enabled, autoMixEnabled = false)
+            for (transform in updates) {
+                try {
+                    repository.updateSettings(transform)
+                    mutableErrorMessage.value = null
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    mutableErrorMessage.value = "Couldn't save playback settings."
                 }
-                mutableErrorMessage.value = null
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                mutableErrorMessage.value = "Couldn't save playback settings."
             }
         }
     }
+
+    fun setCrossfadeEnabled(enabled: Boolean) =
+        updateSettings { current ->
+            current.copy(crossfadeEnabled = enabled, autoMixEnabled = false)
+        }
 
     fun setAutoMixEnabled(enabled: Boolean) {
         updateSettings { current ->
@@ -108,19 +113,11 @@ class PlaybackSettingsStateHolder(
     }
 
     private fun updateSettings(transform: (PlaybackSettings) -> PlaybackSettings) {
-        scope.launch {
-            try {
-                repository.updateSettings(transform)
-                mutableErrorMessage.value = null
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                mutableErrorMessage.value = "Couldn't save playback settings."
-            }
-        }
+        updates.trySend(transform)
     }
 
     fun close() {
+        updates.cancel()
         scope.cancel()
     }
 }
