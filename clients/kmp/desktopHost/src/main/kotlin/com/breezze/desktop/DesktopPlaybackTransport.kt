@@ -32,6 +32,7 @@ internal class DesktopPlaybackTransport(
     private var userChangedPlayback = false
     private var restoredPosition: Long? = null
     private var resolveJob: Job? = null
+    private var startupJob: Job? = null
     private var player: MediaPlayer? = null // JavaFX thread only
     private val tracks = mutableListOf<PlaybackRequestTrack>()
     private val navigator = PlaybackQueueNavigator()
@@ -96,6 +97,7 @@ internal class DesktopPlaybackTransport(
     }
     private fun invalidate(): Long {
         resolveJob?.cancel()
+        startupJob?.cancel()
         val token = generation.incrementAndGet()
         fx { player?.dispose(); player = null }
         return token
@@ -104,7 +106,10 @@ internal class DesktopPlaybackTransport(
         scope.launch { if (generation.get() == token) action() }
     }
     private fun fail(token: Long, message: String) = current(token) {
+        restoredPosition = state.value.positionMs
+        invalidate()
         state.value = state.value.copy(phase = PlaybackPhase.IDLE, isPlaying = false, playWhenReady = false, errorMessage = message)
+        persist(force = true)
     }
     override fun playTrack(track: PlaybackRequestTrack) = playQueue(listOf(track), 0)
     override fun playQueue(tracks: List<PlaybackRequestTrack>, startIndex: Int) {
@@ -134,13 +139,20 @@ internal class DesktopPlaybackTransport(
             phase = PlaybackPhase.BUFFERING, playWhenReady = true, isPlaying = false, positionMs = resumeMs,
             durationMs = track.durationMs, errorMessage = null, audioOutput = null)
         publish()
+        resolveAndPrepare(track, token)
+    }
+
+    private fun resolveAndPrepare(track: PlaybackRequestTrack, token: Long, rejected: PlaybackAudioStream? = null) {
         resolveJob = scope.launch {
             val stream = try {
-                when (track.providerId) {
-                    SelectedLocalAudio.PROVIDER_ID -> localAudio.resolve(track) ?: error("Local file not selected or unavailable")
-                    DesktopOfflineAudio.PROVIDER_ID -> offlineAudio?.resolve(track) ?: error("Offline audio missing")
-                    else -> resolver.resolve(track).getOrThrow()
-                }
+                withTimeoutOrNull(30_000L) {
+                    when {
+                        track.providerId == SelectedLocalAudio.PROVIDER_ID -> localAudio.resolve(track) ?: error("Local file not selected or unavailable")
+                        track.providerId == DesktopOfflineAudio.PROVIDER_ID -> offlineAudio?.resolve(track) ?: error("Offline audio missing")
+                        rejected != null -> resolver.resolveAfterFailure(track, rejected).getOrThrow()
+                        else -> resolver.resolve(track).getOrThrow()
+                    }
+                } ?: error("Audio source resolution timed out")
             }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { fail(token, "Audio source could not be resolved"); return@launch }
@@ -151,6 +163,20 @@ internal class DesktopPlaybackTransport(
             if (uri == null || !permitted) {
                 fail(token, "Unsupported desktop audio source"); return@launch
             }
+            fun decoderFailure(message: String) = current(token) {
+                val local = track.providerId == SelectedLocalAudio.PROVIDER_ID || track.providerId == DesktopOfflineAudio.PROVIDER_ID
+                if (rejected != null || local) {
+                    fail(token, message)
+                } else {
+                    val retryToken = invalidate()
+                    state.value = state.value.copy(phase = PlaybackPhase.BUFFERING, isPlaying = false, errorMessage = null)
+                    resolveAndPrepare(track, retryToken, stream)
+                }
+            }
+            startupJob = scope.launch {
+                delay(20_000L)
+                decoderFailure("Desktop media startup timed out")
+            }
             fx {
                 if (generation.get() != token) return@fx
                 try {
@@ -158,11 +184,12 @@ internal class DesktopPlaybackTransport(
                     val next = MediaPlayer(media)
                     player = next
                     next.volume = volume
-                    media.setOnError { fail(token, "Media source unavailable") }
-                    next.setOnError { fail(token, "Desktop audio playback failed") }
+                    media.setOnError { decoderFailure("Media source unavailable") }
+                    next.setOnError { decoderFailure("Desktop audio playback failed") }
                     next.setOnReady {
                         val duration = next.totalDuration.toMillis().takeIf { it.isFinite() && it > 0 }?.toLong()
                         current(token) {
+                            startupJob?.cancel()
                             state.value = state.value.copy(phase = PlaybackPhase.READY, durationMs = duration ?: stream.durationMs ?: track.durationMs)
                             val target = state.value.positionMs.coerceIn(0L, state.value.durationMs?.coerceAtLeast(0L) ?: Long.MAX_VALUE)
                             val shouldPlay = state.value.playWhenReady
@@ -180,6 +207,7 @@ internal class DesktopPlaybackTransport(
                     next.currentTimeProperty().addListener { _, _, time ->
                         val ms = time.toMillis()
                         if (ms.isFinite() && ms >= 0) current(token) {
+                            if (state.value.phase == PlaybackPhase.BUFFERING && !state.value.isPlaying) return@current
                             state.value = state.value.copy(positionMs = ms.toLong())
                             persist()
                         }
@@ -198,7 +226,7 @@ internal class DesktopPlaybackTransport(
                             }
                         }
                     }
-                } catch (_: Exception) { fail(token, "Unsupported desktop media format") }
+                } catch (_: Exception) { decoderFailure("Unsupported desktop media format") }
             }
         }
     }

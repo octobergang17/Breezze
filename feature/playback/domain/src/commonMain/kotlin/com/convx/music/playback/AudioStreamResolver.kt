@@ -11,4 +11,10 @@ data class PlaybackAudioStream(
 /** Resolves a provider track into a stream that the platform audio engine can play. */
 interface AudioStreamResolver {
     suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream>
+
+    /** Optional same-recording recovery after a decoder rejects a resolved stream.
+     * Hosts must bound retries; explicit provider identities must not be substituted.
+     */
+    suspend fun resolveAfterFailure(track: PlaybackRequestTrack, failed: PlaybackAudioStream): Result<PlaybackAudioStream> =
+        Result.failure(IllegalStateException("No alternate stream available"))
 }

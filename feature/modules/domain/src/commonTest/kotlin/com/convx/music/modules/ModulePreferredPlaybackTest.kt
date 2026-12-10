@@ -143,6 +143,25 @@ class ModulePreferredPlaybackTest {
         assertFailsWith<CancellationException> { resolver.resolve(request) }
     }
 
+    @Test fun decoderRecoveryUsesOnlyOriginalCatalogAndRejectsRepeatedUrl() = runTest {
+        var calls = 0
+        var originalUrl = "https://original.example/audio"
+        val repository = ModuleRepository(ModuleClient(FixtureTransport(), FixtureScripts()), FixtureStore())
+        val resolver = ModuleAudioStreamResolver(repository, object : AudioStreamResolver {
+            override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
+                calls++
+                assertEquals(this@ModulePreferredPlaybackTest.request, track)
+                return Result.success(PlaybackAudioStream(originalUrl, "audio/mp4", track.durationMs, 128_000))
+            }
+        })
+        val failed = PlaybackAudioStream("https://preferred.example/audio", "audio/flac", 200_000, 0)
+        assertEquals(originalUrl, resolver.resolveAfterFailure(request, failed).getOrThrow().url)
+        originalUrl = failed.url
+        assertTrue(resolver.resolveAfterFailure(request, failed).isFailure)
+        assertTrue(resolver.resolveAfterFailure(request.copy(providerId = "spine:explicit"), failed).isFailure)
+        assertEquals(2, calls)
+    }
+
     @Test fun recordingIdentityRequiresTitleArtistAndCompatibleDuration() {
         val exact = ModuleSearchResult(id = "song", title = "SONG", artist = "Artist & Guest", duration = 200)
         assertTrue(exact.matches(request))

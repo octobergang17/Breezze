@@ -46,15 +46,7 @@ class ModuleAudioStreamResolver(
                     ))
                 }
             }
-            return try {
-                val stream = fallback.resolve(track).getOrThrow()
-                require(accepts(stream)) { "No compatible audio format for this player" }
-                Result.success(stream)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                Result.failure(failure)
-            }
+            return resolveOriginal(track)
         }
         return try {
             val key = Base64.UrlSafe.decode(track.providerId.removePrefix(MODULE_PROVIDER_PREFIX)).decodeToString()
@@ -71,6 +63,28 @@ class ModuleAudioStreamResolver(
             Result.failure(failure)
         }
     }
+
+    override suspend fun resolveAfterFailure(
+        track: PlaybackRequestTrack,
+        failed: PlaybackAudioStream,
+    ): Result<PlaybackAudioStream> {
+        if (track.providerId != "youtube_music") {
+            return Result.failure(IllegalStateException("No alternate stream for this explicit provider"))
+        }
+        return resolveOriginal(track, failed.url)
+    }
+
+    private suspend fun resolveOriginal(track: PlaybackRequestTrack, rejectedUrl: String? = null): Result<PlaybackAudioStream> =
+        try {
+            val stream = fallback.resolve(track).getOrThrow()
+            require(accepts(stream)) { "No compatible audio format for this player" }
+            require(stream.url != rejectedUrl) { "The original resolver returned the failed stream again" }
+            Result.success(stream)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
 }
 
 private fun ModuleStreamResponse.playbackAudio(durationMs: Long?) = PlaybackAudioStream(
