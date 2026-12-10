@@ -1,4 +1,4 @@
-import { ArrowUpRight, ListMusic, Settings } from 'lucide-react';
+import { ArrowUpRight, Download, ListMusic, Settings } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { MdOutlineExtension } from 'react-icons/md';
 import { useLocation, useNavigate } from 'react-router';
@@ -250,6 +250,10 @@ export function Sidebar() {
         </div>
         <div className="relative z-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-1 [mask-image:linear-gradient(180deg,transparent_0%,#000_10px,#000_calc(100%-12px),transparent_100%)] [scrollbar-width:none]">
           <NavList items={PRIMARY} onNavigate={close} />
+          <SectionNavLink to="/offline" className={item} onNavigate={close}>
+            <span className={icon}><Download size={20} /></span>
+            <span className={navLabel}>Offline audio</span>
+          </SectionNavLink>
           {signedIn && <LibraryNav onNavigate={close} />}
           {spotifySignedIn && <SpotifyNav onNavigate={close} />}
         </div>

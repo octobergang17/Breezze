@@ -1,0 +1,92 @@
+import { useEffect, useRef, useState } from 'react';
+import { PageHeader } from '@/components/PageHeader';
+import { pauseForSleep, usePlayer } from '@/state/player';
+import { listOfflineAudio, readOfflineAudio, removeOfflineAudio, saveOfflineAudio, type OfflineRecord } from '@/playback/offlineLibrary';
+import { settingsUi } from './settingsStyles';
+
+function formatBytes(bytes: number): string {
+  return bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(2) + ' GiB' : (bytes / 1024 ** 2).toFixed(2) + ' MiB';
+}
+
+export default function OfflineAudioPage() {
+  const [rows, setRows] = useState<OfflineRecord[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [active, setActive] = useState<{ id: string; url: string; name: string } | null>(null);
+  const [storage, setStorage] = useState<StorageEstimate | null>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  async function refresh() {
+    setRows(await listOfflineAudio());
+    if (navigator.storage?.estimate) setStorage(await navigator.storage.estimate().catch(() => null));
+  }
+  useEffect(() => { void refresh().catch(() => setMessage('Could not open browser storage.')); }, []);
+  useEffect(() => {
+    if (!active) return;
+    const url = active.url;
+    return () => URL.revokeObjectURL(url);
+  }, [active]);
+  useEffect(() => usePlayer.subscribe((state) => {
+    if (['loading', 'playing', 'buffering'].includes(state.status)) audio.current?.pause();
+  }), []);
+  async function run(task: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    try { await task(); await refresh(); }
+    catch (error) { setMessage(error instanceof DOMException && error.name === 'QuotaExceededError'
+      ? 'Browser storage is full. Free space and try again.'
+      : 'Could not complete the operation. Check file format and available browser storage.'); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className={settingsUi.centered}>
+      <PageHeader title="Offline audio" back fallback="/settings/downloads" />
+      <div className={settingsUi.body}>
+        <section className={settingsUi.group}>
+          <div className="p-4">
+            <p>No fixed offline storage limit. Saved files stay in this browser unless removed or browser data is cleared.</p>
+            <p className={settingsUi.rowDetail}>{rows.length} tracks · {formatBytes(rows.reduce((sum, row) => sum + row.bytes, 0))} saved</p>
+            {typeof storage?.quota === 'number' && typeof storage.usage === 'number' && <p className={settingsUi.rowDetail}>Estimated browser space available: {formatBytes(Math.max(0, storage.quota - storage.usage))}</p>}
+            <label className="mt-4 block">
+              <span>Import your audio files</span>
+              <input aria-label="Import your audio files" type="file" accept="audio/*,.flac,.opus,.m4a,.aiff" multiple disabled={busy} className="mt-2 block w-full"
+                onChange={(event) => {
+                  const files = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = '';
+                  if (files.length) void run(async () => {
+                    for (const file of files) await saveOfflineAudio(file);
+                    setMessage('Audio saved.');
+                  });
+                }} />
+            </label>
+            {navigator.storage?.persist && <button type="button" disabled={busy} className={settingsUi.secondaryButton + ' mt-3'} onClick={() => void run(async () => {
+              const granted = await navigator.storage.persist();
+              setMessage(granted ? 'Persistent storage granted.' : 'Browser may reclaim saved media under storage pressure.');
+            })}>Request persistent storage</button>}
+          </div>
+        </section>
+        {message && <p role="status" className={settingsUi.footer}>{message}</p>}
+        {active && <section className={settingsUi.group + ' mt-4 p-4'}>
+          <p>{active.name}</p>
+          <audio ref={audio} src={active.url} controls autoPlay className="mt-2 w-full" onPlay={pauseForSleep} aria-label="Offline audio player" />
+        </section>}
+        <section className={settingsUi.group + ' mt-4'}>
+          {!rows.length && <p className="p-4 text-secondary">No offline audio yet.</p>}
+          {rows.map((row) => <div key={row.id} className={settingsUi.row + ' gap-2'}>
+            <span className="min-w-0 flex-1 truncate">{row.name}</span>
+            <button disabled={busy} type="button" className={settingsUi.secondaryButton} onClick={() => void run(async () => {
+              const blob = await readOfflineAudio(row.id);
+              if (!blob) throw new Error('Missing recording');
+              pauseForSleep();
+              setActive({ id: row.id, url: URL.createObjectURL(blob), name: row.name });
+            })}>Play</button>
+            <button disabled={busy} type="button" className={settingsUi.secondaryButton} onClick={() => {
+              if (!window.confirm('Remove this offline copy? Your original file is untouched.')) return;
+              void run(async () => { await removeOfflineAudio(row.id); if (active?.id === row.id) setActive(null); });
+            }}>Remove</button>
+          </div>)}
+        </section>
+      </div>
+    </div>
+  );
+}
