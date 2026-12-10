@@ -8,6 +8,10 @@ package com.convx.music.ui.screens.library
 import com.convx.music.ui.component.sf
 import com.convx.music.ui.component.SymbolIcon
 import android.content.Intent
+import android.widget.Toast
+import kotlinx.coroutines.launch
+import com.convx.music.ui.ios.compat.TextButton
+import com.convx.music.library.AndroidPlaylistPortability
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -138,6 +142,33 @@ fun LibraryPlaylistsScreen(
     val haptic = LocalHapticFeedback.current
 
     val coroutineScope = rememberCoroutineScope()
+    val portabilityContext = LocalContext.current
+    val portabilityDatabase = LocalDatabase.current.get()
+    var importingPortable by remember { mutableStateOf(false) }
+    val importPortable = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !importingPortable) {
+            importingPortable = true
+            coroutineScope.launch {
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        AndroidPlaylistPortability.importFile(portabilityContext, portabilityDatabase, uri)
+                    }
+                    when (result) {
+                        is com.convx.music.library.PortablePlaylistImportResult.Imported ->
+                            navController.navigate("local_playlist/${result.playlistId}")
+                        is com.convx.music.library.PortablePlaylistImportResult.Unmatched ->
+                            Toast.makeText(portabilityContext, portabilityContext.getString(R.string.breezze_playlist_unmatched, result.recordingIds.size), Toast.LENGTH_LONG).show()
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Toast.makeText(portabilityContext, R.string.breezze_playlist_import_failed, Toast.LENGTH_LONG).show()
+                } finally {
+                    importingPortable = false
+                }
+            }
+        }
+    }
 
     var viewType by rememberEnumPreference(PlaylistViewTypeKey, LibraryViewType.GRID)
     val (sortType, onSortTypeChange) = rememberEnumPreference(
@@ -277,6 +308,10 @@ fun LibraryPlaylistsScreen(
     }
 
     val headerContent = @Composable {
+        TextButton(
+            enabled = !importingPortable,
+            onClick = { importPortable.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+        ) { Text(stringResource(R.string.breezze_playlist_import)) }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = AppleTokens.Gutter),

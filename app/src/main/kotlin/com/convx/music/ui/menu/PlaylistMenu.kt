@@ -10,6 +10,12 @@ import com.convx.music.ui.component.SymbolIcon
 import com.convx.music.ui.component.menuBottomInset
 import com.convx.music.utils.reportException
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.convx.music.library.AndroidPlaylistPortability
+import com.convx.music.library.BreezzePlaylistCodec
+import com.convx.music.library.PortableRecording
+import com.convx.music.library.PortablePlaylist
 import android.content.res.Configuration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -174,6 +180,55 @@ fun PlaylistMenu(
     val downloads by downloadUtil.downloads.collectAsStateWithLifecycle()
     val downloadState = remember(songs, downloads) {
         combinedDownloadState(songs, downloads) { it.id }
+    }
+
+    var pendingPortableExport by remember { mutableStateOf<String?>(null) }
+    val exportPortable = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val payload = pendingPortableExport
+        pendingPortableExport = null
+        if (uri != null) {
+            coroutineScope.launch {
+                try {
+                    requireNotNull(payload)
+                    withContext(Dispatchers.IO) { AndroidPlaylistPortability.writeFile(context, uri, payload) }
+                    Toast.makeText(context, R.string.breezze_playlist_export_saved, Toast.LENGTH_SHORT).show()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Toast.makeText(context, R.string.breezze_playlist_export_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+    val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val payload = pendingPortableExport
+        pendingPortableExport = null
+        if (uri != null) {
+            coroutineScope.launch {
+                try {
+                    requireNotNull(payload)
+                    withContext(Dispatchers.IO) { AndroidPlaylistPortability.writeFile(context, uri, payload) }
+                    Toast.makeText(context, R.string.breezze_playlist_export_saved, Toast.LENGTH_SHORT).show()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Toast.makeText(context, R.string.breezze_playlist_export_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+    fun preparePortableExport(csv: Boolean) {
+        val tracks = songs.map { PortableRecording(it.id, it.title, it.artists.joinToString(", ") { artist -> artist.name }) }
+        try {
+            require(tracks.isNotEmpty() && tracks.size <= BreezzePlaylistCodec.MAX_TRACKS)
+            require(tracks.all { BreezzePlaylistCodec.validId(it.id) && it.title.isNotBlank() && it.artist.isNotBlank() })
+            pendingPortableExport = if (csv) BreezzePlaylistCodec.exportCsv(tracks)
+                else BreezzePlaylistCodec.exportJspf(PortablePlaylist(currentPlaylist.name, tracks))
+            if (csv) exportCsv.launch("playlist.csv") else exportPortable.launch("playlist.jspf")
+        } catch (_: Exception) {
+            pendingPortableExport = null
+            Toast.makeText(context, R.string.breezze_playlist_export_failed, Toast.LENGTH_LONG).show()
+        }
     }
 
     val editable = currentPlaylist.isEditable
@@ -496,6 +551,18 @@ fun PlaylistMenu(
         item {
             IosMenuGroup(
                 items = buildList {
+                    if (autoPlaylist != true && !isGuest && songs.isNotEmpty() && pendingPortableExport == null) {
+                        add(IosMenuItemData(
+                            title = { Text(stringResource(R.string.breezze_playlist_export_jspf)) },
+                            icon = { SymbolIcon(symbol = sf("square.and.arrow.up"), contentDescription = null) },
+                            onClick = { preparePortableExport(false) },
+                        ))
+                        add(IosMenuItemData(
+                            title = { Text(stringResource(R.string.breezze_playlist_export_csv)) },
+                            icon = { SymbolIcon(symbol = sf("square.and.arrow.up"), contentDescription = null) },
+                            onClick = { preparePortableExport(true) },
+                        ))
+                    }
                     if (editable && autoPlaylist != true && !isGuest) {
                         add(
                             IosMenuItemData(

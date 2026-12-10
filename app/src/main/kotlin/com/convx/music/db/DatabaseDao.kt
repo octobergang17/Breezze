@@ -1655,6 +1655,9 @@ interface DatabaseDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insert(album: AlbumEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    fun insertPortablePlaylist(playlist: PlaylistEntity)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insert(playlist: PlaylistEntity)
 
