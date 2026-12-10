@@ -126,6 +126,7 @@ def main():
         "public/brand/breezze-logo-black.png": "01bf04b351063ce0b1459a9f9e85945847172a33",
         "public/brand/breezze-brand-preview.png": brand_preview_png,
         "clients/kmp/desktopHost/src/main/resources/breezze-app-icon-1024.png": app_icon_png,
+        "clients/kmp/iosHost/Assets.xcassets/AppIcon.appiconset/breezze-app-icon-1024.png": app_icon_png,
         "upstream/bit_chord/Banner.png": brand_preview_png,
         "upstream/bit_chord/Logo.png": app_icon_png,
         "upstream/bit_chord/app/src/main/assets/Logo.svg": app_icon_svg,
