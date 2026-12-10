@@ -1,0 +1,84 @@
+"""Browser acceptance for the compiled Breezze web fallback, without live provider access."""
+import time
+from urllib.request import urlopen
+from urllib.error import URLError
+
+from playwright.sync_api import sync_playwright, expect
+
+BASE = "http://127.0.0.1:4173"
+for attempt in range(60):
+    try:
+        with urlopen(BASE, timeout=2) as response:
+            if response.status == 200:
+                break
+    except (URLError, TimeoutError):
+        time.sleep(1)
+else:
+    raise RuntimeError("Built application did not start")
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(headless=True)
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    # Settings are local; no credentials, third-party calls, or licensed streams are needed.
+    context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
+    page = context.new_page()
+    page.goto(BASE + "/settings", wait_until="domcontentloaded")
+    expect(page).to_have_title("Breezze")
+    expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
+    search = page.get_by_role("searchbox", name="Search settings")
+    search.fill("Playback")
+    expect(page.locator('a[href="/settings/playback"]')).to_be_visible()
+    expect(page.locator('a[href="/settings/appearance"]')).to_have_count(0)
+    search.fill("")
+    expect(page.locator('a[href="/settings/appearance"]')).to_be_visible()
+    page.locator('a[href="/settings/playback"]').click()
+    expect(page.get_by_role("heading", name="Playback", exact=True)).to_be_visible()
+    autoplay = page.locator("label").filter(has_text="AutoPlay").get_by_role("checkbox")
+    expect(autoplay).to_be_checked()
+    autoplay.focus()
+    autoplay.press("Space")
+    expect(autoplay).not_to_be_checked()
+    page.reload(wait_until="domcontentloaded")
+    expect(autoplay).not_to_be_checked(timeout=30000)
+    autoplay.focus()
+    autoplay.press("Space")
+    expect(autoplay).to_be_checked()
+    page.reload(wait_until="domcontentloaded")
+    expect(autoplay).to_be_checked(timeout=30000)
+    # A narrow browser must still render the same settings hierarchy.
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(BASE + "/settings", wait_until="domcontentloaded")
+    expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
+    expect(page.get_by_role("searchbox", name="Search settings")).to_be_visible()
+    page.goto(BASE + "/offline", wait_until="domcontentloaded")
+    expect(page.get_by_role("heading", name="Offline audio", exact=True)).to_be_visible(timeout=30000)
+    import io
+    import wave
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(2)
+        sound.setframerate(8000)
+        sound.writeframes(bytes(16000))
+    page.get_by_label("Import your audio files").set_input_files([
+        {"name": "unsupported.txt", "mimeType": "text/plain", "buffer": b"not audio"},
+        {"name": "offline-test.wav", "mimeType": "audio/wav", "buffer": buffer.getvalue()},
+    ])
+    expect(page.get_by_role("status").filter(has_text="1 of 2 files saved. 1 unsupported.")).to_be_visible(timeout=15000)
+    expect(page.get_by_text("1 tracks", exact=False)).to_be_visible()
+    expect(page.get_by_text("offline-test.wav", exact=True)).to_be_visible(timeout=15000)
+    page.evaluate("navigator.serviceWorker.ready")
+    page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60000)
+    context.set_offline(True)
+    page.reload(wait_until="domcontentloaded")
+    expect(page.get_by_text("offline-test.wav", exact=True)).to_be_visible(timeout=15000)
+    page.get_by_role("button", name="Play", exact=True).click()
+    expect(page.locator("audio[aria-label='Offline audio player']")).to_have_attribute("src", __import__("re").compile("^blob:"))
+    page.wait_for_function("document.querySelector('audio[aria-label=\\\"Offline audio player\\\"]').readyState >= 2")
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Remove", exact=True).click()
+    expect(page.get_by_text("No offline audio yet.", exact=True)).to_be_visible()
+    context.set_offline(False)
+    context.close()
+    browser.close()
+print("Chromium: Breezze settings navigation, search, persistent autoplay, narrow layout passed")

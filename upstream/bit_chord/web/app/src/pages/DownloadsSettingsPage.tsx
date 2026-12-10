@@ -1,4 +1,5 @@
 import { Download } from 'lucide-react';
+import { PrefetchLink } from '@/components/PrefetchLink';
 import { PageHeader } from '@/components/PageHeader';
 import { setDownloadSettings, useDownloadSettings, type DownloadQuality } from '@/playback/download';
 import { Select } from '@/components/Select';
@@ -27,6 +28,10 @@ export default function DownloadsSettingsPage() {
             <Select label="Download Quality" value={quality} options={QUALITIES} onChange={(value) => setDownloadSettings({ quality: value as DownloadQuality })} />
           </label>
         </section>
+        <section className={settingsUi.group + ' mt-4'}>
+          <PrefetchLink to="/offline" className={settingsUi.row + ' block'}>Manage offline audio</PrefetchLink>
+        </section>
+        <p className={settingsUi.footer}>No fixed quota for imported offline audio. Browser storage availability applies.</p>
       </div>
     </div>
   );
