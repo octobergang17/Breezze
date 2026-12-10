@@ -74,8 +74,8 @@
     <string name="v2_menu_share_lyrics">Partager les paroles</string>
     <string name="v2_route_more">Options audio…</string>
     <string name="v2_menu_more">Plus…</string>
-    <string name="save_downloads_to_music">Enregistrer les téléchargements dans le dossier Musique</string>
-    <string name="save_downloads_to_music_desc">Conserver également chaque téléchargement sous forme de fichier M4A dans votre dossier Musique, lisible dans n\'importe quelle application</string>
+    <string name="save_downloads_to_music">Exporter les téléchargements</string>
+    <string name="save_downloads_to_music_desc">Conserver une copie de chaque téléchargement dans Download/Breezze pour l\'ouvrir dans d\'autres applications</string>
     <string name="audio_quality_settings">Paramètres de qualité audio</string>
     <string name="queue_playing_next">À suivre</string>
     <string name="queue_playing_from">Depuis %1$s</string>
