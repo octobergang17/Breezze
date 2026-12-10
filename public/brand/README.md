@@ -1,0 +1,3 @@
+# Official Breezze brand assets
+
+These five SVG files are byte-for-byte matches of Metro's official brand pack supplied on 2026-12-10. Use the white symbol/wordmark on dark backgrounds and black on light backgrounds. The app icon uses the supplied original geometry and #050505 tile. Native resources can derive platform-specific versions from these originals. Generic functional icons and source attribution are not product branding. Do not ship Convx or BitChord logos, banners, launcher icons or brand promotions in Breezze. The original PNG variants still need to be imported and native packaging verified.
