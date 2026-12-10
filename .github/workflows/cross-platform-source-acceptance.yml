@@ -1,0 +1,146 @@
+name: Breezze cross-platform source acceptance
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop-core:
+    name: Shared core tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Test original Convx shared modules
+        shell: bash
+        run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :catalog-core:desktopTest :playback-core:desktopTest :account-core:desktopTest :shared:desktopTest :desktopHost:test :desktopHost:compileKotlin --no-configuration-cache --console=plain
+  desktop-media-runtime:
+    name: Desktop local media runtime (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Prepare virtual display and audio sink
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth pulseaudio pulseaudio-utils libgtk-3-0t64 libasound2t64 ffmpeg
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=breezze_test
+          pactl set-default-sink breezze_test
+      - name: Decode generated local audio and video without provider access
+        env:
+          BREEZZE_DESKTOP_MEDIA_TEST: '1'
+        run: |
+          export BREEZZE_VIDEO_FIXTURE="$RUNNER_TEMP/breezze-generated-video.mp4"
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 8 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart "$BREEZZE_VIDEO_FIXTURE"
+          xvfb-run -a bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :desktopHost:test --tests com.breezze.desktop.DesktopMediaRuntimeTest --no-configuration-cache --console=plain
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          report = Path("clients/kmp/desktopHost/build/test-results/test/TEST-com.breezze.desktop.DesktopMediaRuntimeTest.xml")
+          suite = ET.parse(report).getroot()
+          assert int(suite.attrib["tests"]) == 1
+          assert int(suite.attrib["skipped"]) == 0
+          assert int(suite.attrib["failures"]) == 0
+          assert int(suite.attrib["errors"]) == 0
+          PY
+  integration-contracts:
+    name: Persistence, provider and synchronization contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Test persistence, provider routing, local network media and group synchronization
+        run: >-
+          bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp
+          :playback-data:desktopTest :playback-presentation:desktopTest
+          :lyrics-data:desktopTest :modules-core:desktopTest :modules-runtime:desktopTest
+          :network-storage-transports:desktopTest :network-storage-presentation:desktopTest
+          :listen-together-core:desktopTest :library-core:desktopTest :library-data:desktopTest
+          :history-core:desktopTest :search-core:desktopTest
+          :catalog-presentation:desktopTest :innertube:desktopTest
+          --no-configuration-cache --console=plain
+  ios-simulator:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Build original Convx iOS framework
+        run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :shared:linkDebugFrameworkIosSimulatorArm64 --no-configuration-cache --console=plain
+      - run: brew install xcodegen
+      - name: Compile Breezze host with original UI controller
+        working-directory: clients/kmp/iosHost
+        run: |
+          xcodegen generate
+          xcodebuild -project Breezze.xcodeproj -scheme Breezze -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/breezze-ios-build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: Install and launch Breezze on an available iPhone simulator
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in reversed(list(d.items())) if ".iOS-" in k for x in v if x["name"].startswith("iPhone") and x.get("isAvailable")))')
+          xcrun simctl boot "$device" || xcrun simctl list devices booted | grep -F "$device"
+          xcrun simctl bootstatus "$device" -b
+          app="$RUNNER_TEMP/breezze-ios-build/Build/Products/Debug-iphonesimulator/Breezze.app"
+          test -d "$app"
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch "$device" com.breezze.app
+          sleep 10
+          # Require a live process after startup, not just a successful installation.
+          xcrun simctl spawn "$device" launchctl list | grep -F com.breezze.app
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/breezze-ios-launch.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breezze-ios-launch
+          path: ${{ runner.temp }}/breezze-ios-launch.png
+          if-no-files-found: error

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { pauseForSleep, usePlayer } from '@/state/player';
-import { listOfflineAudio, readOfflineAudio, removeOfflineAudio, saveOfflineAudio, supportsLocalAudio, type OfflineRecord } from '@/playback/offlineLibrary';
+import { listOfflineAudio, readOfflineAudio, removeOfflineAudio, saveOfflineMedia, localMediaKind, type OfflineRecord, type OfflineKind } from '@/playback/offlineLibrary';
 import { settingsUi } from './settingsStyles';
 
 function formatBytes(bytes: number): string {
@@ -12,9 +12,9 @@ export default function OfflineAudioPage() {
   const [rows, setRows] = useState<OfflineRecord[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [active, setActive] = useState<{ id: string; url: string; name: string } | null>(null);
+  const [active, setActive] = useState<{ id: string; url: string; name: string; kind: OfflineKind } | null>(null);
   const [storage, setStorage] = useState<StorageEstimate | null>(null);
-  const audio = useRef<HTMLAudioElement>(null);
+  const media = useRef<HTMLMediaElement | null>(null);
   const busyRef = useRef(false);
   async function refresh() {
     setRows(await listOfflineAudio());
@@ -27,7 +27,7 @@ export default function OfflineAudioPage() {
     return () => URL.revokeObjectURL(url);
   }, [active]);
   useEffect(() => usePlayer.subscribe((state) => {
-    if (['loading', 'playing', 'buffering'].includes(state.status)) audio.current?.pause();
+    if (['loading', 'playing', 'buffering'].includes(state.status)) media.current?.pause();
   }), []);
   async function run(task: () => Promise<void>) {
     if (busyRef.current) return;
@@ -46,7 +46,7 @@ export default function OfflineAudioPage() {
   }
   return (
     <div className={settingsUi.centered}>
-      <PageHeader title="Offline audio" back fallback="/settings/downloads" />
+      <PageHeader title="Offline media" back fallback="/settings/downloads" />
       <div className={settingsUi.body}>
         <section className={settingsUi.group}>
           <div className="p-4">
@@ -54,8 +54,8 @@ export default function OfflineAudioPage() {
             <p className={settingsUi.rowDetail}>{rows.length} tracks · {formatBytes(rows.reduce((sum, row) => sum + row.bytes, 0))} saved</p>
             {typeof storage?.quota === 'number' && typeof storage.usage === 'number' && <p className={settingsUi.rowDetail}>Estimated browser space available: {formatBytes(Math.max(0, storage.quota - storage.usage))}</p>}
             <label className="mt-4 block">
-              <span>Import your audio files</span>
-              <input aria-label="Import your audio files" type="file" accept="audio/*,.flac,.opus,.m4a,.aiff" multiple disabled={busy} className="mt-2 block w-full"
+              <span>Import your media files</span>
+              <input aria-label="Import your media files" type="file" accept="audio/*,video/*,.flac,.opus,.m4a,.aiff,.mp4,.m4v,.webm,.ogv,.mov" multiple disabled={busy} className="mt-2 block w-full"
                 onChange={(event) => {
                   const files = Array.from(event.currentTarget.files ?? []);
                   event.currentTarget.value = '';
@@ -65,8 +65,8 @@ export default function OfflineAudioPage() {
                     let failed = 0;
                     let full = false;
                     for (const file of files) {
-                      if (!supportsLocalAudio(file)) { unsupported++; continue; }
-                      try { await saveOfflineAudio(file); saved++; }
+                      if (!localMediaKind(file)) { unsupported++; continue; }
+                      try { await saveOfflineMedia(file); saved++; }
                       catch (error) {
                         failed++;
                         if (error instanceof DOMException && error.name === 'QuotaExceededError') {
@@ -95,17 +95,19 @@ export default function OfflineAudioPage() {
         {message && <p role="status" className={settingsUi.footer}>{message}</p>}
         {active && <section className={settingsUi.group + ' mt-4 p-4'}>
           <p>{active.name}</p>
-          <audio ref={audio} src={active.url} controls autoPlay className="mt-2 w-full" onPlay={pauseForSleep} aria-label="Offline audio player" />
+          {active.kind === 'video'
+            ? <video key={active.id} ref={(node) => { media.current = node; }} src={active.url} controls autoPlay playsInline className="mt-2 w-full max-h-[60vh] bg-black" onPlay={pauseForSleep} aria-label="Offline video player" />
+            : <audio key={active.id} ref={(node) => { media.current = node; }} src={active.url} controls autoPlay className="mt-2 w-full" onPlay={pauseForSleep} aria-label="Offline audio player" />}
         </section>}
         <section className={settingsUi.group + ' mt-4'}>
-          {!rows.length && <p className="p-4 text-secondary">No offline audio yet.</p>}
+          {!rows.length && <p className="p-4 text-secondary">No offline media yet.</p>}
           {rows.map((row) => <div key={row.id} className={settingsUi.row + ' gap-2'}>
-            <span className="min-w-0 flex-1 truncate">{row.name}</span>
+            <span className="min-w-0 flex-1 truncate">{row.name}</span><small className="text-secondary">{row.kind ?? 'audio'}</small>
             <button disabled={busy} type="button" className={settingsUi.secondaryButton} onClick={() => void run(async () => {
               const blob = await readOfflineAudio(row.id);
               if (!blob) throw new Error('Missing recording');
               pauseForSleep();
-              setActive({ id: row.id, url: URL.createObjectURL(blob), name: row.name });
+              setActive({ id: row.id, url: URL.createObjectURL(blob), name: row.name, kind: row.kind ?? 'audio' });
             })}>Play</button>
             <button disabled={busy} type="button" className={settingsUi.secondaryButton} onClick={() => {
               if (!window.confirm('Remove this offline copy? Your original file is untouched.')) return;

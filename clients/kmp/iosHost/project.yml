@@ -1,0 +1,23 @@
+name: Breezze
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Breezze:
+    type: application
+    platform: iOS
+    sources:
+      - BreezzeApp.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.breezze.app
+        PRODUCT_NAME: Breezze
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Breezze
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIBackgroundModes: audio
+        SWIFT_VERSION: "5.0"
+        BREEZZE_FRAMEWORK_DIR: "$(SRCROOT)/../shared/build/bin/iosSimulatorArm64/debugFramework"
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(BREEZZE_FRAMEWORK_DIR)"
+        OTHER_LDFLAGS: "$(inherited) -framework ConvxShared"

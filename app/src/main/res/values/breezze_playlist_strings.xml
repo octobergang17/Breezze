@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="breezze_playlist_import">Import Breezze playlist</string>
+    <string name="breezze_playlist_unmatched">%1$d recordings are missing from this library. Nothing was imported.</string>
+    <string name="breezze_playlist_import_failed">Could not import this playlist file.</string>
+    <string name="breezze_playlist_export_jspf">Export playlist (JSPF)</string>
+    <string name="breezze_playlist_export_csv">Export playlist (CSV)</string>
+    <string name="breezze_playlist_export_saved">Playlist metadata exported.</string>
+    <string name="breezze_playlist_export_failed">Could not export this playlist. Check supported recording IDs and the 1,000-track limit.</string>
+</resources>

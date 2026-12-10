@@ -1,25 +1,22 @@
-# Breezze security and vulnerability disclosure
+# Security Policy
 
-**Status:** Pre-release V8 foundation. No publicly supported stable versions
-or production service are advertised. The app remains under a release freeze.
+## Supported Versions
 
-## Report a security issue
+Only the latest release (and the current nightly/beta build) are supported with security fixes. Older versions won't receive backports — please update before reporting an issue.
 
-Use the repository's **Security → Report a vulnerability** option, if enabled,
-to submit a private GitHub security advisory. Avoid posting credentials,
-authentication tokens, signed streaming URLs or exploitable details publicly.
+## Reporting a Vulnerability
 
-## Trust boundaries
+Please **do not** open a public GitHub issue for security vulnerabilities.
 
-- The Python music gateway is **loopback-only in development** and does not
-  authenticate clients. Never bind it to a public interface without HTTPS,
-  authentication, rate limits and a separate provider-policy review.
-- The gateway handles metadata and permitted playback descriptors only.
-  Do not deploy it as an open proxy, downloader, media cache or DRM service.
-- Signed media URLs and authentication material must not enter logging,
-  analytics, browser/local/cloud history storage or GitHub commits.
-- Optional user metadata synchronization must use per-user authorization and
-  row-level security; SQL scripts are code proposals, **not applied schemas**.
-- No ad/subscription billing integration is planned.
-- Keep `.env`, certificates, private keys and signing identities out of source.
-- Security and native OS-media reviews are mandatory before releasing.
+Instead, report it privately via [GitHub Security Advisories](https://github.com/cosmictaserdev-creator/Convx/security/advisories/new) for this repo, or reach out on [Discord](https://discord.gg/Ejeb4cmzfd) to arrange a private disclosure.
+
+Include:
+- A description of the vulnerability and its impact.
+- Steps to reproduce (a minimal repro is enough).
+- The app version/build you tested on.
+
+We'll acknowledge reports within a few days and aim to ship a fix before any public disclosure.
+
+## Scope
+
+This covers the Convx Android app and the code in this repository. It does not cover the third-party services the app talks to (YouTube Music, Apple Music, Discord, Last.fm, etc.) — report issues in those to their respective owners.

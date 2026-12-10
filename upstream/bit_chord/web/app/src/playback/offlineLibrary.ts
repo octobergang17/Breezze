@@ -1,5 +1,7 @@
 /** Browser-owned offline media. Only explicit local file imports; no provider requests. */
+export type OfflineKind = 'audio' | 'video';
 export interface OfflineRecord {
+  kind?: OfflineKind; // Existing audio records predate this field.
   id: string;
   name: string;
   bytes: number;
@@ -36,11 +38,23 @@ export function supportsLocalAudio(file: File): boolean {
     && (!file.type || file.type.startsWith('audio/') || file.type === 'application/octet-stream');
 }
 
+export function localMediaKind(file: File): OfflineKind | null {
+  if (file.size > 0 && /\.(mp4|m4v|webm|ogv|mov)$/i.test(file.name)
+    && (file.type.startsWith('video/') || (!file.type && !/\.webm$/i.test(file.name)) || (file.type === 'application/octet-stream' && !/\.webm$/i.test(file.name)))) return 'video';
+  return supportsLocalAudio(file) ? 'audio' : null;
+}
+
 export async function saveOfflineAudio(file: File): Promise<void> {
   if (!supportsLocalAudio(file)) throw new Error('Choose a supported audio file.');
+  return saveOfflineMedia(file);
+}
+
+export async function saveOfflineMedia(file: File): Promise<void> {
+  const kind = localMediaKind(file);
+  if (!kind) throw new Error('Choose a supported audio or video file.');
   // The browser's real quota, not an app-level byte or track cap, controls the transaction.
   await operation('readwrite', (store) => store.add({
-    id: crypto.randomUUID(), name: file.name, bytes: file.size, createdAt: Date.now(), file,
+    id: crypto.randomUUID(), name: file.name, bytes: file.size, createdAt: Date.now(), kind, file,
   } satisfies StoredAudio));
 }
 
@@ -54,8 +68,8 @@ export async function listOfflineAudio(): Promise<OfflineRecord[]> {
       cursor.onsuccess = () => {
         const item = cursor.result;
         if (!item) return;
-        const { id, name, bytes, createdAt } = item.value as StoredAudio;
-        rows.push({ id, name, bytes, createdAt });
+        const { id, name, bytes, createdAt, kind } = item.value as StoredAudio;
+        rows.push({ id, name, bytes, createdAt, kind: kind ?? 'audio' });
         item.continue();
       };
       tx.oncomplete = () => resolve(rows.sort((a, b) => b.createdAt - a.createdAt));

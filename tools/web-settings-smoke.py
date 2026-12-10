@@ -51,16 +51,19 @@ with sync_playwright() as p:
     expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
     expect(page.get_by_role("searchbox", name="Search settings")).to_be_visible()
     page.goto(BASE + "/offline", wait_until="domcontentloaded")
-    expect(page.get_by_role("heading", name="Offline audio", exact=True)).to_be_visible(timeout=30000)
+    expect(page.get_by_role("heading", name="Offline media", exact=True)).to_be_visible(timeout=30000)
     import io
+    import math
+    import struct
     import wave
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as sound:
         sound.setnchannels(1)
         sound.setsampwidth(2)
-        sound.setframerate(8000)
-        sound.writeframes(bytes(16000))
-    page.get_by_label("Import your audio files").set_input_files([
+        sound.setframerate(16000)
+        # Four seconds of deterministic, non-silent 440 Hz PCM, no external media.
+        sound.writeframes(b"".join(struct.pack("<h", int(8192 * math.sin(2 * math.pi * 440 * n / 16000))) for n in range(64000)))
+    page.get_by_label("Import your media files").set_input_files([
         {"name": "unsupported.txt", "mimeType": "text/plain", "buffer": b"not audio"},
         {"name": "offline-test.wav", "mimeType": "audio/wav", "buffer": buffer.getvalue()},
     ])
@@ -75,10 +78,31 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Play", exact=True).click()
     expect(page.locator("audio[aria-label='Offline audio player']")).to_have_attribute("src", __import__("re").compile("^blob:"))
     page.wait_for_function("document.querySelector('audio[aria-label=\\\"Offline audio player\\\"]').readyState >= 2")
+    # Decoder readiness alone does not prove playback; require the clock to advance offline.
+    page.wait_for_function("""() => {
+        const audio = document.querySelector('audio[aria-label="Offline audio player"]');
+        return audio && !audio.paused && !audio.error && audio.duration >= 3.9 && audio.currentTime >= 0.5;
+    }""", timeout=15000)
     page.on("dialog", lambda dialog: dialog.accept())
     page.get_by_role("button", name="Remove", exact=True).click()
-    expect(page.get_by_text("No offline audio yet.", exact=True)).to_be_visible()
+    expect(page.get_by_text("No offline media yet.", exact=True)).to_be_visible()
+    context.set_offline(False)
+    import os
+    from pathlib import Path
+    fixture = Path(os.environ["BREEZZE_OFFLINE_VIDEO_FIXTURE"])
+    page.get_by_label("Import your media files").set_input_files(str(fixture))
+    expect(page.get_by_role("status").filter(has_text="1 of 1 files saved.")).to_be_visible(timeout=15000)
+    context.set_offline(True)
+    page.reload(wait_until="domcontentloaded")
+    expect(page.get_by_text(fixture.name, exact=True)).to_be_visible(timeout=15000)
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function("""() => {
+        const v = document.querySelector('video[aria-label="Offline video player"]');
+        return v && !v.paused && !v.error && v.videoWidth > 0 && v.currentTime >= 0.5;
+    }""", timeout=20000)
+    page.get_by_role("button", name="Remove", exact=True).click()
+    expect(page.get_by_text("No offline media yet.", exact=True)).to_be_visible()
     context.set_offline(False)
     context.close()
     browser.close()
-print("Chromium: Breezze settings navigation, search, persistent autoplay, narrow layout passed")
+print("Chromium: Breezze settings navigation, search, persistent autoplay, narrow layout, offline non-silent playback progress and deletion passed")

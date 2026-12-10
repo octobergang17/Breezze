@@ -29,9 +29,9 @@ export default function DownloadsSettingsPage() {
           </label>
         </section>
         <section className={settingsUi.group + ' mt-4'}>
-          <PrefetchLink to="/offline" className={settingsUi.row + ' block'}>Manage offline audio</PrefetchLink>
+          <PrefetchLink to="/offline" className={settingsUi.row + ' block'}>Manage offline media</PrefetchLink>
         </section>
-        <p className={settingsUi.footer}>No fixed quota for imported offline audio. Browser storage availability applies.</p>
+        <p className={settingsUi.footer}>No fixed quota for imported offline media. Browser storage availability applies.</p>
       </div>
     </div>
   );
