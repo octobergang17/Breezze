@@ -32,6 +32,7 @@ const DEFAULT_INTERVAL_SEC = 300;
 const MIN_INTERVAL_SEC = 60;
 const MAX_INTERVAL_SEC = 3600;
 const REQUEST_TIMEOUT_MS = 15_000;
+type PresenceSession = { id?: string; controller: AbortController };
 
 function installId(): string {
   try {
@@ -53,7 +54,7 @@ export function startLivePresence(): () => void {
   // The desktop app sends its requests without an Origin, as the phone does
   // (web/desktop/src/main.ts), and the server takes "browser" only with one.
   const platform = desktop ? 'pc' : 'browser';
-  let session: { id: string; controller: AbortController } | undefined;
+  let session: PresenceSession | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pageOpen = true;
 
@@ -104,15 +105,27 @@ export function startLivePresence(): () => void {
     session = undefined;
     controller.abort();
     // The server may already have received an aborted heartbeat. Ask it to remove the ID.
-    void send(id, false).catch(() => { /* the server expires unreachable sessions */ });
+    if (id) void send(id, false).catch(() => { /* the server expires unreachable sessions */ });
   };
 
   const synchronize = () => {
     if (!pageOpen || !usePresenceSettings.getState().enabled) {
       stop();
     } else if (!session) {
-      session = { id: installId(), controller: new AbortController() };
-      void loop(session.id, session.controller.signal, DEFAULT_INTERVAL_SEC);
+      const active: PresenceSession = { controller: new AbortController() };
+      session = active;
+      const { signal } = active.controller;
+      const begin = () => {
+        if (signal.aborted || !usePresenceSettings.getState().enabled) return;
+        active.id = installId();
+        void loop(active.id, signal, DEFAULT_INTERVAL_SEC);
+      };
+      // Concurrent first opt-ins must not race to assign the shared installation ID.
+      if (navigator.locks) {
+        void navigator.locks.request(ID_KEY, { signal }, begin).catch(() => begin());
+      } else {
+        begin();
+      }
     }
   };
   const onPageHide = () => {

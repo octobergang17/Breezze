@@ -18,7 +18,16 @@
         font: 1rem system-ui, sans-serif;
         text-align: center;
       }
-      #breezze-launch img { width: clamp(3rem, 12vmin, 5rem); height: auto; }
+      #breezze-launch img { width: 72px; height: auto; }
+      @media (min-width: 768px) {
+        #breezze-launch img { width: 88px; }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #breezze-launch img { animation: breezze-mark-in 180ms ease-out; }
+        @keyframes breezze-mark-in {
+          from { opacity: 0; transform: scale(0.96); }
+        }
+      }
       #breezze-launch-recovery { display: none; }
       #breezze-launch[data-failed] #breezze-launch-recovery,
       #breezze-launch[data-slow] #breezze-launch-recovery { display: block; }

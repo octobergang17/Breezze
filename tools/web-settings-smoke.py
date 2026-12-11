@@ -52,7 +52,7 @@ def check_presence_consent(browser):
         assert not requests
         assert first.evaluate("localStorage.getItem('breezze:presence-id')") is None
 
-        with first.expect_response(presence_open, timeout=10000):
+        with first.expect_response(presence_open, timeout=10000), second.expect_response(presence_open, timeout=10000):
             consent(first).press("Space")
         expect(consent(second)).to_be_checked()
         with second.expect_response(presence_open, timeout=10000) as opened:
@@ -64,8 +64,11 @@ def check_presence_consent(browser):
         with first.expect_response(presence_closed, timeout=10000), second.expect_response(presence_closed, timeout=10000):
             consent(second).press("Space")
         expect(consent(first)).not_to_be_checked()
+        opens_before_reload = sum(request["open"] for request in requests)
         first.reload(wait_until="domcontentloaded")
         expect(consent(first)).not_to_be_checked()
+        assert sum(request["open"] for request in requests) == opens_before_reload
+        assert {request["id"] for request in requests} == {payload["id"]}
         assert requests[-1] == {"id": payload["id"], "platform": "browser", "open": False}
     finally:
         context.close()
@@ -86,7 +89,19 @@ with sync_playwright() as p:
     check_presence_consent(browser)
     print("Chromium: Breezze presence is opt-in, persists, and revokes across tabs")
     launch_context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
-    launch_context.add_init_script("localStorage.setItem('bitchord:theme', 'light')")
+    launch_context.add_init_script("""(() => {
+        localStorage.setItem('bitchord:theme', 'light');
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, options) {
+            if (this.id === 'breezze-launch') {
+                window.breezzeLaunchFade = {
+                    duration: options.duration,
+                    appMounted: !!document.querySelector('#root > *'),
+                };
+            }
+            return animate.call(this, frames, options);
+        };
+    })()""")
     launch_context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
     entry_script = re.compile(r"/assets/index-[^/]+\.js$")
     held_modules = []
@@ -98,17 +113,42 @@ with sync_playwright() as p:
     assert launch_page.locator("html").evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(0, 0, 0)"
     mark = launch.locator("img")
     expect(mark).to_have_attribute("src", "/breezze-symbol-white.svg")
+    expect(mark).to_have_css("animation-duration", "0.18s")
     launch_page.wait_for_function("document.querySelector('#breezze-launch img')?.naturalWidth === 222")
-    for width, height in [(390, 844), (1280, 800)]:
+    expect(mark).to_have_css("opacity", "1")
+    for width, height, mark_width in [(390, 844, 72), (1280, 800, 88)]:
         launch_page.set_viewport_size({"width": width, "height": height})
         box = mark.bounding_box()
+        assert abs(box['width'] - mark_width) < 1
         assert abs(box['x'] + box['width'] / 2 - width / 2) < 1
         assert abs(box['y'] + box['height'] / 2 - height / 2) < 1
         assert abs(box['width'] / box['height'] - 222 / 363) < 0.01
+        if output := os.environ.get("BREEZZE_LAUNCH_SCREENSHOT_DIR"):
+            launch.screenshot(path=Path(output) / f"web-cold-start-{width}.png")
     expect(launch.get_by_role("link", name="Retry")).to_be_hidden()
     assert len(held_modules) == 1
+    held_modules.pop().continue_()
+    expect(launch_page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
+    expect(launch).to_have_count(0)
+    assert launch_page.evaluate("window.breezzeLaunchFade") == {"duration": 160, "appMounted": True}
+
+    launch_page.emulate_media(reduced_motion="reduce")
+    launch_page.goto(BASE + "/settings", wait_until="commit")
+    expect(mark).to_have_css("animation-name", "none")
+    expect(mark).to_have_css("opacity", "1")
+    launch_page.wait_for_function("document.querySelector('#breezze-launch img')?.naturalWidth === 222")
+    assert len(held_modules) == 1
+    held_modules.pop().continue_()
+    expect(launch_page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
+    expect(launch).to_have_count(0)
+    assert launch_page.evaluate("window.breezzeLaunchFade === undefined")
+
+    launch_page.clock.install()
+    launch_page.goto(BASE, wait_until="commit")
+    expect(mark).to_be_visible()
     # A stalled module must offer retry even before a network error arrives.
-    expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible(timeout=40000)
+    launch_page.clock.fast_forward(30000)
+    expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible()
     expect(launch.get_by_role("link", name="Retry")).to_be_visible()
     held_modules[0].abort()
     expect(launch.get_by_role("alert").get_by_text("Breezze couldn’t start.", exact=True)).to_be_visible()
@@ -118,7 +158,7 @@ with sync_playwright() as p:
     expect(launch).to_have_count(0)
     expect(launch_page.locator("html")).to_have_attribute("data-theme", "light")
     launch_context.close()
-    print("Chromium: Breezze OLED launch, official mark, stalled startup recovery, module failure, and light theme handoff passed")
+    print("Chromium: Breezze OLED launch sizes, animation, reduced motion, recovery, and light theme handoff passed")
 
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     # Settings are local; no credentials, third-party calls, or licensed streams are needed.
