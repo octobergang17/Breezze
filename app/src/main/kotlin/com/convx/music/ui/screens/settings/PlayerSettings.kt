@@ -28,6 +28,7 @@ import com.convx.music.constants.AudioQuality
 import com.convx.music.constants.AudioQualityKey
 import com.convx.music.constants.AutoDjMixingEnabledKey
 import com.convx.music.constants.AutoDownloadOnLikeKey
+import com.convx.music.constants.UnmeteredDownloadsKey
 import com.convx.music.constants.AutoSkipNextOnErrorKey
 import com.convx.music.constants.CrossfadeEnabledKey
 import com.convx.music.constants.EnableGoogleCastKey
@@ -82,6 +83,10 @@ fun PlayerSettings(
         defaultValue = true
     )
 
+    val (unmeteredDownloads, onUnmeteredDownloadsChange) = rememberPreference(
+        UnmeteredDownloadsKey,
+        defaultValue = true
+    )
     val (autoDownloadOnLike, onAutoDownloadOnLikeChange) = rememberPreference(
         AutoDownloadOnLikeKey,
         defaultValue = false
@@ -310,6 +315,18 @@ fun PlayerSettings(
                 IosSettingsGroup(
                     title = "Downloads",
                     items = listOf(
+                        IosSettingsItem(
+                            icon = painterResource(R.drawable.download),
+                            title = { Text(stringResource(R.string.breezze_unmetered_downloads)) },
+                            description = { Text(stringResource(R.string.breezze_unmetered_downloads_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = unmeteredDownloads,
+                                    onCheckedChange = onUnmeteredDownloadsChange
+                                )
+                            },
+                            onClick = { onUnmeteredDownloadsChange(!unmeteredDownloads) }
+                        ),
                         IosSettingsItem(
                             icon = painterResource(R.drawable.download),
                             title = { Text(stringResource(R.string.auto_download_on_like)) },
