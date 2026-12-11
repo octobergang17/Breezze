@@ -43,6 +43,7 @@ import com.convx.music.constants.TidalQualityKey
 import com.convx.music.utils.tidal.TidalService
 import com.convx.music.utils.tidal.TidalTrack
 import com.music.spine.ModuleManager
+import com.convx.music.modules.matchesRecordingIdentity
 import org.json.JSONArray
 import com.convx.music.utils.cipher.CipherDeobfuscator
 import com.convx.music.utils.YTPlayerUtils.MAIN_CLIENT
@@ -89,23 +90,10 @@ private fun isMatchingTidalCandidate(
     wantedArtists: List<String>,
     wantedDuration: Int?,
 ): Boolean {
-    val candidateTitle = candidate.title.lowercase(java.util.Locale.US)
-    val candidateArtists = candidate.artistNames.map { it.lowercase(java.util.Locale.US) }
-    val titleMatches = candidateTitle.contains(wantedTitle) || wantedTitle.contains(candidateTitle)
-    val artistMatches = wantedArtists.isEmpty() || wantedArtists.any { wantedArtist ->
-        candidateArtists.any { candidateArtist ->
-            candidateArtist.contains(wantedArtist) || wantedArtist.contains(candidateArtist)
-        }
-    }
-
-    // Require an exact title match when duration is unavailable, avoiding loose substring matches.
-    val durationMatches = if (wantedDuration != null && candidate.duration != null) {
-        kotlin.math.abs(candidate.duration - wantedDuration) <= 10
-    } else {
-        candidateTitle == wantedTitle
-    }
-
-    return titleMatches && artistMatches && durationMatches
+    return matchesRecordingIdentity(
+        wantedTitle, wantedArtists, wantedDuration?.toLong()?.times(1_000L),
+        candidate.title, candidate.artistNames, candidate.duration,
+    )
 }
 
 private fun isAgeRestrictedStatus(status: String): Boolean =
@@ -701,27 +689,11 @@ object YTPlayerUtils {
         wantedArtists: List<String>,
         wantedDurationSec: Int?,
     ): Boolean {
-        val candidateTitle = candidate.title.lowercase(java.util.Locale.US)
-        val candidateArtists = candidate.moreInfo.artistMap.primaryArtists.map {
-            it.name.lowercase(java.util.Locale.US)
-        }
-
-        val titleMatches = candidateTitle.contains(wantedTitle) || wantedTitle.contains(candidateTitle)
-        val artistMatches = wantedArtists.isEmpty() || wantedArtists.any { wantedArtist ->
-            candidateArtists.any { candidateArtist ->
-                candidateArtist.contains(wantedArtist) || wantedArtist.contains(candidateArtist)
-            }
-        }
-
-        // Require an exact title match when duration is unavailable, avoiding loose substring matches.
-        val candidateDurationSec = candidate.moreInfo.duration.toIntOrNull()
-        val durationMatches = if (wantedDurationSec != null && candidateDurationSec != null) {
-            kotlin.math.abs(candidateDurationSec - wantedDurationSec) <= 10
-        } else {
-            candidateTitle == wantedTitle
-        }
-
-        return titleMatches && artistMatches && durationMatches
+        return matchesRecordingIdentity(
+            wantedTitle, wantedArtists, wantedDurationSec?.toLong()?.times(1_000L),
+            candidate.title, candidate.moreInfo.artistMap.primaryArtists.map { it.name },
+            candidate.moreInfo.duration.toIntOrNull(),
+        )
     }
 
     private suspend fun findBestSaavnMatch(
