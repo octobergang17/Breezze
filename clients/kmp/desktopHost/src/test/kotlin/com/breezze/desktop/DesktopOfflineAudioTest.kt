@@ -11,7 +11,10 @@ class DesktopOfflineAudioTest {
             val original = folder.resolve("song.wav")
             Files.write(original, byteArrayOf(1))
             val library = DesktopOfflineAudio(folder.resolve("library"))
-            repeat(201) { library.importFile(original) }
+            repeat(201) { index ->
+                Files.write(original, byteArrayOf(index.toByte(), (index shr 8).toByte()))
+                library.importFile(original)
+            }
             assertEquals(201, library.list().size)
         } finally { folder.toFile().deleteRecursively() }
     }
@@ -29,8 +32,44 @@ class DesktopOfflineAudioTest {
             library.importFile(original)
             assertEquals(1, library.list().size)
             freeBytes = 0L
+            Files.write(original, byteArrayOf(4, 5, 6))
             assertFails { library.importFile(original) }
             assertEquals(1, library.list().size)
+        } finally { folder.toFile().deleteRecursively() }
+    }
+
+    @Test fun identicalImportReusesExistingCopyEvenWithoutFreeSpace() {
+        val folder = Files.createTempDirectory("breezze-offline-dedup")
+        try {
+            val original = folder.resolve("song.wav")
+            val another = Files.createDirectories(folder.resolve("other")).resolve("song.wav")
+            Files.write(original, byteArrayOf(1, 2, 3))
+            Files.write(another, byteArrayOf(1, 2, 3))
+            var freeBytes = 3L
+            val root = folder.resolve("library")
+            val saved = DesktopOfflineAudio(root) { freeBytes }.importFile(original)
+            freeBytes = 0L
+            val reopened = DesktopOfflineAudio(root) { freeBytes }
+            assertEquals(saved, reopened.importFile(original))
+            assertEquals(saved, reopened.importFile(another))
+            assertEquals(listOf(saved), reopened.list())
+            Files.list(root).use { assertEquals(1L, it.count()) }
+        } finally { folder.toFile().deleteRecursively() }
+    }
+
+    @Test fun sameNameAndSizeButDifferentContentIsNotDeduplicated() {
+        val folder = Files.createTempDirectory("breezze-offline-distinct")
+        try {
+            val original = folder.resolve("song.wav")
+            val library = DesktopOfflineAudio(folder.resolve("library"))
+            Files.write(original, byteArrayOf(1, 2, 3))
+            val first = library.importFile(original)
+            Files.write(original, byteArrayOf(1, 2, 4))
+            val second = library.importFile(original)
+            assertNotEquals(first.id, second.id)
+            assertEquals(setOf(first, second), library.list().toSet())
+            assertContentEquals(byteArrayOf(1, 2, 3), Files.readAllBytes(java.nio.file.Path.of(URI(assertNotNull(library.resolve(first)).url))))
+            assertContentEquals(byteArrayOf(1, 2, 4), Files.readAllBytes(java.nio.file.Path.of(URI(assertNotNull(library.resolve(second)).url))))
         } finally { folder.toFile().deleteRecursively() }
     }
 
@@ -47,6 +86,39 @@ class DesktopOfflineAudioTest {
             assertFailsWith<IllegalArgumentException> { library.importFile(original) }
             assertTrue(library.list().isEmpty())
             Files.list(root).use { assertEquals(0L, it.count()) }
+        } finally { folder.toFile().deleteRecursively() }
+    }
+
+    @Test fun sameLengthRewriteWithRestoredTimestampCannotPublishAnOfflineCopy() {
+        val folder = Files.createTempDirectory("breezze-offline-rewrite")
+        try {
+            val original = folder.resolve("song.wav")
+            Files.write(original, byteArrayOf(1, 2, 3))
+            val timestamp = Files.getLastModifiedTime(original)
+            val root = folder.resolve("library")
+            val library = DesktopOfflineAudio(root) {
+                Files.write(original, byteArrayOf(4, 5, 6))
+                Files.setLastModifiedTime(original, timestamp)
+                100L
+            }
+            assertFailsWith<IllegalArgumentException> { library.importFile(original) }
+            assertTrue(library.list().isEmpty())
+            Files.list(root).use { assertEquals(0L, it.count()) }
+            assertContentEquals(byteArrayOf(4, 5, 6), Files.readAllBytes(original))
+        } finally { folder.toFile().deleteRecursively() }
+    }
+
+    @Test fun contentVerificationHandlesMultipleBuffersAndReusesIdenticalCopy() {
+        val folder = Files.createTempDirectory("breezze-offline-multi-buffer")
+        try {
+            val original = folder.resolve("song.wav")
+            val bytes = ByteArray(200_003) { (it % 251).toByte() }
+            Files.write(original, bytes)
+            val library = DesktopOfflineAudio(folder.resolve("library"))
+            val track = library.importFile(original)
+            assertContentEquals(bytes, Files.readAllBytes(java.nio.file.Path.of(URI(assertNotNull(library.resolve(track)).url))))
+            assertEquals(track, library.importFile(original))
+            assertEquals(listOf(track), library.list())
         } finally { folder.toFile().deleteRecursively() }
     }
 

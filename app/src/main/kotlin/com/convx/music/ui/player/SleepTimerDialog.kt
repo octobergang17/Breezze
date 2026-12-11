@@ -22,7 +22,7 @@ import com.convx.music.ui.ios.compat.AppTheme
 import com.convx.music.ui.ios.compat.Icon
 import com.convx.music.ui.ios.compat.Text
 import com.convx.music.ui.ios.compat.TextButton
-import kotlin.math.roundToInt
+import com.convx.music.playback.SleepTimerChoices
 
 @Composable
 fun SleepTimerDialog(
@@ -32,6 +32,7 @@ fun SleepTimerDialog(
     onEndOfSong: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val minutes = SleepTimerChoices.normalize(sleepTimerValue)
     AlertDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
         onDismissRequest = onDismiss,
@@ -41,7 +42,7 @@ fun SleepTimerDialog(
         title = { Text(stringResource(R.string.sleep_timer)) },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(sleepTimerValue.roundToInt()) },
+                onClick = { onConfirm(minutes) },
             ) {
                 Text(stringResource(android.R.string.ok))
             }
@@ -58,17 +59,17 @@ fun SleepTimerDialog(
                 Text(
                     text = pluralStringResource(
                         R.plurals.minute,
-                        sleepTimerValue.roundToInt(),
-                        sleepTimerValue.roundToInt()
+                        minutes,
+                        minutes
                     ),
                     style = AppTheme.typography.bodyLarge,
                 )
 
                 Slider(
-                    value = sleepTimerValue,
-                    onValueChange = onSleepTimerValueChange,
-                    valueRange = 5f..120f,
-                    steps = (120 - 5) / 5 - 1,
+                    value = SleepTimerChoices.fractionOf(minutes),
+                    onValueChange = { onSleepTimerValueChange(SleepTimerChoices.minutesAt(it).toFloat()) },
+                    valueRange = 0f..1f,
+                    steps = SleepTimerChoices.MAX_MINUTES / SleepTimerChoices.STEP_MINUTES - 2,
                 )
 
                 OutlinedIconButton(
