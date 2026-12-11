@@ -4,40 +4,30 @@ Cloudflare Worker + Durable Objects. One Durable Object per room code; that
 object owns membership, host, playback position and the queue, so there is
 never a second server with a different opinion about the same room.
 
-## Deploy
+## Local acceptance
 
 ```bash
-npm install
-npx wrangler login      # browser auth, no card asked
-npx wrangler deploy
+npm ci
+npm run typecheck
+WRANGLER_SEND_METRICS=false npm run dev -- --local --ip 127.0.0.1 --port 8787
 ```
 
-You get `https://convx-sync.<subdomain>.workers.dev`. Put
-`wss://convx-sync.<subdomain>.workers.dev` into the app under
-**Settings → Integrations → Listen Together → custom server URL**.
-
-Check it is alive:
+Run this against a fresh local instance in a second terminal:
 
 ```bash
-curl https://convx-sync.<subdomain>.workers.dev/health   # {"ok":true}
+node test-protocol.mjs http://127.0.0.1:8787 --check-local-quota
 ```
 
-Watch live logs while testing:
+## Hosted acceptance
 
-```bash
-npx wrangler tail
-```
+Use the approved Cloudflare account, Worker name and Breezze-owned hostname.
+Verify the active revision and both Durable Object bindings before changing the
+Android endpoint. Renaming an existing Worker creates a separate room namespace
+and requires a migration or a deliberate drain of its active rooms.
 
-## Billing
-
-Free plan needs no card. If you stay on it there is no payment method on file,
-so exceeding the daily request allowance rejects requests — it never produces a
-bill. That is the main reason to prefer this over a VM.
-
-**Verify before relying on it:** whether SQLite-backed Durable Objects are still
-included on the Workers Free plan (dashboard → Workers & Pages → Plans). The
-`wrangler.toml` here uses `new_sqlite_classes` for that reason. If DO has moved
-to paid-only, the same design ports to Deno Deploy + Deno KV with no card.
+Check `/health` over HTTPS, then run `node test-protocol.mjs` against the same
+approved HTTPS origin for the WSS room test. `/health` measures router
+liveness. The protocol test exercises the room storage and socket bindings.
 
 ## Config
 
@@ -53,7 +43,10 @@ to paid-only, the same design ports to Deno Deploy + Deno KV with no card.
 
 - `POST /api/rooms` → `{ "room_code": "ABC123" }` — allocates a room
 - `GET /room/<CODE>` with `Upgrade: websocket` → joins that room's DO
-- `GET /health`
+- `GET /health` checks router liveness
+
+Room creation and socket upgrades have independent per-client budgets.
+Quota-store failures return 503 and room creation respects the guard decision.
 
 The client must call `POST /api/rooms` before opening the socket for a new
 room, because the Worker has to know the code to pick a Durable Object and at
@@ -106,19 +99,6 @@ timeout all share one alarm; `rescheduleAlarm()` always arms the earliest.
 | Last member leaves | `storage.deleteAll()`, no leak |
 | Abandoned room | TTL closes it, warning at T-10min |
 | Room full | `join_rejected` with reason |
-
-## No domain needed
-
-`*.workers.dev` is free and comes with TLS, so `wss://` works with nothing
-bought. The only thing a domain would add here is zone-level features — WAF
-rate-limiting rules, firewall rules, per-zone analytics. Rate limiting is
-handled in code instead (`src/guard.ts`), so none of that is required.
-
-Two minor tradeoffs of staying on `workers.dev`: the hostname is long, and a
-few corporate/ISP filters block the whole `workers.dev` domain because it has
-been abused for phishing. Neither matters much for a music app. If you add a
-domain later you can serve both hostnames at once, so existing users' saved
-server URLs keep working.
 
 ## Not done yet
 
