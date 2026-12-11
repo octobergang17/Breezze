@@ -187,6 +187,8 @@ jobs:
           for attempt in $(seq 1 60); do
             if grep -qF 'BREEZZE_LOCAL_MEDIA_VIDEO_READY' "$diagnostics/probe.stdout" 2>/dev/null && [ ! -f "$diagnostics/local-video.png" ]; then
               xcrun simctl io "$device" screenshot "$diagnostics/local-video.png"
+              sleep 0.4
+              xcrun simctl io "$device" screenshot "$diagnostics/local-video-next.png"
             fi
             if grep -qF 'BREEZZE_LOCAL_MEDIA_PROBE PASS ' "$diagnostics/probe.stdout" 2>/dev/null; then break; fi
             if grep -qF 'BREEZZE_LOCAL_MEDIA_PROBE FAIL ' "$diagnostics/probe.stdout" 2>/dev/null; then break; fi
@@ -200,6 +202,17 @@ jobs:
           grep -E '^BREEZZE_LOCAL_MEDIA_(STAGE |VIDEO_START$|VIDEO_READY$|AUDIO_SWITCH$|PROBE )' "$diagnostics/probe.stdout" || true
           if ! grep -qF 'BREEZZE_LOCAL_MEDIA_PROBE PASS ' "$diagnostics/probe.stdout"; then
             echo '::error::Breezze local media runtime acceptance failed. See the recorded probe stages and diagnostics artifact.'
+            exit 1
+          fi
+          # Compare the center of the video region, clear of the status bar and probe text.
+          video_frame_hash() {
+            ffmpeg -hide_banner -loglevel error -i "$1" \
+              -vf 'crop=iw/2:ih/12:iw/4:ih/8' -frames:v 1 -pix_fmt rgb24 -f md5 -
+          }
+          first_frame=$(video_frame_hash "$diagnostics/local-video.png")
+          next_frame=$(video_frame_hash "$diagnostics/local-video-next.png")
+          if [ -z "$first_frame" ] || [ "$first_frame" = "$next_frame" ]; then
+            echo '::error::The Breezze simulator video region did not show changing frames.'
             exit 1
           fi
       - uses: actions/upload-artifact@v4

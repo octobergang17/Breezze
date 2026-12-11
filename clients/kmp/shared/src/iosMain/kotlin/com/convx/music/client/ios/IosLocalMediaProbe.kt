@@ -25,6 +25,7 @@ import com.convx.music.client.ios.avplayercompat.convx_av_player_current_time_se
 import com.convx.music.client.ios.equalizeraudiotapcompat.convx_av_player_analysis_sample_rate
 import com.convx.music.playback.AudioStreamResolver
 import com.convx.music.playback.PlaybackAudioStream
+import com.convx.music.playback.PlaybackPhase
 import com.convx.music.playback.PlaybackRequestTrack
 import com.convx.music.playback.data.PlaybackSettingsDatabase
 import com.convx.music.playback.data.RoomPlaybackCheckpointRepository
@@ -35,7 +36,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
-import platform.AVFoundation.AVPlayer
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
@@ -80,12 +80,12 @@ fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = Compose
         }
     }
     val player by controller.videoPlayer.collectAsState()
-    var renderedPlayer by remember { mutableStateOf<AVPlayer?>(null) }
+    val surface = remember { ProbeVideoSurface() }
     var message by remember { mutableStateOf("Checking Breezze local media") }
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         player?.let { current ->
-            IosVideoSurface(current, Modifier.fillMaxWidth().height(220.dp), onReady = {
-                renderedPlayer = current
+            IosVideoSurface(current, Modifier.fillMaxWidth().height(220.dp), onViewCreated = {
+                surface.view = it
             })
         }
         BasicText(message, style = TextStyle(color = Color.White))
@@ -109,11 +109,13 @@ fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = Compose
                 controller.playTrack(video)
                 awaitProbe {
                     val current = controller.videoPlayer.value
-                    current != null && renderedPlayer === current &&
-                        controller.playbackSnapshot.value.track?.id == video.id &&
-                        controller.playbackSnapshot.value.positionMs >= 500L
+                    val snapshot = controller.playbackSnapshot.value
+                    check(snapshot.track?.id != video.id || snapshot.phase != PlaybackPhase.ENDED)
+                    current != null && surface.view?.isReadyFor(current) == true &&
+                        snapshot.track?.id == video.id && snapshot.positionMs >= 500L
                 }
                 val active = requireNotNull(controller.videoPlayer.value)
+                val activeSurface = requireNotNull(surface.view)
                 check(convx_av_player_analysis_sample_rate(active) == 0.0) {
                     "Local video must not install the audio analysis tap"
                 }
@@ -134,24 +136,29 @@ fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = Compose
                 advance("resume")
                 controller.play()
                 awaitProbe { convx_av_player_current_time_seconds(active) > 5.5 }
+                check(activeSurface.isReadyFor(active))
+                advance("video-completion")
+                awaitProbe { controller.playbackSnapshot.value.phase == PlaybackPhase.ENDED }
                 advance("audio-switch")
                 probeLog("BREEZZE_LOCAL_MEDIA_AUDIO_SWITCH")
                 controller.playTrack(audio)
                 awaitProbe {
                     val snapshot = controller.playbackSnapshot.value
                     snapshot.track?.id == audio.id && snapshot.positionMs >= 500L &&
-                        controller.videoPlayer.value == null
+                        controller.videoPlayer.value == null && activeSurface.isReleased
                 }
                 controller.pause()
                 message = "Local media probe passed"
-                probeLog("BREEZZE_LOCAL_MEDIA_PROBE PASS video-ready clock pause seek resume audio-switch")
+                probeLog("BREEZZE_LOCAL_MEDIA_PROBE PASS video-ready clock pause seek resume completion audio-switch release")
             }
         } catch (timeout: TimeoutCancellationException) {
             message = "Local media probe timed out"
             val snapshot = controller.playbackSnapshot.value
+            val current = controller.videoPlayer.value
+            val surfaceReady = current != null && surface.view?.isReadyFor(current) == true
             probeLog("BREEZZE_LOCAL_MEDIA_PROBE FAIL timeout stage=$stage phase=${snapshot.phase} " +
-                "positionMs=${snapshot.positionMs} videoAvailable=${controller.videoPlayer.value != null} " +
-                "surfaceReady=${renderedPlayer != null}")
+                "positionMs=${snapshot.positionMs} videoAvailable=${current != null} " +
+                "surfaceCreated=${surface.view != null} surfaceReady=$surfaceReady")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -160,6 +167,9 @@ fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = Compose
         }
     }
 }
+
+// UIKit's deferred interop factory and the probe coroutine both run on the main thread.
+private class ProbeVideoSurface(var view: VideoLayerView? = null)
 
 private suspend fun awaitProbe(condition: () -> Boolean) {
     while (!condition()) delay(100)

@@ -3,16 +3,9 @@
 package com.convx.music.client.ios
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
-import com.convx.music.client.ios.avplayercompat.convx_av_player_layer_is_ready
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
+import com.convx.music.client.ios.avplayercompat.convx_av_player_layer_is_ready_for_player
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerLayer
 import platform.CoreGraphics.CGRectMake
@@ -23,31 +16,22 @@ import platform.UIKit.UIView
 internal fun IosVideoSurface(
     player: AVPlayer,
     modifier: Modifier = Modifier,
-    onReady: (() -> Unit)? = null,
+    onViewCreated: ((VideoLayerView) -> Unit)? = null,
 ) {
-    var view by remember { mutableStateOf<VideoLayerView?>(null) }
-    val readyCallback by rememberUpdatedState(onReady)
     UIKitView(
-        factory = { VideoLayerView().also { if (onReady != null) view = it } },
-        update = { it.bind(player) },
-        onRelease = {
-            it.bind(null)
-            if (view === it) view = null
+        factory = {
+            VideoLayerView().also {
+                it.bind(player)
+                onViewCreated?.invoke(it)
+            }
         },
+        update = { it.bind(player) },
+        onRelease = { it.release() },
         modifier = modifier,
     )
-    // Require actual layer readiness in acceptance, not merely presentation size.
-    // The normal playback path never polls the layer.
-    if (onReady != null) {
-        LaunchedEffect(player, view) {
-            val target = view ?: return@LaunchedEffect
-            while (!target.readyFor(player)) delay(100)
-            readyCallback?.invoke()
-        }
-    }
 }
 
-private class VideoLayerView : UIView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0)) {
+internal class VideoLayerView : UIView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0)) {
     private val videoLayer = AVPlayerLayer()
 
     init {
@@ -55,12 +39,20 @@ private class VideoLayerView : UIView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0)) {
         layer.addSublayer(videoLayer)
     }
 
-    fun bind(player: AVPlayer?) {
+    fun bind(player: AVPlayer) {
         if (videoLayer.player !== player) videoLayer.player = player
     }
 
-    fun readyFor(player: AVPlayer): Boolean =
-        videoLayer.player === player && convx_av_player_layer_is_ready(videoLayer) != 0
+    fun isReadyFor(player: AVPlayer): Boolean =
+        window != null && convx_av_player_layer_is_ready_for_player(videoLayer, player) != 0
+
+    val isReleased: Boolean
+        get() = videoLayer.player == null && videoLayer.superlayer == null
+
+    fun release() {
+        videoLayer.player = null
+        videoLayer.removeFromSuperlayer()
+    }
 
     override fun layoutSubviews() {
         super.layoutSubviews()
