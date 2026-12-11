@@ -15,11 +15,14 @@ import com.convx.music.catalog.CatalogSearchFilter
 import com.convx.music.catalog.CatalogSearchPage
 import com.convx.music.catalog.CatalogTrackPage
 import com.convx.music.catalog.MusicCatalogRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -169,7 +172,8 @@ class CatalogStateHolderTest {
             libraryPages[CatalogLibraryCollection.PLAYLISTS] = CatalogResult.Success(CatalogLibraryPage(
                 CatalogLibraryCollection.PLAYLISTS, listOf(savedPlaylist),
             ))
-            relatedPage = CatalogResult.Success(page("related", null, track("related-recording")))
+            val relatedTrack = track("related-recording")
+            relatedPage = CatalogResult.Success(page("related", null, relatedTrack, relatedTrack))
         }
         val dispatcher = StandardTestDispatcher(testScheduler)
         val holder = CatalogStateHolder(repository, dispatcher, dispatcher)
@@ -187,7 +191,9 @@ class CatalogStateHolderTest {
             listOf(latest.id.value, "earlier-play"),
             signedIn.single { it.title == "Listen Again" }.entries.map { it.id.value },
         )
-        assertEquals("related-recording", signedIn.single { it.title == "Daily Discover" }.entries.single().id.value)
+        val discovery = signedIn.single { it.title == "Daily Discover" }
+        assertEquals("related-recording", discovery.entries.single().id.value)
+        assertEquals("Because you listened to ${latest.title}", discovery.subtitle)
         assertEquals(savedPlaylist, signedIn.single { it.title == "Your Playlists" }.entries.single())
         assertEquals(listOf(latest.id), repository.relatedSeeds)
         assertEquals(
@@ -202,6 +208,34 @@ class CatalogStateHolderTest {
         holder.close()
     }
 
+    @Test
+    fun guestHomeIgnoresPersonalizedResponsesFromThePreviousSession() = runTest {
+        val oldHistory = CompletableDeferred<CatalogResult<CatalogLibraryPage>>()
+        val repository = FakeCatalogRepository().apply {
+            homePages[null] = CatalogResult.Success(page("home", null, track("provider-home")))
+            val trending = CatalogSection("charts-trending-global", "Trending worldwide", listOf(track("charted")))
+            chartsPage = CatalogResult.Success(CatalogHomePage(listOf(trending)))
+            pendingHistory = oldHistory
+        }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val holder = CatalogStateHolder(repository, dispatcher, dispatcher)
+
+        holder.loadHome(includeRecentActivity = true)
+        runCurrent()
+        assertTrue(CatalogLibraryCollection.HISTORY in repository.libraryRequests)
+
+        holder.loadHome()
+        runCurrent()
+        oldHistory.complete(CatalogResult.Success(CatalogLibraryPage(
+            CatalogLibraryCollection.HISTORY, listOf(track("previous-listener")),
+        )))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Trending worldwide", "Home"), holder.state.value.sections.map { it.title })
+        assertTrue(repository.relatedSeeds.isEmpty())
+        holder.close()
+    }
+
     private class FakeCatalogRepository : MusicCatalogRepository {
         val homePages = mutableMapOf<String?, CatalogResult<CatalogHomePage>>()
         val searchQueries = mutableListOf<String>()
@@ -209,6 +243,7 @@ class CatalogStateHolderTest {
         var explorePage: CatalogResult<CatalogHomePage> = failure()
         var chartsPage: CatalogResult<CatalogHomePage> = failure()
         var relatedPage: CatalogResult<CatalogHomePage> = failure()
+        var pendingHistory: CompletableDeferred<CatalogResult<CatalogLibraryPage>>? = null
         val libraryPages = mutableMapOf<CatalogLibraryCollection, CatalogResult<CatalogLibraryPage>>()
         val libraryRequests = mutableListOf<CatalogLibraryCollection>()
         val relatedSeeds = mutableListOf<CatalogId>()
@@ -251,6 +286,9 @@ class CatalogStateHolderTest {
             continuationToken: String?,
         ): CatalogResult<CatalogLibraryPage> {
             libraryRequests += collection
+            if (collection == CatalogLibraryCollection.HISTORY) {
+                pendingHistory?.let { pending -> return withContext(NonCancellable) { pending.await() } }
+            }
             return libraryPages[collection] ?: failure()
         }
 

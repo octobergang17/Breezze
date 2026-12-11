@@ -14,7 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -98,7 +100,10 @@ class CatalogStateHolder(
                 suspend fun publish(rank: Int, sections: List<CatalogSection>) {
                     ready.await()
                     extras[rank] = sections.filter { it.entries.isNotEmpty() }.mapIndexed { index, section ->
-                        section.copy(id = "home-extra-$rank-$index")
+                        section.copy(
+                            id = "home-extra-$rank-$index",
+                            entries = section.entries.distinctBy { it.id },
+                        )
                     }
                     val current = mutableState.value
                     val base = current.sections.filterNot { it.id.startsWith("home-extra-") }
@@ -125,8 +130,10 @@ class CatalogStateHolder(
                         recent.filterIsInstance<CatalogEntry.Track>().firstOrNull()?.let { seed ->
                             val recommendations = onWorkDispatcher { catalog.related(seed.id) } as? CatalogResult.Success ?: return@let
                             publish(130, recommendations.value.sections.map { section ->
-                                if (section.entries.all { it is CatalogEntry.Track }) section.copy(title = "Daily Discover")
-                                else section.copy(subtitle = "Because you listened to ${seed.title}")
+                                section.copy(
+                                    title = if (section.entries.all { it is CatalogEntry.Track }) "Daily Discover" else section.title,
+                                    subtitle = "Because you listened to ${seed.title}",
+                                )
                             })
                         }
                     }
@@ -449,8 +456,11 @@ class CatalogStateHolder(
         continuationRequest = null
     }
 
-    private suspend fun <T> onWorkDispatcher(block: suspend () -> T): T =
-        withContext(workDispatcher) { block() }
+    private suspend fun <T> onWorkDispatcher(block: suspend () -> T): T {
+        val result = withContext(workDispatcher) { block() }
+        currentCoroutineContext().ensureActive()
+        return result
+    }
 }
 
 private fun CatalogHomePage.toContinuationPage() = CatalogContinuationPage(sections, continuationToken)
