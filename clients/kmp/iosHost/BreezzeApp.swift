@@ -10,7 +10,18 @@ struct BreezzeController: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(onContentReady) }
 
     func makeUIViewController(context: Context) -> UIViewController {
-        IosMusicControllerKt.iosMusicControllerWithContentReady(listener: context.coordinator)
+        #if targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "--breezze-local-media-probe"),
+           index + 2 < arguments.count {
+            return IosLocalMediaProbeKt.iosLocalMediaProbeController(
+                videoPath: arguments[index + 1],
+                audioPath: arguments[index + 2],
+                contentReadyListener: context.coordinator
+            )
+        }
+        #endif
+        return IosMusicControllerKt.iosMusicControllerWithContentReady(listener: context.coordinator)
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {
