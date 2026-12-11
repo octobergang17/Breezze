@@ -1,8 +1,8 @@
 // Package presence counts how many app installs are open right now.
 //
-// Each open app sends a small heartbeat every few minutes. The tracker keeps one
-// fixed-size entry per install and forgets it once it has missed its window,
-// so memory grows with open installs (about 50 bytes each), not with requests.
+// Each open app sends a small heartbeat every few minutes. Session-aware apps
+// can send heartbeats from several windows without inflating the install count.
+// The tracker caps active leases and recently closed sessions together.
 // Reads never take the lock: Sweep publishes the counts and Counts loads them.
 package presence
 
@@ -58,22 +58,27 @@ type Counts struct {
 type entry struct {
 	lastMs   int64
 	platform Platform
+	closed   bool
+}
+
+type leaseKey struct {
+	install [16]byte
+	session [16]byte
 }
 
 type Tracker struct {
 	mu         sync.Mutex
-	seen       map[[16]byte]entry
+	seen       map[leaseKey]entry
 	windowMs   int64
 	maxEntries int
 	counts     atomic.Pointer[Counts]
 }
 
-// NewTracker counts an install as open for window after its last ping. Once
-// maxEntries installs are tracked, new ones are ignored until old ones expire,
-// so a flood of made-up IDs is capped in memory.
+// NewTracker counts an install as open for window after its last ping.
+// maxEntries bounds all leases, including recently closed sessions.
 func NewTracker(window time.Duration, maxEntries int) *Tracker {
 	t := &Tracker{
-		seen:       make(map[[16]byte]entry),
+		seen:       make(map[leaseKey]entry),
 		windowMs:   window.Milliseconds(),
 		maxEntries: maxEntries,
 	}
@@ -82,31 +87,64 @@ func NewTracker(window time.Duration, maxEntries int) *Tracker {
 }
 
 func (t *Tracker) Ping(id [16]byte, platform Platform, nowMs int64) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if _, known := t.seen[id]; !known && t.maxEntries > 0 && len(t.seen) >= t.maxEntries {
-		return
-	}
-	t.seen[id] = entry{lastMs: nowMs, platform: platform}
+	t.update(leaseKey{install: id}, entry{lastMs: nowMs, platform: platform})
 }
 
-// Close forgets an install that told us it closed, instead of waiting out its window.
+// Close forgets a legacy lease immediately. Leases with session IDs remain open.
 func (t *Tracker) Close(id [16]byte) {
 	t.mu.Lock()
-	delete(t.seen, id)
+	delete(t.seen, leaseKey{install: id})
 	t.mu.Unlock()
+}
+
+// Closed leases outlive the request timeouts so a delayed heartbeat from a
+// stopped session cannot reopen it. A new window or opt-in uses its own ID.
+const closedLeaseWindow = time.Minute
+
+func (t *Tracker) UpdateSession(id, session [16]byte, platform Platform, open bool, nowMs int64) {
+	t.update(leaseKey{install: id, session: session}, entry{lastMs: nowMs, platform: platform, closed: !open})
+}
+
+func (t *Tracker) update(key leaseKey, next entry) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if previous, known := t.seen[key]; known {
+		if previous.closed && next.lastMs-previous.lastMs <= closedLeaseWindow.Milliseconds() {
+			return
+		}
+		if next.lastMs < previous.lastMs {
+			next.lastMs = previous.lastMs
+		}
+	} else if t.maxEntries > 0 && len(t.seen) >= t.maxEntries {
+		return
+	}
+	t.seen[key] = next
 }
 
 // Sweep drops installs that missed their window and publishes the new counts.
 func (t *Tracker) Sweep(nowMs int64) {
 	cutoff := nowMs - t.windowMs
+	closedCutoff := nowMs - closedLeaseWindow.Milliseconds()
 	c := Counts{UpdatedAt: nowMs}
+	openInstalls := make(map[[16]byte]entry)
 	t.mu.Lock()
-	for id, e := range t.seen {
-		if e.lastMs < cutoff {
-			delete(t.seen, id)
+	for key, e := range t.seen {
+		if e.closed {
+			if e.lastMs < closedCutoff {
+				delete(t.seen, key)
+			}
 			continue
 		}
+		if e.lastMs < cutoff {
+			delete(t.seen, key)
+			continue
+		}
+		previous, known := openInstalls[key.install]
+		if !known || e.lastMs > previous.lastMs || (e.lastMs == previous.lastMs && e.platform < previous.platform) {
+			openInstalls[key.install] = e
+		}
+	}
+	for _, e := range openInstalls {
 		switch e.platform {
 		case Android:
 			c.Android++
@@ -116,9 +154,9 @@ func (t *Tracker) Sweep(nowMs int64) {
 			c.Browser++
 		}
 	}
-	t.mu.Unlock()
 	c.Online = c.Android + c.PC + c.Browser
 	t.counts.Store(&c)
+	t.mu.Unlock()
 }
 
 // Counts returns the figures from the last Sweep.
