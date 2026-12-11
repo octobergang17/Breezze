@@ -261,6 +261,35 @@ func TestRateLimiterFreesExpiredEntriesWhenFull(t *testing.T) {
 	}
 }
 
+func TestRateLimiterKeepsUnexpiredWindowsWhenReclaimingSpace(t *testing.T) {
+	limiter := newIPRateLimiter(time.Minute, 1, 2)
+	if !limiter.Allow("first") || !limiter.Allow("second") {
+		t.Fatal("expected both initial callers to fit")
+	}
+	old := limiter.entries["first"]
+	old.started = old.started.Add(-2 * time.Minute)
+	limiter.entries["first"] = old
+	if !limiter.Allow("third") {
+		t.Fatal("expected the third caller to reuse the expired slot")
+	}
+	if limiter.Allow("second") || limiter.Allow("fourth") || limiter.byExpiry.Len() != 2 {
+		t.Fatal("expected the unexpired quota and table capacity to be retained")
+	}
+}
+
+func BenchmarkRateLimiterAtCapacity(b *testing.B) {
+	const capacity = 10_000
+	limiter := newIPRateLimiter(time.Hour, 1, capacity)
+	for i := 0; i < capacity; i++ {
+		limiter.Allow(fmt.Sprint(i))
+	}
+	for b.Loop() {
+		if limiter.Allow("new caller") {
+			b.Fatal("expected a full table to refuse the new caller")
+		}
+	}
+}
+
 func postPresence(t *testing.T, ts *httptest.Server, body string, origin string) *http.Response {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/presence", strings.NewReader(body))
