@@ -18,7 +18,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.net.URI
-import java.text.Normalizer
+import com.convx.music.modules.matchesRecordingIdentity
 import java.util.Locale
 
 /** Bounded concurrent module lookup; preferences decide between sources that answer in time. */
@@ -266,21 +266,11 @@ internal object ModulePlaybackResolver {
             .take(2)
     }
 
-    private fun matches(track: ModuleSearchResult, title: String, artists: List<String>, duration: Int?): Boolean {
-        val requested = normalize(title)
-        if (requested.isEmpty() || normalize(track.title) != requested) return false
-        if (artists.isNotEmpty() && artists.none { artist ->
-            val identity = normalize(artist)
-            identity.isNotEmpty() && (" " + normalize(track.artist) + " ").contains(" $identity ")
-        }) return false
-        return duration == null || duration <= 0 || track.duration <= 0 || kotlin.math.abs(track.duration - duration) <= 10
-    }
-
-    private fun normalize(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFKD)
-        .replace(Regex("\\p{M}+"), "")
-        .lowercase(Locale.ROOT)
-        .replace(Regex("\\s*[\\[(](?:feat\\.?|ft\\.?|featuring)\\s+[^\\])]*[\\])]"), "")
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    private fun matches(track: ModuleSearchResult, title: String, artists: List<String>, duration: Int?): Boolean =
+        track.id.isNotBlank() && matchesRecordingIdentity(
+            title, artists, duration?.toLong()?.times(1_000L),
+            track.title, listOf(track.artist), track.duration,
+        )
 
     private fun validUrl(value: String): Boolean = runCatching {
         val uri = URI(value)

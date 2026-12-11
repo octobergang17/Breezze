@@ -94,7 +94,9 @@ fun downloadSongs(
     val queuedIds = HashSet<String>()
     songs.forEach { song ->
         if (!queuedIds.add(song.id) || !shouldQueueDownload(downloads[song.id]?.state)) return@forEach
-        val owner = DownloadDuplicates.ownerOf(song.id, song.title, song.artist, song.durationSeconds)
+        val owner = DownloadDuplicates.ownerOf(song.id, song.title, song.artist, song.durationSeconds) { candidate ->
+            downloads[candidate]?.let { it.state == Download.STATE_COMPLETED && it.request.storageKey() == candidate } == true
+        }
         DownloadService.sendAddDownload(
             context,
             ExoDownloadService::class.java,
