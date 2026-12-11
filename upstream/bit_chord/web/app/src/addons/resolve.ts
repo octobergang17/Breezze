@@ -1,8 +1,8 @@
-import { queries, ranked, sharesArtist, withinSeconds, type MatchTarget } from '@/data/match/trackMatcher';
+import { queries, rankRecordingSubstitutions, type MatchTarget } from '@/data/match/trackMatcher';
 import { trackLog } from '@/playback/trackLog';
 import { AddonNotFound } from './client';
 import { formatOf, isBetter, isLossless, qualityTier, statesNothingLossy, summary, unplayable, type StreamFormat } from './format';
-import type { AddonStream, AddonTrack } from './models';
+import { declares, type AddonStream, type AddonTrack } from './models';
 import { activeAddons, addonById, addonName, clientFor, ensureAddonsLoaded, lengthSlackSec, recordPolicy, useAddons, type AddonConfig } from './store';
 
 /**
@@ -10,7 +10,7 @@ import { activeAddons, addonById, addonName, clientFor, ensureAddonsLoaded, leng
  * desktop app plays it the way the phone's "Direct Source Stream" does: the
  * addons are asked first, and YouTube plays only when none has the recording.
  * With no audition after the first note, the phone's bar for a substitute
- * applies up front: same runtime within a few seconds, a shared artist, and
+ * applies up front: matching title, lead artist and runtime, and
  * the stream's own length checked once it's loaded (engine.ts).
  */
 
@@ -31,8 +31,6 @@ export interface ResolvedAddonStream {
 /** Search rows asked for per query (MATCH_CANDIDATES), rows opened per source (STREAM_ATTEMPTS). */
 const MATCH_CANDIDATES = 15;
 const STREAM_ATTEMPTS = 3;
-/** Runtimes this close are one recording (SAME_RECORDING_SEC). */
-const SAME_RECORDING_SEC = 3;
 
 // ── Track keys: an addon row in the queue ────────────────────────────────────
 
@@ -69,6 +67,7 @@ function malformed(url: string): boolean {
     return true;
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return true;
+  if (parsed.username || parsed.password) return true;
   return url.indexOf(parsed.origin, parsed.origin.length) >= 0;
 }
 
@@ -81,6 +80,10 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, url
   }
   if (answer.isEncrypted) {
     trackLog.w(`${name}: ${trackId} came back encrypted, which BitChord never asks for; passing`);
+    return null;
+  }
+  if (answer.expiresAt !== null && answer.expiresAt <= Date.now() / 1000) {
+    trackLog.w(`${name}: the stream grant has expired`);
     return null;
   }
   const format = formatOf(answer, url);
@@ -101,33 +104,34 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, url
   };
 }
 
-/** The stream for one of [source]'s own ids: `/stream`, else the search row's own URL (AddonSource.stream). */
+/** Resolve through the stream endpoint, or use the row grant from a declared public search-only addon. */
 async function streamOf(source: AddonConfig, trackId: string, stereoOnly = false): Promise<ResolvedAddonStream | null> {
   const name = addonName(source);
   const client = clientFor(source);
-  const fromRow = () => {
+  const manifest = await client.manifest().catch(() => null);
+  if (manifest && declares(manifest, 'search') && !declares(manifest, 'stream') && !manifest.requiresBitChordAuth) {
     const row = rows.get(trackKey(source.id, trackId));
     if (!row?.streamURL) return null;
     trackLog.d(`${name}: using the search row's own URL for ${trackId}`);
     return openable(source, trackId, { ...emptyStream, url: row.streamURL, format: row.format, qualityText: row.format }, row.streamURL);
-  };
+  }
   let answer: AddonStream;
   try {
     answer = await client.stream(trackId, stereoOnly);
   } catch (error) {
-    if (!(error instanceof AddonNotFound)) trackLog.w(`${name}: stream failed for ${trackId}: ${describe(error)}`);
-    return fromRow();
+    if (!(error instanceof AddonNotFound)) trackLog.w(`${name}: unable to open the requested stream`);
+    return null;
   }
   if (!answer.url) {
-    // The addon's own words, when it gave any: some name a setting to fix on its setup page.
-    trackLog.w(`${name}: no stream for ${trackId}${answer.error ? `: ${answer.error}` : ''}`);
-    return fromRow();
+    trackLog.w(`${name}: no stream for the requested recording`);
+    return null;
   }
   return openable(source, trackId, answer, answer.url);
 }
 
 const emptyStream: AddonStream = {
   url: '',
+  expiresAt: null,
   format: '',
   qualityText: '',
   statedCodec: null,
@@ -147,15 +151,11 @@ const emptyStream: AddonStream = {
 const candidate = (row: AddonTrack) => ({ title: row.title, artist: row.artist, durationSec: row.durationSec, album: row.album || null });
 
 /**
- * Rows in the order worth opening (SourceResolver.preferred): the same
- * recording by runtime first, then lossless ahead of lossy and hi-res ahead
- * of CD quality. Immersive rows go last: this computer can't decode them.
+ * Among corroborated recordings, prefer lossless and then hi-res. Immersive rows come last.
  */
-function preferred(matches: AddonTrack[], target: MatchTarget, sameLengthSec: number): AddonTrack[] {
-  const sameLength = matches.filter((m) => withinSeconds(candidate(m), target, sameLengthSec));
-  const eligible = sameLength.length ? sameLength : matches;
+function preferred(matches: AddonTrack[]): AddonTrack[] {
   const rank = (m: AddonTrack) => (m.isDolbyAtmos ? -1 : qualityTier(`${m.audioQuality} ${m.format}`) !== 'LOSSLESS' ? 0 : m.isHiRes ? 2 : 1);
-  return [...eligible].sort((a, b) => rank(b) - rank(a));
+  return [...matches].sort((a, b) => rank(b) - rank(a));
 }
 
 /** One addon's copy of [target], held to the direct-stream bar (SourceResolver.matchAndStream + streamBest). */
@@ -175,22 +175,11 @@ async function matchAndStream(source: AddonConfig, target: MatchTarget, signal?:
     }
     const usable = found.filter((r) => r.id && r.title).slice(0, MATCH_CANDIDATES);
     usable.forEach((row) => remember(source.id, row));
-    let matches = ranked(usable.map((row) => ({ ...candidate(row), row })), target).map((m) => m.row);
-    if (target.artist) matches = matches.filter((m) => sharesArtist(target.artist!, m.artist));
-    // The bar for standing in for one recording: the same runtime, to the second or so.
-    const strict = target.durationSec != null;
-    const slack = lengthSlackSec();
-    if (strict) {
-      const outside = matches.filter((m) => !withinSeconds(candidate(m), target, slack));
-      if (outside.length) {
-        trackLog.d(`${name}: ${outside.length} match(es) for '${target.title}' outside ±${slack}s of ${target.durationSec}s`);
-      }
-      matches = matches.filter((m) => withinSeconds(candidate(m), target, slack));
-    }
+    const matches = rankRecordingSubstitutions(usable.map((row) => ({ ...candidate(row), row })), target, lengthSlackSec()).map((match) => match.row);
     if (!matches.length) continue;
 
     let floor: ResolvedAddonStream | null = null;
-    for (const match of preferred(matches, target, strict ? Math.max(SAME_RECORDING_SEC, slack) : SAME_RECORDING_SEC).slice(0, STREAM_ATTEMPTS)) {
+    for (const match of preferred(matches).slice(0, STREAM_ATTEMPTS)) {
       if (signal?.aborted) return null;
       const stream = await streamOf(source, match.id);
       if (!stream) continue;
@@ -221,7 +210,7 @@ export async function addonStreamFor(
   { exclude = null }: { exclude?: string | null } = {},
 ): Promise<ResolvedAddonStream | null> {
   await ensureAddonsLoaded();
-  if (!useAddons.getState().playFromAddons || !target.title.trim() || target.isVideo) return null;
+  if (!useAddons.getState().playFromAddons || !target.title.trim() || !target.artist?.trim() || !target.durationSec || target.isVideo) return null;
   const sources = activeAddons().filter((source) => source.id !== exclude);
   if (!sources.length) return null;
   const runs = sources.map((source) => matchAndStream(source, target, signal).catch(() => null));

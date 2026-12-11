@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import manifestFixture from '../../../fixtures/addon/manifest.json';
 import searchFixture from '../../../fixtures/addon/search-let-down.json';
 import streamFixture from '../../../fixtures/addon/stream-let-down.json';
-import { ranked, sharesArtist, withinSeconds } from '@/data/match/trackMatcher';
+import { rankRecordingSubstitutions } from '@/data/match/trackMatcher';
 import { endpoint, manifestUrl, normalizeBase, redact } from './client';
 import { formatOf, isBetter, isLossless, qualityTier, summary, unplayable } from './format';
 import { mimeTypeFor } from './media';
@@ -54,7 +54,7 @@ describe('addon answers (captured from a live addon)', () => {
   it('matches the recording among the rows: same title, artist and runtime', () => {
     const target = { title: 'Let Down', artist: 'Radiohead', durationSec: 299, album: 'OK Computer' };
     const rows = parseSearch(searchFixture).map((r) => ({ title: r.title, artist: r.artist, durationSec: r.durationSec, album: r.album, id: r.id }));
-    const matches = ranked(rows, target).filter((m) => sharesArtist(target.artist, m.artist) && withinSeconds(m, target, 5));
+    const matches = rankRecordingSubstitutions(rows, target);
     expect(matches.map((m) => m.id)).toEqual(['tidal:58990515']);
   });
 
