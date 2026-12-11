@@ -67,10 +67,13 @@ jobs:
           downloads = Path("upstream/bit_chord/web/app/dist/downloads")
           catalog = json.loads((downloads / "extension.json").read_text())
           assert set(catalog["files"]) == {"chrome", "firefox"}
+          assert not list(downloads.glob("bitchord-extension-*.zip"))
           for browser, filename in catalog["files"].items():
+              assert filename == f"breezze-extension-{browser}.zip"
+              folder = f"breezze-extension-{browser} ({catalog['version']})/"
               with ZipFile(downloads / filename) as archive:
-                  manifest_file, = (name for name in archive.namelist() if name.endswith("/manifest.json"))
-                  manifest = json.loads(archive.read(manifest_file))
+                  assert all(name.startswith(folder) for name in archive.namelist())
+                  manifest = json.loads(archive.read(f"{folder}manifest.json"))
               assert manifest["name"] == "Breezze"
               assert manifest["version"] == catalog["version"]
               assert manifest["homepage_url"] == "http://127.0.0.1:4173"

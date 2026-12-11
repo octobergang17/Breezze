@@ -346,10 +346,27 @@ if extension_dir:
         )
         try:
             page = browser.new_page()
+            catalog_path = "**/downloads/extension.json"
+            page.route(catalog_path, lambda route: route.abort())
             page.goto(BASE + "/extension", wait_until="domcontentloaded")
             expect(page.get_by_role("heading", name="Breezze Extension")).to_be_visible()
+            for browser_name in ("Chrome", "Firefox"):
+                filename = f"breezze-extension-{browser_name.lower()}.zip"
+                link = page.get_by_role("link", name=re.compile(f"^Download for {browser_name}"))
+                expect(link).to_have_attribute("href", f"/downloads/{filename}")
+                with page.expect_download() as result:
+                    link.click()
+                assert result.value.suggested_filename == filename
+                assert result.value.failure() is None
+
+            page.unroute(catalog_path)
+            page.reload(wait_until="domcontentloaded")
+            for browser_name in ("Chrome", "Firefox"):
+                filename = f"breezze-extension-{browser_name.lower()}.zip"
+                link = page.get_by_role("link", name=re.compile(f"^Download for {browser_name}"))
+                expect(link).to_have_attribute("href", f"{BASE}/downloads/{filename}?v={manifest['version']}")
             expect(page.get_by_text(f"Installed · v{manifest['version']}", exact=True)).to_be_visible(timeout=30000)
             expect(page.get_by_text("Direct · Chromium", exact=True)).to_be_visible()
         finally:
             browser.close()
-    print("Chromium: the Breezze browser companion connected to the configured web app")
+    print("Chromium: the Breezze browser companion connected and both branded downloads passed")
