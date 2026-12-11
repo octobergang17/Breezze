@@ -344,7 +344,7 @@
     <string name="progress_percent">Progresso %s%%</string>
     <string name="listening_to_convx">Ouvindo Breezze</string>
     <string name="listen_on_youtube_music">Ouça no YouTube Music</string>
-    <string name="visit_convx">Visite Convx</string>
+    <string name="visit_convx">Visite Breezze</string>
     <string name="open">Abrir</string>
     <string name="failed_to_create_image">Falha ao criar a imagem: %s</string>
     <string name="copied_title">Título Copiado</string>
@@ -542,7 +542,7 @@
     <string name="crash_description">Ocorreu um erro inesperado. Por favor, compartilhe o relatório de falha para nos ajudar a corrigir o problema.</string>
     <string name="crash_share_logs">Compartilhar registros</string>
     <string name="crash_share_title">Compartilhar relatório de falha</string>
-    <string name="crash_report_subject">Relatório de Acidente da Convx</string>
+    <string name="crash_report_subject">Relatório de Acidente da Breezze</string>
     <string name="crash_close">Fechar</string>
     <string name="crash_no_log">Nenhum registro de falha disponível</string>
     <string name="palette_dynamic">Dinâmico</string>

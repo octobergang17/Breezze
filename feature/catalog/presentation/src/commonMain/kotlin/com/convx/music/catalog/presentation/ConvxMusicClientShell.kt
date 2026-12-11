@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.convx.music.designsystem.BreezzeWordmark
 import com.convx.music.designsystem.ConvxDesignTokens
 import com.convx.music.ui.ios.component.IosText
 import com.convx.music.ui.ios.foundation.IosTheme
@@ -20,7 +22,7 @@ import com.convx.music.ui.ios.foundation.ProvideIosTheme
 import com.convx.music.ui.ios.foundation.darkIosColors
 import com.convx.music.ui.ios.foundation.iosTypography
 
-/** Shared client chrome used by the iOS and Android KMP hosts. */
+/** Shared client chrome for the iOS, Android KMP, and desktop hosts. */
 @Composable
 fun ConvxMusicClientShell(
     accountSubtitle: String,
@@ -37,19 +39,16 @@ fun ConvxMusicClientShell(
                 .fillMaxSize()
                 .background(ConvxDesignTokens.Colors.Background),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    IosText(
-                        text = "Breezze",
-                        style = IosTheme.typography.title2,
-                        color = IosTheme.colors.label,
-                    )
+                    BreezzeWordmark()
                     IosText(
                         text = accountSubtitle,
                         style = IosTheme.typography.footnote,

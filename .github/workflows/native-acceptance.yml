@@ -11,6 +11,17 @@ permissions:
   contents: read
 jobs:
   android:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: android
+            flavor: Foss
+            artifact: breezze-android-sdk37-debug
+          - name: android-gms
+            flavor: Gms
+            artifact: breezze-android-sdk37-gms-debug
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -47,11 +58,11 @@ jobs:
       - name: Compile Android resources across all locales
         run: '"$ANDROID_HOME/build-tools/36.0.0/aapt2" compile --dir app/src/main/res -o "$RUNNER_TEMP/breezze-compiled-resources.zip"'
       - name: Build and test
-        run: bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=37 :app:assembleUniversalFossDebug :app:testUniversalFossDebugUnitTest --no-configuration-cache --console=plain
+        run: bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=37 :app:assembleUniversal${{ matrix.flavor }}Debug :app:testUniversal${{ matrix.flavor }}DebugUnitTest --no-configuration-cache --console=plain
       - uses: actions/upload-artifact@v4
         with:
-          name: breezze-android-sdk37-debug
-          path: app/build/outputs/apk/universalFoss/debug/*.apk
+          name: ${{ matrix.artifact }}
+          path: app/build/outputs/apk/universal${{ matrix.flavor }}/debug/*.apk
           if-no-files-found: error
   shared:
     runs-on: ubuntu-latest

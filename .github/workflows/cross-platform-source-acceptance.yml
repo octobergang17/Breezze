@@ -142,6 +142,8 @@ jobs:
           font=sf_pro_text_regular.otf
           cmp "core/design-system/src/commonMain/composeResources/font/$font" \
             "$app/compose-resources/composeResources/com.convx.music.designsystem.resources/font/$font"
+          cmp public/brand/breezze-logo-white.png \
+            "$app/compose-resources/composeResources/com.convx.music.designsystem.resources/drawable/breezze_logo_white.png"
           xcrun simctl install "$device" "$app"
           mkdir -p "$RUNNER_TEMP/breezze-ios-diagnostics"
           diagnostics="$RUNNER_TEMP/breezze-ios-diagnostics"

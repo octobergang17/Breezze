@@ -102,13 +102,13 @@ All adapters must satisfy shared contract tests for observable behavior. Feature
 
 ### Mobile design
 
-Keep Convx's calm, glass-inspired identity. Share tokens and screen structure where that preserves familiar behavior. Keep Android back/notification behavior native; give iOS expected edge navigation, safe areas, keyboard behavior, share sheets, and system media controls. Do not force one platform's gestures or controls onto the other.
+Use Breezze's official brand assets and OLED palette with the shared glass-inspired UI. Share tokens and screen structure where that preserves familiar behavior. Keep Android back and notification behavior native, and give iOS its expected edge navigation, safe areas, keyboard behavior, share sheets, and system media controls.
 
 Use one design-system module for color roles, typography, spacing, radii, motion, artwork treatment, focus/selection, and accessibility semantics. Glass needs platform-tested implementations and a legible opaque fallback for contrast, reduced transparency, and slower GPUs.
 
 ### Desktop design
 
-Use Apple Music's web player as a structural reference for clear navigation, content-led discovery, collections, strong artwork, and accessible playback. Use Apple's macOS Human Interface Guidelines for window, sidebar, toolbar, and keyboard behavior. Keep Convx branding, typography, artwork treatment, and colors; do not reproduce Apple assets or a pixel-identical layout.
+Use Apple Music's web player as a structural reference for clear navigation, content-led discovery, collections, strong artwork, and accessible playback. Use Apple's macOS Human Interface Guidelines for window, sidebar, toolbar, and keyboard behavior. Use Breezze's official logo, app icon, and OLED palette across desktop packages and in-app surfaces.
 
 Desktop is a workspace:
 
