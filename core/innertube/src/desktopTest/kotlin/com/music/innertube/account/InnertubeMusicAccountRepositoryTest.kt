@@ -9,9 +9,11 @@ import com.convx.music.account.SecureSessionStore
 import com.music.innertube.InnertubeRepository
 import com.music.innertube.YouTubeRepository
 import com.music.innertube.models.AccountInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class InnertubeMusicAccountRepositoryTest {
@@ -96,6 +98,25 @@ class InnertubeMusicAccountRepositoryTest {
         assertEquals(MusicAccountState.SignedOut, repository.state.value)
         assertNull(innertube.cookie)
         assertNull(store.value)
+    }
+
+    @Test
+    fun cancelledSecureDeletionCannotLeaveRejectedProviderCredentialsActive() = runBlocking {
+        val innertube = FakeInnertubeRepository(
+            accountInfoResult = Result.success(AccountInfo("Other", "other@example.com", null, null, "channel-2")),
+        )
+        val store = FakeSecureSessionStore(VALID_STORED_SESSION).apply { cancelClear = true }
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+
+        assertFailsWith<CancellationException> { repository.restore() }
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+        assertNull(innertube.visitorData)
+        assertNull(innertube.dataSyncId)
+        assertEquals(VALID_STORED_SESSION, store.value)
+        repository.cancelSignIn()
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
     }
 
     @Test
@@ -209,6 +230,7 @@ class InnertubeMusicAccountRepositoryTest {
         var value: String?,
     ) : SecureSessionStore {
         var failRead = false
+        var cancelClear = false
         override suspend fun read(): String? {
             if (failRead) error("Store unavailable")
             return value
@@ -219,6 +241,7 @@ class InnertubeMusicAccountRepositoryTest {
         }
 
         override suspend fun clear() {
+            if (cancelClear) throw CancellationException("Secure deletion cancelled")
             value = null
         }
     }
