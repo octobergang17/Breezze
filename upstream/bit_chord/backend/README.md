@@ -12,6 +12,22 @@ go run .
 go test -v ./...
 ```
 
+## Breezze container
+
+Build from the Breezze repository root. The Dockerfile includes the Go party service and its license notices.
+
+```bash
+docker build --file upstream/bit_chord/backend/Dockerfile --tag breezze-listen-together .
+docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --publish 127.0.0.1:8000:8000 breezze-listen-together
+```
+
+From another terminal, verify that the service responds at `http://127.0.0.1:8000/healthz` and `http://127.0.0.1:8000/api/time`.
+
+Use `/healthz` as the platform's HTTP health check and forward it to the running service. The service reads `PORT` and defaults to port `8000`. Configure `JAM_PUBLIC_ORIGIN` with the Breezze-owned HTTPS origin and `JAM_ALLOWED_ORIGINS` with the exact web client origins. Terminate TLS at the trusted ingress and forward WebSocket upgrades. Enable `JAM_TRUST_PROXY` only when the origin is reachable exclusively through a proxy that writes trusted client addresses.
+
+Run one replica. Rooms, presence and rate limits live in process memory. Replacing or rolling back a container ends its active rooms. Keep the verified image digest for rollback and verify HTTPS, WSS and browser origins in an approved staging environment before connecting production clients.
+
 ---
 
 ## How devices stay in time
