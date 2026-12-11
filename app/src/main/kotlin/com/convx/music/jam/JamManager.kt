@@ -11,6 +11,7 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
+import com.convx.music.BuildConfig
 import com.convx.music.R
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -19,6 +20,7 @@ import com.convx.music.extensions.metadata
 import com.convx.music.extensions.toMediaItem
 import com.convx.music.listentogether.ListenTogetherPlayerConnectionBridge
 import com.convx.music.listentogether.JamMediaRecovery
+import com.convx.music.listentogether.ListeningServerUrls
 import com.convx.music.models.MediaMetadata
 import com.convx.music.playback.PlayerConnection
 import com.convx.music.playback.queues.ListQueue
@@ -82,10 +84,6 @@ class JamManager(
 ) {
     companion object {
         private const val TAG = "Jam"
-        const val DEFAULT_SERVER = "https://api.bitchord.kushagrasingh.in"
-
-        /** Hosts that were the default before; a saved one of these is upgraded rather than honoured. */
-        private val RETIRED_SERVERS = setOf("https://bitchord-listen-together.onrender.com")
 
         /** How exactly a device lands on a new party control: everyone is meant to hit the same instant. */
         private const val ALIGN_MS = 150L
@@ -151,29 +149,37 @@ class JamManager(
     val message: StateFlow<String?> = _message.asStateFlow()
 
     /** A party link opened from outside the app: joined as soon as the Party screen is up. */
-    data class Invite(val code: String, val server: String?)
+    data class Invite(val code: String, val server: String)
 
     private val _invite = MutableStateFlow<Invite?>(null)
     val invite: StateFlow<Invite?> = _invite.asStateFlow()
 
     fun offerInvite(code: String, server: String?) {
-        _invite.value = Invite(normalise(code), server?.takeIf { it.startsWith("http") })
+        val target = if (server == null) ListeningServerUrls.party(serverUrl) else ListeningServerUrls.party(server)
+        if (target == null) {
+            showServerConfigurationRequired()
+            return
+        }
+        _invite.value = Invite(normalise(code), target)
     }
 
     fun dismissMessage() { _message.value = null }
 
     fun consumeInvite(): Invite? = _invite.value.also { _invite.value = null }
 
-    /** Link that opens this party in Convx. */
-    fun inviteLink(code: String): String =
-        "convx://party/$code?server=" + java.net.URLEncoder.encode(serverUrl, "UTF-8")
+    fun inviteLink(code: String): String? = activeServerUrl?.let { ListeningServerUrls.partyInvite(code, it) }
 
-    suspend fun warm() = client.warm(serverUrl)
+    suspend fun warm() {
+        ListeningServerUrls.party(serverUrl)?.let { client.warm(it) }
+    }
 
+    private val defaultServerUrl = ListeningServerUrls.party(BuildConfig.BREEZZE_PARTY_SERVER_URL)
     var serverUrl: String
-        get() = prefs.getString("server", null)?.trim()?.trimEnd('/')
-            ?.takeIf { it.isNotBlank() && it !in RETIRED_SERVERS } ?: DEFAULT_SERVER
-        set(value) = prefs.edit().putString("server", value.trim().ifBlank { DEFAULT_SERVER }).apply()
+        get() = ListeningServerUrls.party(prefs.getString("server", null)) ?: defaultServerUrl.orEmpty()
+        set(value) {
+            val url = ListeningServerUrls.party(value)
+            if (url != null || value.isBlank()) prefs.edit().putString("server", url).apply()
+        }
 
     /** The code of the party this device was last in, so it can offer to go back after a restart. */
     var lastCode: String?
@@ -185,9 +191,10 @@ class JamManager(
         get() = prefs.getBoolean("consistentSource", true)
         set(value) { if (_session.value == null) prefs.edit().putBoolean("consistentSource", value).apply() }
 
-    suspend fun preview(code: String): PartyPreview? = client.preview(serverUrl, normalise(code))
+    suspend fun preview(code: String): PartyPreview? =
+        ListeningServerUrls.party(serverUrl)?.let { client.preview(it, normalise(code)) }
 
-    suspend fun stats(): PartyStats? = client.stats(serverUrl)
+    suspend fun stats(): PartyStats? = ListeningServerUrls.party(serverUrl)?.let { client.stats(it) }
 
     private val _activity = MutableStateFlow<List<PartyActivity>>(emptyList())
     val activity: StateFlow<List<PartyActivity>> = _activity.asStateFlow()
@@ -249,23 +256,31 @@ class JamManager(
     // ---- party lifecycle -------------------------------------------------------------------
 
     suspend fun create(name: String, avatarUrl: String? = null) {
-        val server = serverUrl
+        val server = ListeningServerUrls.party(serverUrl) ?: return showServerConfigurationRequired()
         enter(server) { client.create(server, request(name, avatarUrl)) }
     }
 
     suspend fun join(code: String, name: String, avatarUrl: String? = null) {
-        val server = serverUrl
+        val server = ListeningServerUrls.party(serverUrl) ?: return showServerConfigurationRequired()
         enter(server) { client.join(server, normalise(code), request(name, avatarUrl)) }
+    }
+
+    suspend fun joinInvite(invite: Invite, name: String, avatarUrl: String?) {
+        enter(invite.server) { client.join(invite.server, invite.code, request(name, avatarUrl)) }
+    }
+
+    private fun showServerConfigurationRequired() {
+        _message.value = context.getString(R.string.jam_server_required)
     }
 
     fun leave() {
         val current = _session.value ?: return
-        val leavingServer = activeServerUrl ?: serverUrl
+        val leavingServer = activeServerUrl
         leaving = true
         val leavingToken = token
         teardown()
         endSession()
-        scope.launch { if (leavingToken != null) client.leave(leavingServer, current.code, leavingToken) }
+        scope.launch { if (leavingToken != null && leavingServer != null) client.leave(leavingServer, current.code, leavingToken) }
     }
 
     fun setHostOnlyControl(enabled: Boolean) = control("setHostOnlyControl") { put("enabled", enabled) }
@@ -337,10 +352,11 @@ class JamManager(
     // ---- socket ----------------------------------------------------------------------------
 
     private fun connect(code: String, token: String) {
+        val server = activeServerUrl ?: return
         val generation = ++connectionGeneration
         clock.reset()
         pendingPings.clear()
-        socket = client.open(activeServerUrl ?: serverUrl, code, token, object : WebSocketListener() {
+        socket = client.open(server, code, token, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 scope.launch {
                     if (generation != connectionGeneration || webSocket !== socket || leaving) return@launch
@@ -389,7 +405,8 @@ class JamManager(
             try {
                 pingJob?.cancel()
                 _session.value = _session.value?.copy(connected = false)
-                val membership = client.join(activeServerUrl ?: serverUrl, session.code, request(displayName, avatar))
+                val server = activeServerUrl ?: return@launch
+                val membership = client.join(server, session.code, request(displayName, avatar))
                 if (leaving || _session.value == null || generation != sessionGeneration) return@launch
                 token = membership.token
                 lastSeq = -1

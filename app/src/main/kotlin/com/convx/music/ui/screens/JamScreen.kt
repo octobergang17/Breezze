@@ -62,7 +62,9 @@ import com.convx.music.jam.PartyActivity
 import com.convx.music.jam.PartyMember
 import com.convx.music.jam.PartyPreview
 import com.convx.music.jam.PartyStats
+import com.convx.music.listentogether.ListeningServerUrls
 import com.convx.music.ui.component.AccountAvatar
+import com.convx.music.ui.component.DefaultDialog
 import com.convx.music.ui.component.ScreenPage
 import com.convx.music.ui.component.SymbolIcon
 import com.convx.music.ui.component.sf
@@ -73,6 +75,7 @@ import com.convx.music.ui.ios.compat.HorizontalDivider
 import com.convx.music.ui.ios.compat.OutlinedButton
 import com.convx.music.ui.ios.compat.Switch
 import com.convx.music.ui.ios.compat.Text
+import com.convx.music.ui.ios.compat.TextButton
 import com.convx.music.ui.ios.foundation.IosMetrics
 import com.convx.music.ui.ios.foundation.IosTheme
 import com.convx.music.ui.ios.foundation.iosRowPress
@@ -99,13 +102,26 @@ fun JamScreen(navController: NavController, asTab: Boolean = false) {
     val accountImageUrl by homeViewModel.accountImageUrl.collectAsStateWithLifecycle()
     val avatarUrl = accountImageUrl.takeIf { accountName.isNotBlank() && !accountName.equals("Guest", ignoreCase = true) }
 
-    // Wake a sleeping server while the user types a name, and take a party link opened from outside.
     val pendingInvite by viewModel.invite.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.warm() }
-    LaunchedEffect(pendingInvite) {
-        val link = viewModel.consumeInvite() ?: return@LaunchedEffect
-        link.server?.let { viewModel.serverUrl = it }
-        if (viewModel.session.value == null) viewModel.join(link.code, viewModel.displayName, avatarUrl)
+    pendingInvite?.let { invite ->
+        DefaultDialog(
+            onDismiss = viewModel::dismissInvite,
+            title = { Text(stringResource(R.string.jam_invite_title, invite.code)) },
+            buttons = {
+                TextButton(onClick = viewModel::dismissInvite) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+                TextButton(
+                    onClick = { viewModel.confirmInvite(viewModel.displayName, avatarUrl) },
+                    enabled = !busy && session == null,
+                ) {
+                    Text(stringResource(R.string.jam_join))
+                }
+            },
+        ) {
+            Text(stringResource(R.string.jam_invite_server, invite.server))
+        }
     }
 
     ScreenPage(
@@ -272,6 +288,7 @@ private fun StartParty(viewModel: JamViewModel, busy: Boolean, avatarUrl: String
     var name by remember { mutableStateOf(viewModel.displayName) }
     var code by remember { mutableStateOf("") }
     var server by remember { mutableStateOf(viewModel.serverUrl) }
+    var serverDraft by remember { mutableStateOf(server) }
     var serverOpen by remember { mutableStateOf(false) }
     var consistentSource by remember { mutableStateOf(viewModel.consistentSource) }
     var preview by remember { mutableStateOf<PartyPreview?>(null) }
@@ -281,23 +298,25 @@ private fun StartParty(viewModel: JamViewModel, busy: Boolean, avatarUrl: String
     var stats by remember { mutableStateOf<PartyStats?>(null) }
     var statsChecked by remember { mutableStateOf(false) }
 
-    LaunchedEffect(code) {
+    LaunchedEffect(code, server) {
         preview = null
         missing = false
-        if (code.length < CODE_LENGTH) return@LaunchedEffect
+        if (server.isBlank() || code.length < CODE_LENGTH) return@LaunchedEffect
         delay(350)
         val found = viewModel.preview(code)
         preview = found
         missing = found == null
     }
     LaunchedEffect(server) {
+        stats = null
         statsChecked = false
+        if (server.isBlank()) return@LaunchedEffect
         delay(400)
         stats = viewModel.stats()
         statsChecked = true
     }
-    LaunchedEffect(lastCode) {
-        if (lastCode != null) lastPreview = viewModel.preview(lastCode)
+    LaunchedEffect(lastCode, server) {
+        lastPreview = lastCode?.takeIf { server.isNotBlank() }?.let { viewModel.preview(it) }
     }
 
     Text(
@@ -349,7 +368,7 @@ private fun StartParty(viewModel: JamViewModel, busy: Boolean, avatarUrl: String
     Spacer(Modifier.height(16.dp))
     Button(
         onClick = { viewModel.create(name, avatarUrl) },
-        enabled = !busy && name.isNotBlank(),
+        enabled = !busy && server.isNotBlank() && name.isNotBlank(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -415,7 +434,7 @@ private fun StartParty(viewModel: JamViewModel, busy: Boolean, avatarUrl: String
         Box(Modifier.padding(12.dp)) {
             OutlinedButton(
                 onClick = { viewModel.join(code, name, avatarUrl) },
-                enabled = !busy && code.length >= CODE_LENGTH && name.isNotBlank() && preview?.isFull != true,
+                enabled = !busy && server.isNotBlank() && code.length >= CODE_LENGTH && name.isNotBlank() && preview?.isFull != true,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.jam_join)) }
         }
@@ -425,6 +444,7 @@ private fun StartParty(viewModel: JamViewModel, busy: Boolean, avatarUrl: String
     Section(
         title = stringResource(R.string.jam_server_section),
         footer = when {
+            server.isBlank() -> stringResource(R.string.jam_server_required)
             live != null -> stringResource(R.string.jam_stats, live.parties, live.members)
             statsChecked -> stringResource(R.string.jam_server_down)
             else -> stringResource(R.string.jam_server_footer)
@@ -433,13 +453,16 @@ private fun StartParty(viewModel: JamViewModel, busy: Boolean, avatarUrl: String
         Row(
             Modifier
                 .fillMaxWidth()
-                .iosRowPress(onClick = { serverOpen = !serverOpen })
+                .iosRowPress(onClick = {
+                    if (!serverOpen) serverDraft = server
+                    serverOpen = !serverOpen
+                })
                 .defaultMinSize(minHeight = 52.dp)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                server.removePrefix("https://").removePrefix("http://"),
+                server.removePrefix("https://").removePrefix("http://").ifEmpty { stringResource(R.string.not_set) },
                 style = IosTheme.typography.body,
                 color = IosTheme.colors.label,
                 maxLines = 1,
@@ -452,10 +475,21 @@ private fun StartParty(viewModel: JamViewModel, busy: Boolean, avatarUrl: String
             Column {
                 RowDivider()
                 TextRow(
-                    value = server,
-                    onValueChange = { server = it; viewModel.serverUrl = it },
+                    value = serverDraft,
+                    onValueChange = { serverDraft = it },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
                 )
+                val validServer = ListeningServerUrls.party(serverDraft)
+                TextButton(
+                    onClick = {
+                        validServer?.let { viewModel.serverUrl = it }
+                        server = viewModel.serverUrl
+                        serverOpen = false
+                    },
+                    enabled = validServer != null,
+                ) {
+                    Text(stringResource(R.string.save))
+                }
                 RowDivider()
                 Text(
                     stringResource(R.string.jam_server_reset),
@@ -463,7 +497,12 @@ private fun StartParty(viewModel: JamViewModel, busy: Boolean, avatarUrl: String
                     color = IosTheme.tint,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .iosRowPress(onClick = { viewModel.serverUrl = ""; server = viewModel.serverUrl })
+                        .iosRowPress(onClick = {
+                            viewModel.serverUrl = ""
+                            server = viewModel.serverUrl
+                            serverDraft = server
+                            serverOpen = false
+                        })
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 )
             }
@@ -632,7 +671,8 @@ private fun PartyHeader(session: JamSession, viewModel: JamViewModel) {
                     Text(stringResource(if (copied) R.string.jam_copied else R.string.jam_copy))
                 }
                 Button(onClick = {
-                    val text = context.getString(R.string.jam_share_text, session.code, viewModel.inviteLink(session.code))
+                    val link = viewModel.inviteLink(session.code) ?: return@Button
+                    val text = context.getString(R.string.jam_share_text, session.code, link)
                     context.startActivity(
                         Intent.createChooser(
                             Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
