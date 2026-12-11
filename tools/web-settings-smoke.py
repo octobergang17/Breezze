@@ -45,6 +45,9 @@ with sync_playwright() as p:
         assert abs(box['width'] / box['height'] - 222 / 363) < 0.01
     expect(launch.get_by_role("link", name="Retry")).to_be_hidden()
     assert len(held_modules) == 1
+    # A stalled module must offer retry even before a network error arrives.
+    expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible(timeout=40000)
+    expect(launch.get_by_role("link", name="Retry")).to_be_visible()
     held_modules[0].abort()
     expect(launch.get_by_role("alert").get_by_text("Breezze couldn’t start.", exact=True)).to_be_visible()
     launch_context.unroute(entry_script)
@@ -53,7 +56,7 @@ with sync_playwright() as p:
     expect(launch).to_have_count(0)
     expect(launch_page.locator("html")).to_have_attribute("data-theme", "light")
     launch_context.close()
-    print("Chromium: Breezze OLED launch, official mark, startup recovery, and light theme handoff passed")
+    print("Chromium: Breezze OLED launch, official mark, stalled startup recovery, module failure, and light theme handoff passed")
 
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     # Settings are local; no credentials, third-party calls, or licensed streams are needed.

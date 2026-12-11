@@ -20,10 +20,21 @@
       }
       #breezze-launch img { width: clamp(3rem, 12vmin, 5rem); height: auto; }
       #breezze-launch-recovery { display: none; }
-      #breezze-launch[data-failed] #breezze-launch-recovery { display: block; }
+      #breezze-launch[data-failed] #breezze-launch-recovery,
+      #breezze-launch[data-slow] #breezze-launch-recovery { display: block; }
+      #breezze-launch-error { display: none; }
+      #breezze-launch[data-failed] #breezze-launch-error { display: block; }
+      #breezze-launch[data-failed] #breezze-launch-slow { display: none; }
       #breezze-launch a { color: inherit; text-decoration: underline; }
     </style>
     <script>
+      // A stalled module request may never dispatch an error. Offer recovery
+      // without delaying successful launches or interrupting a slow startup.
+      setTimeout(function () {
+        if (document.documentElement.hasAttribute('data-launching')) {
+          document.getElementById('breezze-launch')?.setAttribute('data-slow', '');
+        }
+      }, 30000);
       addEventListener('error', function (event) {
         var target = event.target;
         if (target === window || target instanceof HTMLScriptElement ||
@@ -59,7 +70,8 @@
     <div id="breezze-launch">
       <img src="/breezze-symbol-white.svg" width="222" height="363" alt="" />
       <div id="breezze-launch-recovery" role="alert">
-        <p>Breezze couldn’t start.</p>
+        <p id="breezze-launch-slow">Breezze is taking longer than expected.</p>
+        <p id="breezze-launch-error">Breezze couldn’t start.</p>
         <a href="">Retry</a>
       </div>
       <noscript>Enable JavaScript to open Breezze.</noscript>
