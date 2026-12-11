@@ -72,6 +72,33 @@ class InnertubeMusicAccountRepositoryTest {
     }
 
     @Test
+    fun restoreRejectsAProviderResponseForADifferentChannel() = runBlocking {
+        val innertube = FakeInnertubeRepository(
+            accountInfoResult = Result.success(AccountInfo("Other", "user@example.com", null, null, "channel-2")),
+        )
+        val store = FakeSecureSessionStore(VALID_STORED_SESSION)
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+        assertEquals(MusicAccountResult.Failure(MusicAccountError.InvalidCredentials), repository.restore())
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+        assertNull(innertube.dataSyncId)
+        assertNull(store.value)
+    }
+
+    @Test
+    fun restoreRejectsAProviderResponseForADifferentEmail() = runBlocking {
+        val innertube = FakeInnertubeRepository(
+            accountInfoResult = Result.success(AccountInfo("Other", "other@example.com", null, null, "channel-1")),
+        )
+        val store = FakeSecureSessionStore(VALID_STORED_SESSION)
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+        assertEquals(MusicAccountResult.Failure(MusicAccountError.InvalidCredentials), repository.restore())
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+        assertNull(store.value)
+    }
+
+    @Test
     fun failedRemoteValidationClearsRuntimeCredentialsButKeepsStoredSessionForRetry() = runBlocking {
         val innertube = FakeInnertubeRepository(
             accountInfoResult = Result.failure(IllegalStateException("Service unavailable")),

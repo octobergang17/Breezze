@@ -70,9 +70,13 @@ class InnertubeMusicAccountRepository(
         }
 
         activeSession = null
+        previousSession = null
+        pendingSession = null
+        pendingChannels = emptyList()
+        mutableState.value = MusicAccountState.SignedOut
         apply(storedSession)
 
-        try {
+        val validatedProfile = try {
             innertube.accountInfo().getOrThrow()
         } catch (cancellation: CancellationException) {
             clearRuntimeSession()
@@ -86,6 +90,19 @@ class InnertubeMusicAccountRepository(
                 mutableState.value = MusicAccountState.SignedOut
             }
             return@withLock failure
+        }
+
+        // A successful request is not sufficient evidence of the stored identity.
+        // A provider can return a different account after a session/channel change.
+        val returnedId = validatedProfile.dataSyncId?.takeIf(String::isNotBlank)
+        val storedId = storedSession.dataSyncId.takeIf(String::isNotBlank)
+        val returnedEmail = validatedProfile.email?.takeIf(String::isNotBlank)
+        val storedEmail = storedSession.accountEmail?.takeIf(String::isNotBlank)
+        if ((returnedId != null && storedId != null && returnedId != storedId) ||
+            (returnedEmail != null && storedEmail != null && !returnedEmail.equals(storedEmail, ignoreCase = true))
+        ) {
+            clearInvalidStoredSession()
+            return@withLock MusicAccountResult.Failure(MusicAccountError.InvalidCredentials)
         }
 
         activeSession = storedSession
