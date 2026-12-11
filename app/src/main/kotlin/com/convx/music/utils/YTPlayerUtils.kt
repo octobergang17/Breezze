@@ -177,7 +177,7 @@ object YTPlayerUtils {
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                Timber.tag("VideoStream").d(error, "Video unavailable from %s", client.clientName)
+                Timber.tag("VideoStream").d("Video unavailable from %s (%s)", client.clientName, error.javaClass.simpleName)
             }
         }
         null
@@ -204,7 +204,7 @@ object YTPlayerUtils {
         .proxySelector(object : ProxySelector() {
             override fun select(uri: URI?): List<Proxy> = listOf(YouTube.proxy.toJavaProxy() ?: Proxy.NO_PROXY)
             override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
-                Timber.tag(TAG).e(ioe, "Proxy connection failed for URI: $uri")
+                Timber.tag(TAG).w("Media proxy connection failed (%s)", ioe?.javaClass?.simpleName ?: "unknown")
             }
         })
         .proxyAuthenticator { _, response ->
@@ -412,8 +412,7 @@ object YTPlayerUtils {
         connectivityManager: ConnectivityManager,
         preferAac: Boolean = false,
     ): Result<PlaybackData> = runCatching {
-        Timber.tag(logTag).d("Fetching player response for videoId: $videoId, playlistId: $playlistId")
-        PlaybackLogManager.log(PlaybackLogLevel.INFO, "Resolving playback data", "Video: $videoId")
+        PlaybackLogManager.log(PlaybackLogLevel.INFO, "Resolving playback data")
         
         val isLoggedIn = YouTube.cookie != null
         Timber.tag(logTag).d("Session authentication status: ${if (isLoggedIn) "Logged in" else "Not logged in"}")
@@ -442,7 +441,7 @@ object YTPlayerUtils {
                     Timber.tag(logTag).d("PoToken generated successfully")
                 }
             } catch (e: Exception) {
-                Timber.tag(logTag).e(e, "PoToken generation failed: ${e.message}")
+                Timber.tag(logTag).e("PoToken generation failed (%s)", e.javaClass.simpleName)
             }
         }
 
@@ -457,15 +456,14 @@ object YTPlayerUtils {
                     try {
                         metaPoToken = poTokenGenerator.getWebClientPoTokenSuspend(videoId, metaSessionId)
                     } catch (e: Exception) {
-                        Timber.tag(logTag).e(e, "Metadata PoToken generation failed")
+                        Timber.tag(logTag).e("Metadata PoToken generation failed (%s)", e.javaClass.simpleName)
                     }
                 }
                 val metaTimestamp = if (METADATA_CLIENT.useSignatureTimestamp) getSignatureTimestampOrNull(videoId).timestamp else null
                 YouTube.player(videoId, playlistId, METADATA_CLIENT, metaTimestamp, metaPoToken?.playerRequestPoToken)
                     .getOrNull()
-                    .also { Timber.tag(logTag).d("Metadata response obtained: ${it?.playabilityStatus?.status}") }
             } catch (e: Exception) {
-                Timber.tag(logTag).e(e, "Failed to fetch metadata from METADATA_CLIENT")
+                Timber.tag(logTag).e("Failed to fetch player metadata (%s)", e.javaClass.simpleName)
                 null
             }
         } else null
@@ -486,7 +484,6 @@ object YTPlayerUtils {
         if (isAgeRestrictedFromResponse && isLoggedIn) {
             // Age-restricted: use WEB_CREATOR directly (no NewPipe needed from here)
             Timber.tag(logTag).d("Age-restricted detected, using WEB_CREATOR")
-            Timber.tag(TAG).i("Age-restricted: using WEB_CREATOR for videoId=$videoId")
             val creatorResponse = YouTube.player(videoId, playlistId, WEB_CREATOR, null, null).getOrNull()
             if (creatorResponse?.playabilityStatus?.status == "OK") {
                 Timber.tag(logTag).d("WEB_CREATOR works for age-restricted content")
@@ -505,8 +502,7 @@ object YTPlayerUtils {
         val isAgeRestricted = isAgeRestrictedStatus(currentStatus)
 
         if (isAgeRestricted) {
-            Timber.tag(logTag).d("Content is still age-restricted (status: $currentStatus), will try fallback clients")
-            Timber.tag(TAG).i("Age-restricted content detected: videoId=$videoId, status=$currentStatus")
+            Timber.tag(logTag).d("Playback remains age-restricted")
         }
 
         val isPrivateTrack = mainPlayerResponse.videoDetails?.musicVideoType == "MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK"
@@ -545,7 +541,7 @@ object YTPlayerUtils {
                     try {
                         poToken = poTokenGenerator.getWebClientPoTokenSuspend(videoId, sessionId)
                     } catch (e: Exception) {
-                        Timber.tag(logTag).e(e, "Lazy PoToken generation failed")
+                        Timber.tag(logTag).e("Lazy PoToken generation failed (%s)", e.javaClass.simpleName)
                     }
                 }
 
@@ -601,7 +597,7 @@ object YTPlayerUtils {
                             Timber.tag(logTag).d("N-transform applied successfully")
                         }
                     } catch (e: Exception) {
-                        Timber.tag(logTag).e(e, "N-transform failed: ${e.message}")
+                        Timber.tag(logTag).e("N-transform failed (%s)", e.javaClass.simpleName)
                     }
                 }
 
@@ -621,23 +617,19 @@ object YTPlayerUtils {
 
                 Timber.tag(logTag).d("Stream expires in: $streamExpiresInSeconds seconds")
 
-                val urlHost = try { java.net.URL(streamUrl).host } catch (e: Exception) { "unknown" }
-                Timber.tag(logTag).d("Stream URL host: $urlHost, pot length: ${poToken?.streamingDataPoToken?.length ?: 0}")
-
                 if (clientIndex == STREAM_FALLBACK_CLIENTS.size - 1 || isPrivatelyOwnedTrack) {
                     if (isPrivatelyOwnedTrack) {
                         Timber.tag(logTag).d("Skipping validation for privately owned track: ${currentClient.clientName}")
                     } else {
                         Timber.tag(logTag).d("Using last fallback client without validation: ${STREAM_FALLBACK_CLIENTS[clientIndex].clientName}")
                     }
-                    Timber.tag(TAG).i("Playback: client=${currentClient.clientName}, videoId=$videoId, private=$isPrivatelyOwnedTrack")
+                    Timber.tag(TAG).i("Playback resolved with %s", currentClient.clientName)
                     break@clientLoop
                 }
 
                 if (validateStatus(streamUrl, format?.contentLength)) {
                     Timber.tag(logTag).d("Stream validated successfully with client: ${currentClient.clientName}")
                     PlaybackLogManager.log(PlaybackLogLevel.INFO, "Stream validated", currentClient.clientName)
-                    Timber.tag(TAG).i("Playback: client=${currentClient.clientName}, videoId=$videoId")
                     break@clientLoop
                 } else {
                     Timber.tag(logTag).d("Stream validation failed for client: ${currentClient.clientName}")
@@ -654,11 +646,10 @@ object YTPlayerUtils {
                                     Timber.tag(logTag).d("N-transformed URL VALIDATED OK!")
                                     streamUrl = nTransformed
                                     nTransformWorked = true
-                                    Timber.tag(TAG).i("Playback: client=${currentClient.clientName}, videoId=$videoId (cipher n-transform)")
                                 }
                             }
                         } catch (e: Exception) {
-                            Timber.tag(logTag).e(e, "CipherDeobfuscator n-transform error")
+                            Timber.tag(logTag).e("CipherDeobfuscator n-transform error (%s)", e.javaClass.simpleName)
                         }
 
                         if (nTransformWorked) break@clientLoop
@@ -666,11 +657,7 @@ object YTPlayerUtils {
                 }
                 }
             } else {
-                val status = streamPlayerResponse?.playabilityStatus?.status ?: "Unknown"
-                val reason = streamPlayerResponse?.playabilityStatus?.reason ?: "No reason"
-                Timber.tag(logTag).d("Player response status not OK: $status, reason: $reason")
-                PlaybackLogManager.log(PlaybackLogLevel.WARNING, "Client failed: ${client.clientName}", "$status: $reason")
-                
+                PlaybackLogManager.log(PlaybackLogLevel.WARNING, "Playback source unavailable", client.clientName)
             }
         }
 
@@ -681,7 +668,7 @@ object YTPlayerUtils {
 
         if (streamPlayerResponse.playabilityStatus.status != "OK") {
             val errorReason = streamPlayerResponse.playabilityStatus.reason
-            Timber.tag(logTag).e("Playability status not OK: $errorReason")
+            Timber.tag(logTag).e("Provider reported playback unavailable")
             throw PlaybackException(
                 errorReason,
                 null,
@@ -697,7 +684,7 @@ object YTPlayerUtils {
                 if (!status.isNullOrBlank()) append(" (status: $status)")
                 if (!reason.isNullOrBlank()) append(": $reason")
             }
-            Timber.tag(logTag).e(detail)
+            Timber.tag(logTag).e("Provider returned no playable audio format")
             // Report this as a remote playback error so ExoPlayer does not retry it as I/O.
             throw PlaybackException(
                 detail,
@@ -708,7 +695,7 @@ object YTPlayerUtils {
 
         if (streamUrl == null) {
             val detail = "A playable audio format was returned, but no stream URL could be resolved"
-            Timber.tag(logTag).e("$detail (itag=${format.itag}, mimeType=${format.mimeType})")
+            Timber.tag(logTag).e(detail)
             throw PlaybackException(
                 detail,
                 null,
@@ -718,7 +705,7 @@ object YTPlayerUtils {
         // Keep a playable stream if the response omitted its expiry.
         val expiresInSeconds = streamExpiresInSeconds ?: DEFAULT_STREAM_EXPIRY_SECONDS
 
-        Timber.tag(logTag).d("Successfully obtained playback data with format: ${format.mimeType}, bitrate: ${format.bitrate}")
+        Timber.tag(logTag).d("Resolved playback data at %d bps", format.bitrate)
         // Prefer authenticated metadata when ready; otherwise use the main response.
         val metadataResponse = metaDeferred?.let { withTimeoutOrNull(MetadataWaitMs) { it.await() } }
         if (metaDeferred != null && metadataResponse == null) {
@@ -733,8 +720,8 @@ object YTPlayerUtils {
             expiresInSeconds,
         )
     }.onFailure { e ->
-        Timber.tag(logTag).e(e, "Playback resolution failed")
-        PlaybackLogManager.log(PlaybackLogLevel.ERROR, "Playback failed", "${e::class.simpleName}: ${e.message}")
+        Timber.tag(logTag).e("Playback resolution failed (%s)", e.javaClass.simpleName)
+        PlaybackLogManager.log(PlaybackLogLevel.ERROR, "Playback failed", e.javaClass.simpleName)
     }
     /**
      * Simple player response intended to use for metadata only.
@@ -744,10 +731,9 @@ object YTPlayerUtils {
         videoId: String,
         playlistId: String? = null,
     ): Result<PlayerResponse> {
-        Timber.tag(logTag).d("Fetching metadata-only player response for videoId: $videoId using MAIN_CLIENT: ${MAIN_CLIENT.clientName}")
         return YouTube.player(videoId, playlistId, client = WEB_REMIX) // ANDROID_VR does not work with history
             .onSuccess { Timber.tag(logTag).d("Successfully fetched metadata") }
-            .onFailure { Timber.tag(logTag).e(it, "Failed to fetch metadata") }
+            .onFailure { Timber.tag(logTag).e("Failed to fetch metadata (%s)", it.javaClass.simpleName) }
     }
 
     private suspend fun validateStatus(url: String, contentLength: Long?): Boolean {
@@ -761,7 +747,6 @@ object YTPlayerUtils {
     )
 
     private fun getSignatureTimestampOrNull(videoId: String): SignatureTimestampResult {
-        Timber.tag(logTag).d("Getting signature timestamp for videoId: $videoId")
         val result = NewPipeExtractor.getSignatureTimestamp(videoId)
         return result.fold(
             onSuccess = { timestamp ->
@@ -773,9 +758,8 @@ object YTPlayerUtils {
                     error.cause?.message?.contains("age-restricted", ignoreCase = true) == true
                 if (isAgeRestricted) {
                     Timber.tag(logTag).d("Age-restricted content detected from NewPipe")
-                    Timber.tag(TAG).i("Age-restricted detected early via NewPipe: videoId=$videoId")
                 } else {
-                    Timber.tag(logTag).e(error, "Failed to get signature timestamp")
+                    Timber.tag(logTag).e("Failed to get signature timestamp (%s)", error.javaClass.simpleName)
                     reportException(error)
                 }
                 SignatureTimestampResult(null, isAgeRestricted)
@@ -789,7 +773,7 @@ object YTPlayerUtils {
         playerResponse: PlayerResponse,
         skipNewPipe: Boolean = false
     ): String? {
-        Timber.tag(logTag).d("Finding stream URL for format: ${format.mimeType}, videoId: $videoId, skipNewPipe: $skipNewPipe")
+        Timber.tag(logTag).d("Resolving a stream URL")
 
         if (!format.url.isNullOrEmpty()) {
             Timber.tag(logTag).d("Using URL from format directly")
@@ -835,6 +819,6 @@ object YTPlayerUtils {
     }
 
     fun forceRefreshForVideo(videoId: String) {
-        Timber.tag(logTag).d("Force refreshing for videoId: $videoId")
+        Timber.tag(logTag).d("Refreshing playback metadata")
     }
 }

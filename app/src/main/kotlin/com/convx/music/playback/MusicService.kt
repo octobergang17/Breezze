@@ -3061,7 +3061,7 @@ class MusicService :
         }
     }
 
-    /** Add HTTP, network, retry, source, and cause details to playback error logs. */
+    /** Log bounded playback diagnostics without media identifiers, URLs or raw exception messages. */
     private fun logPlayerErrorDetail(error: PlaybackException, mediaId: String?) {
         val httpCode = PlaybackErrorClassifier.getHttpResponseCode(error)?.toString() ?: "-"
         val transport = runCatching {
@@ -3077,20 +3077,17 @@ class MusicService :
                 }
             }
         }.getOrDefault("unknown")
-        val source = player.currentMediaItem?.localConfiguration?.uri?.let { uri ->
-            "${uri.host ?: "?"}(${uri.path?.length ?: 0}p,${uri.query?.length ?: 0}q)"
-        } ?: "?"
         val retries = mediaId?.let { currentMediaIdRetryCount[it] ?: 0 } ?: 0
 
         Timber.tag(TAG).w(
-            "Player error detail | mediaId=$mediaId | errorCode=${error.errorCode} | http=$httpCode | " +
+            "Player error | errorCode=${error.errorCode} | http=$httpCode | " +
                 "net=${if (isNetworkConnected.value) "connected" else "disconnected"}/$transport | " +
-                "retries=$retries | source=$source | state=${player.playbackState}"
+                "retries=$retries | state=${player.playbackState}"
         )
         var cause = error.cause
         var depth = 0
         while (cause != null && depth < 6) {
-            Timber.tag(TAG).w("Player error cause #$depth: ${cause::class.java.simpleName}: ${cause.message}")
+            Timber.tag(TAG).w("Player error cause #%d (%s)", depth, cause.javaClass.simpleName)
             cause = cause.cause
             depth++
         }
@@ -3101,14 +3098,12 @@ class MusicService :
 
         // Ignore delayed errors after the player has been released.
         if (!playerInitialized.value) {
-            Timber.tag(TAG).e(error, "Player error occurred but player not initialized")
+            Timber.tag(TAG).w("Ignoring player error %d while player is inactive", error.errorCode)
             return
         }
 
         val mediaId = player.currentMediaItem?.mediaId
         logPlayerErrorDetail(error, mediaId)
-        Timber.tag(TAG).w(error, "Player error occurred for $mediaId: errorCode=${error.errorCode}, message=${error.message}")
-        reportException(error)
 
         if (roomPlaybackBridge.jamActive.value) {
             recoverJamAudio(error, mediaId)
@@ -3118,7 +3113,7 @@ class MusicService :
         if (recoverCodecFailure(error, mediaId)) return
 
         if (mediaId != null && errorRecovery.hasExceededRetryLimit(mediaId)) {
-            Timber.tag(TAG).w("Song $mediaId has exceeded retry limit, skipping")
+            Timber.tag(TAG).w("Skipping after playback retry limit")
             errorRecovery.markSongAsFailed(mediaId)
             errorRecovery.handleFinalFailure()
             return
@@ -3692,7 +3687,7 @@ class MusicService :
                         runCatching { source.close() }
                     }
                 } catch (e: Exception) {
-                    Timber.tag(TAG).d("Head prefetch failed for $mediaId: ${e.message}")
+                    Timber.tag(TAG).d("Media prefetch failed (%s)", e.javaClass.simpleName)
                 } finally {
                     headPrefetchInFlight.remove(mediaId)
                 }
