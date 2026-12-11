@@ -43,6 +43,7 @@ const DEFAULT_INTERVAL_SEC = 300;
 const MIN_INTERVAL_SEC = 60;
 const MAX_INTERVAL_SEC = 3600;
 const REQUEST_TIMEOUT_MS = 15_000;
+const IDENTITY_ATTEMPT_TIMEOUT_MS = 3_000;
 type PresenceIdentity = { id: string; sessionId: string };
 type PresenceSession = { identity?: PresenceIdentity; controller: AbortController; sharedId?: boolean };
 
@@ -180,13 +181,38 @@ export function startLivePresence(): () => void {
         active.identity = { id: id ?? fallbackInstallId(), sessionId: crypto.randomUUID() };
         void loop(active.identity, signal, DEFAULT_INTERVAL_SEC);
       };
+      // Storage can remain pending (for example a blocked database upgrade
+      // or a lock held by a suspended tab). Bound each attempt independently
+      // and invalidate late completions before starting a fallback.
+      const attemptIdentity = (
+        start: (attemptSignal: AbortSignal, finish: (action: () => void) => void) => void,
+        fallback: () => void,
+      ) => {
+        if (signal.aborted) return;
+        const attempt = new AbortController();
+        const cancel = () => {
+          clearTimeout(deadline);
+          signal.removeEventListener('abort', cancel);
+          attempt.abort();
+        };
+        const finish = (action: () => void) => {
+          if (attempt.signal.aborted) return;
+          cancel();
+          if (!signal.aborted) action();
+        };
+        const deadline = setTimeout(() => finish(fallback), IDENTITY_ATTEMPT_TIMEOUT_MS);
+        signal.addEventListener('abort', cancel, { once: true });
+        try { start(attempt.signal, finish); } catch { finish(fallback); }
+      };
       const startFallback = () => {
         if (signal.aborted) return;
         try {
           const locks = navigator.locks;
           if (locks) {
-            const start = () => begin();
-            void locks.request(ID_KEY, { signal }, start).catch(start);
+            attemptIdentity((attemptSignal, finish) => {
+              const start = () => finish(() => begin());
+              void locks.request(ID_KEY, { signal: attemptSignal }, start).catch(start);
+            }, () => begin());
             return;
           }
         } catch { /* restricted browser context */ }
@@ -195,7 +221,12 @@ export function startLivePresence(): () => void {
       if (typeof indexedDB === 'undefined') {
         startFallback();
       } else {
-        void sharedInstallId(signal).then(begin, startFallback);
+        attemptIdentity((attemptSignal, finish) => {
+          void sharedInstallId(attemptSignal).then(
+            (id) => finish(() => begin(id)),
+            () => finish(startFallback),
+          );
+        }, startFallback);
       }
     }
   };

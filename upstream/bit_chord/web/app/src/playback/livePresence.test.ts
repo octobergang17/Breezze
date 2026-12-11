@@ -192,6 +192,69 @@ describe('Breezze optional live presence', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('falls back after a stalled database open and closes the late database without changing identity', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('indexedDB', {});
+    vi.stubGlobal('navigator', {});
+    let opened!: (value: Awaited<ReturnType<typeof openDB>>) => void;
+    vi.mocked(openDB).mockReturnValue(new Promise((resolve) => { opened = resolve; }));
+    const database = { transaction: vi.fn(), close: vi.fn() };
+    const fetch = vi.fn().mockImplementation(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    stopPresence = startLivePresence();
+    usePresenceSettings.getState().setEnabled(true);
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(fetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const identity = JSON.parse(fetch.mock.calls[0]![1].body);
+    opened(database as unknown as Awaited<ReturnType<typeof openDB>>);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(database.close).toHaveBeenCalledOnce();
+    expect(database.transaction).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    usePresenceSettings.getState().setEnabled(false);
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({ ...identity, open: false });
+  });
+
+  it('falls back from a stalled Web Lock and ignores late acquisition', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('indexedDB', undefined);
+    let acquired!: () => void;
+    const request = vi.fn((_name: string, _options: LockOptions, callback: () => void) => {
+      acquired = callback;
+      return new Promise<void>(() => {});
+    });
+    vi.stubGlobal('navigator', { locks: { request } });
+    const fetch = vi.fn().mockImplementation(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    stopPresence = startLivePresence();
+    usePresenceSettings.getState().setEnabled(true);
+    const lockSignal = request.mock.calls[0]![1].signal;
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(lockSignal?.aborted).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    acquired();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    usePresenceSettings.getState().setEnabled(false);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels the identity deadline when consent is revoked before a stalled lock resolves', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('indexedDB', undefined);
+    const request = vi.fn(() => new Promise<void>(() => {}));
+    vi.stubGlobal('navigator', { locks: { request } });
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    stopPresence = startLivePresence();
+    usePresenceSettings.getState().setEnabled(true);
+    usePresenceSettings.getState().setEnabled(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(localStorage.getItem(ID_KEY)).toBeNull();
+  });
+
   it('keeps consent and an installation ID for this document when storage is blocked', () => {
     const unavailable = () => { throw new DOMException('Storage unavailable', 'SecurityError'); };
     vi.stubGlobal('localStorage', { getItem: unavailable, setItem: unavailable });
