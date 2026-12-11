@@ -2,7 +2,7 @@ import { queries, rankRecordingSubstitutions, type MatchTarget } from '@/data/ma
 import { trackLog } from '@/playback/trackLog';
 import { AddonNotFound } from './client';
 import { formatOf, isBetter, isLossless, qualityTier, statesNothingLossy, summary, unplayable, type StreamFormat } from './format';
-import type { AddonStream, AddonTrack } from './models';
+import { declares, type AddonStream, type AddonTrack } from './models';
 import { activeAddons, addonById, addonName, clientFor, ensureAddonsLoaded, lengthSlackSec, recordPolicy, useAddons, type AddonConfig } from './store';
 
 /**
@@ -67,6 +67,7 @@ function malformed(url: string): boolean {
     return true;
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return true;
+  if (parsed.username || parsed.password) return true;
   return url.indexOf(parsed.origin, parsed.origin.length) >= 0;
 }
 
@@ -79,6 +80,10 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, url
   }
   if (answer.isEncrypted) {
     trackLog.w(`${name}: ${trackId} came back encrypted, which BitChord never asks for; passing`);
+    return null;
+  }
+  if (answer.expiresAt !== null && answer.expiresAt <= Date.now() / 1000) {
+    trackLog.w(`${name}: the stream grant has expired`);
     return null;
   }
   const format = formatOf(answer, url);
@@ -99,33 +104,34 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, url
   };
 }
 
-/** The stream for one of [source]'s own ids: `/stream`, else the search row's own URL (AddonSource.stream). */
+/** Resolve through the stream endpoint, or use the row grant from a declared public search-only addon. */
 async function streamOf(source: AddonConfig, trackId: string, stereoOnly = false): Promise<ResolvedAddonStream | null> {
   const name = addonName(source);
   const client = clientFor(source);
-  const fromRow = () => {
+  const manifest = await client.manifest().catch(() => null);
+  if (manifest && declares(manifest, 'search') && !declares(manifest, 'stream') && !manifest.requiresBitChordAuth) {
     const row = rows.get(trackKey(source.id, trackId));
     if (!row?.streamURL) return null;
     trackLog.d(`${name}: using the search row's own URL for ${trackId}`);
     return openable(source, trackId, { ...emptyStream, url: row.streamURL, format: row.format, qualityText: row.format }, row.streamURL);
-  };
+  }
   let answer: AddonStream;
   try {
     answer = await client.stream(trackId, stereoOnly);
   } catch (error) {
-    if (!(error instanceof AddonNotFound)) trackLog.w(`${name}: stream failed for ${trackId}: ${describe(error)}`);
-    return fromRow();
+    if (!(error instanceof AddonNotFound)) trackLog.w(`${name}: unable to open the requested stream`);
+    return null;
   }
   if (!answer.url) {
-    // The addon's own words, when it gave any: some name a setting to fix on its setup page.
-    trackLog.w(`${name}: no stream for ${trackId}${answer.error ? `: ${answer.error}` : ''}`);
-    return fromRow();
+    trackLog.w(`${name}: no stream for the requested recording`);
+    return null;
   }
   return openable(source, trackId, answer, answer.url);
 }
 
 const emptyStream: AddonStream = {
   url: '',
+  expiresAt: null,
   format: '',
   qualityText: '',
   statedCodec: null,
