@@ -123,7 +123,7 @@ def main():
         any(p.get(android + "fillColor") != "#FFFFFFFF" or p.get(android + "fillType") != "evenOdd"
             for p in vector.iter("path")) or
         any(group.get(android + k) != v for k, v in {
-            "scaleX": "0.25", "scaleY": "0.25", "translateX": "116.25", "translateY": "98.625"
+            "scaleX": "0.295", "scaleY": "0.295", "translateX": "111.255", "translateY": "90.4575"
         }.items()) or
         any(vector.get(android + k) != "288" for k in ("viewportWidth", "viewportHeight"))):
         print("ANDROID LAUNCH MARK MISMATCH")

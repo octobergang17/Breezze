@@ -37,6 +37,7 @@ import com.convx.music.playback.DownloadUtil
 import com.convx.music.playback.MusicService
 import com.convx.music.playback.PlaybackServiceConnector
 import com.convx.music.playback.PlayerConnection
+import com.convx.music.ui.component.fadeIntoContent
 import com.convx.music.utils.SyncUtils
 import com.convx.music.utils.dataStore
 import com.convx.music.utils.get
@@ -50,7 +51,6 @@ import org.koin.android.ext.android.inject
 
 class MainActivity : ComponentActivity() {
     companion object {
-        const val EXTRA_PLAY_INTRO = "com.convx.music.extra.PLAY_INTRO"
         internal const val ACTION_SEARCH = "com.convx.music.action.SEARCH"
         internal const val ACTION_LIBRARY = "com.convx.music.action.LIBRARY"
     }
@@ -137,8 +137,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) splash.fadeIntoContent(this)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
