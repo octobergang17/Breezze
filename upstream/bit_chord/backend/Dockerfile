@@ -20,6 +20,7 @@ LABEL org.opencontainers.image.source="https://github.com/octobergang17/Breezze"
 LABEL org.opencontainers.image.title="Breezze Listen Together"
 COPY --from=build --chmod=0555 /out/breezze-listen-together /breezze-listen-together
 COPY --from=build /out/licenses/ /licenses/
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 USER 65532:65532
 EXPOSE 8000
 ENTRYPOINT ["/breezze-listen-together"]
