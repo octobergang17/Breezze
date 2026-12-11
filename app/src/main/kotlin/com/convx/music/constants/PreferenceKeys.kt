@@ -215,6 +215,8 @@ val AudioNormalizationKey = booleanPreferencesKey("audioNormalization")
 val AutoLoadMoreKey = booleanPreferencesKey("autoLoadMore")
 val DisableLoadMoreWhenRepeatAllKey = booleanPreferencesKey("disableLoadMoreWhenRepeatAll")
 val AutoDownloadOnLikeKey = booleanPreferencesKey("autoDownloadOnLike")
+// Adapted from BitChord AppSettings.wifiOnlyDownloads; metered, not just Wi-Fi.
+val UnmeteredDownloadsKey = booleanPreferencesKey("unmeteredDownloadsOnly")
 /** Copy finished downloads into Download/Breezze (Android 10+). */
 val SaveDownloadsToMusicFolderKey = booleanPreferencesKey("saveDownloadsToMusicFolder")
 val SimilarContent = booleanPreferencesKey("similarContent")

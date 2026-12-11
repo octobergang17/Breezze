@@ -199,6 +199,23 @@ class ModulePreferredPlaybackTest {
         assertFalse(exact.matches(request.copy(title = "")))
     }
 
+    @Test fun nativeProviderSubstitutionRequiresCorroboratingMetadata() {
+        fun matches(title: String = "Song", artists: List<String> = listOf("Artist"), seconds: Int? = 200,
+                    expected: Long? = 200_000L, wantedArtists: List<String> = listOf("Artist")) =
+            matchesRecordingIdentity("Song", wantedArtists, expected, title, artists, seconds)
+        assertTrue(matches())
+        assertTrue(matches(seconds = 205))
+        assertFalse(matches(seconds = 206))
+        assertFalse(matches(seconds = null))
+        assertFalse(matches(seconds = 0))
+        assertFalse(matches(expected = null))
+        assertFalse(matches(wantedArtists = emptyList()))
+        assertFalse(matches(artists = emptyList()))
+        assertFalse(matches(artists = listOf("Another Artist")))
+        assertFalse(matches(title = "Song Extended"))
+        assertFalse(matches(title = "Song (Live)"))
+    }
+
     @Test fun matchesAndroidUnicodeAccentAndCompatibilityNormalization() {
         val request = request.copy(title = "Café", artists = listOf("Rós"))
         assertTrue(ModuleSearchResult(id = "song", title = "Cafe", artist = "Ros", duration = 200).matches(request))

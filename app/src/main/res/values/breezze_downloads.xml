@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="breezze_unmetered_downloads">Unmetered networks only</string>
+    <string name="breezze_unmetered_downloads_desc">Pause queued and active media downloads on metered connections. Resume when an unmetered network is available.</string>
+</resources>
