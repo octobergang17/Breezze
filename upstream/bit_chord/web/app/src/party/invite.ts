@@ -6,15 +6,18 @@ export function cleanCode(raw: string): string | null {
   return cleaned.length === CODE_LENGTH ? cleaned : null;
 }
 
+/** A party endpoint must be a plain HTTP(S) base URL, without embedded credentials. */
 export function sanitizeServerUrl(raw: string | null | undefined): string | null {
-  const trimmed = raw?.trim().replace(/\/+$/, '');
-  if (!trimmed) return null;
-  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  try {
-    return new URL(withScheme).host ? withScheme : null;
-  } catch {
-    return null;
-  }
+  const trimmed = raw?.trim();
+  if (!trimmed || /^[\/]/.test(trimmed) || /[\s\\?#]/.test(trimmed)) return null;
+  const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const url = shareableHttpUrl(withScheme);
+  return url ? url.href.replace(/\/+$/, '') : null;
+}
+
+/** Only an omitted server may use the configured default. */
+export function selectPartyServer(explicit: string | null | undefined, fallback: string): string | null {
+  return sanitizeServerUrl(explicit == null ? fallback : explicit);
 }
 
 export function parseInvite(value: string): { code: string; serverUrl: string | null } | null {
@@ -24,7 +27,10 @@ export function parseInvite(value: string): { code: string; serverUrl: string | 
   } catch {
     return null;
   }
-  const server = sanitizeServerUrl(url.searchParams.get('server'));
+  const rawServer = url.searchParams.get('server');
+  const server = sanitizeServerUrl(rawServer);
+  if (url.username || url.password || url.searchParams.getAll('server').length > 1 ||
+      (rawServer !== null && server === null)) return null;
   if (url.protocol === 'bitchord:' && url.host.toLowerCase() === 'party') {
     const code = cleanCode(url.pathname.replace(/^\/+|\/+$/g, '') || url.searchParams.get('code') || '');
     return code ? { code, serverUrl: server } : null;
@@ -37,7 +43,7 @@ export function parseInvite(value: string): { code: string; serverUrl: string | 
 function shareableHttpUrl(value: string): URL | null {
   try {
     const url = new URL(value);
-    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url;
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && url.hostname && !url.username && !url.password) return url;
   } catch {
     return null;
   }
@@ -52,11 +58,9 @@ export function inviteUrl(code: string, server: string | null, webOrigin: string
 
   const link = new URL(`/invite/${clean}`, site.origin);
   if (server !== null) {
-    const raw = server.trim();
-    const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : sanitizeServerUrl(raw);
-    const backend = withScheme && shareableHttpUrl(withScheme);
-    if (!backend || backend.search || backend.hash) return null;
-    link.searchParams.set('server', backend.href.replace(/\/+$/, ''));
+    const backend = sanitizeServerUrl(server);
+    if (!backend) return null;
+    link.searchParams.set('server', backend);
   }
   return link.href;
 }
