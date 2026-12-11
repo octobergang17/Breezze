@@ -18,6 +18,7 @@ val fxPlatform = when {
 dependencies {
     testImplementation(kotlin("test-junit"))
     implementation(compose.desktop.currentOs)
+    implementation(libs.compose.multiplatform.animation)
     implementation(project(":catalog-presentation"))
     implementation(project(":account-core"))
     implementation(project(":account-presentation"))
