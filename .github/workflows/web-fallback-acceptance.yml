@@ -48,7 +48,7 @@ jobs:
           worker=$!
           trap 'kill "$worker" 2>/dev/null || true' EXIT
           if ! curl --retry 30 --retry-connrefused --retry-delay 1 --retry-max-time 35 --max-time 2 --fail --silent --show-error "$base/health" ||
-            ! timeout 60s node test-protocol.mjs "$base"; then
+            ! timeout 60s node test-protocol.mjs "$base" --check-local-quota; then
             cat "$RUNNER_TEMP/listen-together-worker.log"
             exit 1
           fi
