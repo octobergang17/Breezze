@@ -1,6 +1,7 @@
 package main
 
 import (
+	"container/list"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,15 +29,15 @@ import (
 )
 
 var (
-	store    = party.NewPartyStore()
-	hubInst  = hub.NewHub()
-	createLimiter = newIPRateLimiter(time.Minute, config.CreateRatePerMinute, config.RateLimitMaxEntries)
+	store           = party.NewPartyStore()
+	hubInst         = hub.NewHub()
+	createLimiter   = newIPRateLimiter(time.Minute, config.CreateRatePerMinute, config.RateLimitMaxEntries)
 	presenceTracker = presence.NewTracker(
 		time.Duration(config.PresenceIntervalSec+config.PresenceGraceSec)*time.Second,
 		config.PresenceMaxEntries,
 	)
 	presenceLimiter = newIPRateLimiter(time.Minute, config.PresencePingsPerMinute, config.PresenceRateLimitMaxIPs)
-	upgrader = websocket.Upgrader{
+	upgrader        = websocket.Upgrader{
 		// Answered only to a browser that offered it with its token (see
 		// parseSocketToken); a native client offers no subprotocol and gets none.
 		Subprotocols: []string{socketProtocol},
@@ -113,12 +114,12 @@ func corsMiddleware(next http.Handler) http.Handler {
 }
 
 type ipRateLimiter struct {
-	mu      sync.Mutex
-	window  time.Duration
-	limit   int
-	maxKeys int
-	entries map[string]ipRateEntry
-	swept   time.Time
+	mu       sync.Mutex
+	window   time.Duration
+	limit    int
+	maxKeys  int
+	entries  map[string]ipRateEntry
+	byExpiry list.List
 }
 
 type ipRateEntry struct {
@@ -134,25 +135,26 @@ func (l *ipRateLimiter) Allow(ip string) bool {
 	if l.limit <= 0 {
 		return true
 	}
-	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// Expired entries are also reset on lookup below, so a full sweep only needs
-	// to run about once a second, or when the table is full and needs the room.
-	if now.Sub(l.swept) >= time.Second || (l.maxKeys > 0 && len(l.entries) >= l.maxKeys) {
-		for key, entry := range l.entries {
-			if now.Sub(entry.started) >= l.window {
-				delete(l.entries, key)
-			}
+	now := time.Now()
+	// Fixed-length windows expire in insertion order. Retire only expired
+	// entries so requests at capacity never rescan every active entry.
+	for oldest := l.byExpiry.Front(); oldest != nil; oldest = l.byExpiry.Front() {
+		key := oldest.Value.(string)
+		if now.Sub(l.entries[key].started) < l.window {
+			break
 		}
-		l.swept = now
+		delete(l.entries, key)
+		l.byExpiry.Remove(oldest)
 	}
-	entry := l.entries[ip]
-	if entry.started.IsZero() || now.Sub(entry.started) >= l.window {
-		if entry.started.IsZero() && l.maxKeys > 0 && len(l.entries) >= l.maxKeys {
+	entry, exists := l.entries[ip]
+	if !exists {
+		if l.maxKeys > 0 && len(l.entries) >= l.maxKeys {
 			return false
 		}
 		l.entries[ip] = ipRateEntry{started: now, count: 1}
+		l.byExpiry.PushBack(ip)
 		return true
 	}
 	if entry.count >= l.limit {
