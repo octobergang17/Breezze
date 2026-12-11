@@ -133,7 +133,10 @@ object YTPlayerUtils {
         for (client in listOf(VISIONOS, IOS, ANDROID_VR_1_61_48, MAIN_CLIENT)) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             try {
-                val response = YouTube.player(videoId, null, client, null, null).getOrNull() ?: continue
+                val response = YouTube.player(videoId, null, client, null, null).getOrElse { error ->
+                    if (error is YouTubePlaybackDenied || error is kotlinx.coroutines.CancellationException) throw error
+                    null
+                } ?: continue
                 requireYouTubePlaybackAuthorization(response.playabilityStatus.status)
                 if (response.videoDetails?.musicVideoType == "MUSIC_VIDEO_TYPE_ATV") return@withContext null
                 val candidates = (response.streamingData?.adaptiveFormats.orEmpty() + response.streamingData?.formats.orEmpty())
@@ -471,7 +474,10 @@ object YTPlayerUtils {
                     }
                 }
                 val clientPoToken = if (client.useWebPoTokens) poToken?.playerRequestPoToken else null
-                YouTube.player(videoId, playlistId, client, signatureTimestampFor(client), clientPoToken).getOrNull()
+                YouTube.player(videoId, playlistId, client, signatureTimestampFor(client), clientPoToken).getOrElse { error ->
+                    if (error is YouTubePlaybackDenied || error is kotlinx.coroutines.CancellationException) throw error
+                    null
+                }
             } ?: continue
             requireYouTubePlaybackAuthorization(response.playabilityStatus.status)
 
@@ -563,7 +569,7 @@ object YTPlayerUtils {
 
     private suspend fun validateStatus(url: String, contentLength: Long?): Boolean {
         val result = YouTube.probeAudioStream(url, contentLength)
-        if (result == AudioStreamProbeResult.REFUSED) throw YouTubePlaybackDenied()
+        if (result == AudioStreamProbeResult.AUTHORIZATION_DENIED) throw YouTubePlaybackDenied()
         Timber.tag(logTag).d("Stream URL validation result: $result")
         return result == AudioStreamProbeResult.RANGE_READABLE || result == AudioStreamProbeResult.PROGRESSIVE_READABLE
     }

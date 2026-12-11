@@ -5,6 +5,7 @@
 package com.convx.music.utils
 
 import com.music.innertube.isYouTubePlaybackAuthorizationDenied
+import com.music.innertube.YouTubePlaybackDenied
 
 import com.music.innertube.YouTube
 import com.music.innertube.models.YouTubeClient
@@ -111,7 +112,7 @@ object YouTubeClientProbe {
                 } ?: run { outcome = Outcome.ERROR; reason = "timed out" }
             }.onFailure { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
-                outcome = Outcome.ERROR
+                outcome = if (error is YouTubePlaybackDenied) Outcome.REFUSED else Outcome.ERROR
                 reason = error.javaClass.simpleName
             }
         }

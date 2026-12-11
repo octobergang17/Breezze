@@ -1,6 +1,8 @@
 package com.music.innertube.mappers
 
 import com.music.innertube.InnerTube
+import com.music.innertube.YouTubePlaybackDenied
+import com.music.innertube.isYouTubePlaybackAuthorizationDenied
 import com.music.innertube.models.AlbumItem
 import com.music.innertube.models.ArtistItem
 import com.music.innertube.models.BrowseEndpoint
@@ -23,6 +25,7 @@ import com.music.innertube.pages.NextPage
 import com.music.innertube.pages.NextResult
 import com.music.innertube.pages.RelatedPage
 import io.ktor.client.call.body
+import io.ktor.client.plugins.ClientRequestException
 import kotlin.random.Random
 
 internal object PlayerMapper {
@@ -34,7 +37,12 @@ internal object PlayerMapper {
         signatureTimestamp: Int?,
         poToken: String?,
     ): Result<PlayerResponse> = runCatching {
-        innerTube.player(client, videoId, playlistId, signatureTimestamp, poToken).body<PlayerResponse>()
+        try {
+            innerTube.player(client, videoId, playlistId, signatureTimestamp, poToken).body<PlayerResponse>()
+        } catch (error: ClientRequestException) {
+            if (isYouTubePlaybackAuthorizationDenied(error.response.status.value)) throw YouTubePlaybackDenied()
+            throw error
+        }
     }
 
     suspend fun registerPlayback(innerTube: InnerTube, playlistId: String?, playbackTracking: String) = runCatching {
