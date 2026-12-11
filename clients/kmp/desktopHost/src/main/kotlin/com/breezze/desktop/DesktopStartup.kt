@@ -11,10 +11,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -224,10 +225,11 @@ private fun DesktopLaunchScreen(
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         if (failure == null) {
+            val mark = painterResource("breezze-symbol-white.svg")
             Image(
-                painter = painterResource("breezze-symbol-white.svg"),
+                painter = mark,
                 contentDescription = "Breezze",
-                modifier = Modifier.size(88.dp),
+                modifier = Modifier.width(88.dp).aspectRatio(mark.intrinsicSize.width / mark.intrinsicSize.height),
                 contentScale = ContentScale.Fit,
             )
         } else {
