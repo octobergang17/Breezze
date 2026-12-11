@@ -90,8 +90,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -156,15 +154,12 @@ import com.convx.music.ui.menu.SelectionMediaMetadataMenu
 import com.convx.music.ui.screens.CommentSheet
 import com.convx.music.ui.utils.ShowMediaInfo
 import com.convx.music.utils.listItemShape
-import com.convx.music.utils.makeTimeString
 import com.convx.music.utils.rememberPreference
 import androidx.compose.material.icons.Icons
 import android.bluetooth.BluetoothDevice
 import com.convx.music.core.rememberHeadphoneConnected
 import com.convx.music.core.AudioDeviceMenu
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -299,29 +294,11 @@ fun Queue(
     val snackbarHostState = remember { SnackbarHostState() }
     var dismissJob: Job? by remember { mutableStateOf(null) }
 
-    var showSleepTimerDialog by remember { mutableStateOf(false) }
-    var sleepTimerValue by remember { mutableFloatStateOf(SleepTimerChoices.DEFAULT_MINUTES.toFloat()) }
-    val sleepTimerEnabled = remember(
-        playerConnection.service.sleepTimer.triggerTime,
-        playerConnection.service.sleepTimer.pauseWhenSongEnd
-    ) {
-        playerConnection.service.sleepTimer.isActive
-    }
-    var sleepTimerTimeLeft by remember { mutableLongStateOf(0L) }
+    val sleepTimerState = rememberSleepTimerState(playerConnection)
+    var showSleepTimerDialog by sleepTimerState.showDialog
+    var sleepTimerValue by sleepTimerState.value
+    val sleepTimerEnabled = sleepTimerState.enabled
     var showCommentSheet by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(sleepTimerEnabled) {
-        if (sleepTimerEnabled) {
-            while (isActive) {
-                sleepTimerTimeLeft = if (playerConnection.service.sleepTimer.pauseWhenSongEnd) {
-                    playerConnection.player.duration - playerConnection.player.currentPosition
-                } else {
-                    playerConnection.service.sleepTimer.triggerTime - System.currentTimeMillis()
-                }
-                delay(1000L)
-            }
-        }
-    }
 
     BottomSheet(
         state = state,
@@ -386,7 +363,7 @@ fun Queue(
                         modifier = Modifier.size(buttonSize),
                         textButtonColor = textButtonColor,
                         iconButtonColor = iconButtonColor,
-                        text = if (sleepTimerEnabled) makeTimeString(sleepTimerTimeLeft) else null,
+                        text = sleepTimerState.menuLabel,
                         iconSize = iconSize,
                         textBackgroundColor = TextBackgroundColor,
                         playerBackground = playerBackground
@@ -630,7 +607,7 @@ fun Queue(
                                 if (sleepTimerEnabled) {
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = makeTimeString(sleepTimerTimeLeft),
+                                        text = sleepTimerState.menuLabel.orEmpty(),
                                         style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1
                                     )
