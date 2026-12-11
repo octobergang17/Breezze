@@ -15,15 +15,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.core.view.doOnPreDraw
@@ -170,25 +166,20 @@ class MainActivity : ComponentActivity() {
                 }
         }
 
-        // Cold launch from the launcher only (WelcomeActivity hands off with this extra);
-        // notification/deep-link opens go straight to the app.
-        val playIntro = savedInstanceState == null && intent.getBooleanExtra(EXTRA_PLAY_INTRO, false)
+        // The native launch theme owns the cold-start mark. Render the app as
+        // soon as its first frame is ready; never wait for a promotional animation.
         setContent {
-            var showIntro by rememberSaveable { mutableStateOf(playIntro) }
-            Box(Modifier.fillMaxSize()) {
-                AppRootContent(
-                    activity = this@MainActivity,
-                    intentRouter = deepLinkRouter,
-                    playerConnection = playerConnection,
-                    database = ValueProvider { database },
-                    downloadUtil = ValueProvider { downloadUtil },
-                    syncUtils = ValueProvider { syncUtils },
-                    listenHistoryRepository = ValueProvider { listenHistoryRepository },
-                    listenHistorySettingsRepository = ValueProvider { listenHistorySettingsRepository },
-                    observePlaylists = observePlaylists,
-                )
-                if (showIntro) com.convx.music.ui.component.ConvxIntro(onFinished = { showIntro = false })
-            }
+            AppRootContent(
+                activity = this@MainActivity,
+                intentRouter = deepLinkRouter,
+                playerConnection = playerConnection,
+                database = ValueProvider { database },
+                downloadUtil = ValueProvider { downloadUtil },
+                syncUtils = ValueProvider { syncUtils },
+                listenHistoryRepository = ValueProvider { listenHistoryRepository },
+                listenHistorySettingsRepository = ValueProvider { listenHistorySettingsRepository },
+                observePlaylists = observePlaylists,
+            )
         }
         window.decorView.doOnPreDraw {
             // A frame-clock callback runs before drawing. Post first, then wait for
