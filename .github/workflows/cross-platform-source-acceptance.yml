@@ -133,7 +133,7 @@ jobs:
       - name: Install and launch Breezze on an available iPhone simulator
         run: |
           set -euo pipefail
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in reversed(list(d.items())) if ".iOS-" in k for x in v if x["name"].startswith("iPhone") and x.get("isAvailable")))')
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in reversed(list(d.items())) if ".iOS-" in k for x in v if x["name"].startswith("iPhone") and "Pro" in x["name"] and x.get("isAvailable")))')
           xcrun simctl boot "$device" || xcrun simctl list devices booted | grep -F "$device"
           xcrun simctl bootstatus "$device" -b
           app="$RUNNER_TEMP/breezze-ios-build/Build/Products/Debug-iphonesimulator/Breezze.app"
@@ -156,7 +156,7 @@ jobs:
             find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'Breezze*' -type f -mmin -15 -exec cp {} "$diagnostics/" \; 2>/dev/null || true
           }
           trap collect_diagnostics EXIT
-          launch=$(xcrun simctl launch --terminate-running-process --stdout="$diagnostics/app.stdout" --stderr="$diagnostics/app.stderr" "$device" com.breezze.app)
+          launch=$(xcrun simctl launch --terminate-running-process --stdout="$diagnostics/app.stdout" --stderr="$diagnostics/app.stderr" "$device" com.breezze.app --breezze-check-safe-area)
           printf '%s\n' "$launch" | tee "$diagnostics/launch.txt"
           pid=$(printf '%s\n' "$launch" | awk '$1 == "com.breezze.app:" && $2 ~ /^[0-9]+$/ {print $2}')
           test -n "$pid"
@@ -172,6 +172,11 @@ jobs:
             printf 'Breezze PID %s alive: %s\n' "$pid" "$command"
           done
           xcrun simctl io "$device" screenshot "$diagnostics/launch.png"
+          if ! grep -F 'BREEZZE_SAFE_AREA PASS ' "$diagnostics/app.stdout"; then
+            grep -F 'BREEZZE_SAFE_AREA ' "$diagnostics/app.stdout" || true
+            echo '::error::Breezze content was not verified inside the simulator safe area'
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
