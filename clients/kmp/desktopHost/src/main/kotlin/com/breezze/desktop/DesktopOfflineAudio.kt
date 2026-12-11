@@ -8,6 +8,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import java.security.MessageDigest
 
 /** An opt-in, app-owned offline library for user-selected audio files only. */
 internal class DesktopOfflineAudio(
@@ -29,12 +30,16 @@ internal class DesktopOfflineAudio(
         require(mime(name) != null) { "Unsupported audio format" }
         val expectedSize = Files.size(path)
         require(expectedSize > 0L) { "Audio file is empty" }
+        // Capture a bounded-memory content fingerprint before the free-space check
+        // or copy. Size alone cannot detect a same-length rewrite.
+        val expectedDigest = fingerprint(path)
+        require(Files.size(path) == expectedSize) { "Audio file changed during import" }
         // Identical content with the same display filename is the same local import.
         // Compare bytes, not just size/name, and do this before checking free space:
         // reusing an existing copy does not allocate additional media storage.
         val existing = records(base).firstOrNull { (_, file) ->
             file.fileName.toString() == name && Files.size(file) == expectedSize &&
-                Files.mismatch(path, file) == -1L
+                fingerprint(file).contentEquals(expectedDigest) && Files.mismatch(path, file) == -1L
         }
         if (existing != null) {
             require(Files.size(path) == expectedSize) { "Audio file changed during import" }
@@ -60,6 +65,11 @@ internal class DesktopOfflineAudio(
                     }
                     require(total == expectedSize && Files.size(path) == expectedSize) { "Audio file changed during import" }
                 }
+            }
+            // Verify the staged bytes, not merely the number written. The source
+            // must still agree with the snapshot when the copy is published.
+            require(fingerprint(copy).contentEquals(expectedDigest) && Files.mismatch(path, copy) == -1L) {
+                "Audio file changed during import or copy verification failed"
             }
             try {
                 Files.move(temporary, base.resolve(id), StandardCopyOption.ATOMIC_MOVE)
@@ -115,6 +125,19 @@ internal class DesktopOfflineAudio(
                     it.toRealPath() == it && mime(it.fileName.toString()) != null
             }
         }
+    }
+
+    private fun fingerprint(path: Path): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        Files.newInputStream(path).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest()
     }
 
     private fun track(id: String, name: String) = PlaybackRequestTrack(PROVIDER_ID, id, name, emptyList())

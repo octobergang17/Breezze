@@ -51,7 +51,8 @@ static inline int convx_av_player_has_video(id player) {
     return size.width > 0.0 && size.height > 0.0;
 }
 
-// Actual AVPlayerLayer frame readiness for simulator acceptance.
-static inline int convx_av_player_layer_is_ready(id layer) {
-    return [(AVPlayerLayer *)layer isReadyForDisplay] ? 1 : 0;
+static inline int convx_av_player_layer_is_ready_for_player(id layer, id player) {
+    AVPlayerLayer *surface = (AVPlayerLayer *)layer;
+    return surface.player == player && surface.superlayer != nil &&
+        !CGRectIsEmpty(surface.bounds) && surface.readyForDisplay;
 }

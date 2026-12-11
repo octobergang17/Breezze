@@ -848,6 +848,15 @@ internal class IosPlaybackController(
 
     private fun applyEqualizer(player: AVPlayer, settings: PlaybackSettings) {
         if (convx_av_player_item_status(player) != AVPlayerItemStatusReadyToPlay) return
+        // The native simulator crashed in ProcessingTapManager after installing
+        // an audio processing tap on a local video. Keep audiovisual playback
+        // on AVPlayer's native audio path until video DSP has runtime acceptance.
+        // Video items are never preloaded on the standby deck (see crossfade policy).
+        if (player === activePlayer && currentRequest?.providerId == IosOfflineAudio.VIDEO_PROVIDER_ID) {
+            trackAnalysisCollector.invalidate(player)
+            trackAnalysisCollector.markProcessingInstalled(player)
+            return
+        }
         if (trackAnalysisCollector.hasActiveRun(player)) {
             trackAnalysisCollector.invalidate(player)
         }
