@@ -3,6 +3,7 @@ import { best, type MatchCandidate } from '@/data/match/trackMatcher';
 import { searchSongs } from '@/data/music/api';
 import type { Track } from '@/data/music/types';
 import { getBridge } from '@/extension/bridge';
+import { isCurrentSpotifyCacheScope } from '@/extension/useSpotifyAuth';
 
 /**
  * Spotify through the extension (prompt §7.1): the library, a playlist's
@@ -18,11 +19,18 @@ function bridge() {
   return b;
 }
 
+async function forPrivateScope<T>(scope: number, request: () => Promise<T>): Promise<T> {
+  if (!isCurrentSpotifyCacheScope(scope)) throw new DOMException('Spotify session changed', 'AbortError');
+  const result = await request();
+  if (!isCurrentSpotifyCacheScope(scope)) throw new DOMException('Spotify session changed', 'AbortError');
+  return result;
+}
+
 /** Every playlist in the library, Liked Songs first, however many pages it takes. */
-export async function fetchSpotifyPlaylists(): Promise<SpotifyPlaylist[]> {
+export async function fetchSpotifyPlaylists(scope: number, signal: AbortSignal): Promise<SpotifyPlaylist[]> {
   const out: SpotifyPlaylist[] = [];
   for (let offset = 0; ; ) {
-    const page = await bridge().call('spotify.playlists', { offset }, { timeoutMs: 30_000 });
+    const page = await forPrivateScope(scope, () => bridge().call('spotify.playlists', { offset }, { timeoutMs: 30_000, signal }));
     out.push(...page.items);
     offset += page.raw;
     if (page.raw === 0 || offset >= page.total) break;
@@ -30,15 +38,15 @@ export async function fetchSpotifyPlaylists(): Promise<SpotifyPlaylist[]> {
   return out;
 }
 
-export function fetchSpotifyPlaylistInfo(playlistId: string) {
-  return bridge().call('spotify.playlist', { playlistId }, { timeoutMs: 30_000 });
+export function fetchSpotifyPlaylistInfo(playlistId: string, scope: number, signal: AbortSignal) {
+  return forPrivateScope(scope, () => bridge().call('spotify.playlist', { playlistId }, { timeoutMs: 30_000, signal }));
 }
 
 /** Every track of a playlist; [onPage] gets the running list after each page, so a long one fills in. */
-export async function fetchSpotifyTracks(playlistId: string, onPage: (soFar: SpotifyTrack[], total: number) => void): Promise<SpotifyTrack[]> {
+export async function fetchSpotifyTracks(playlistId: string, scope: number, onPage: (soFar: SpotifyTrack[], total: number) => void): Promise<SpotifyTrack[]> {
   const out: SpotifyTrack[] = [];
   for (let offset = 0; ; ) {
-    const page = await bridge().call('spotify.tracks', { playlistId, offset }, { timeoutMs: 30_000 });
+    const page = await forPrivateScope(scope, () => bridge().call('spotify.tracks', { playlistId, offset }, { timeoutMs: 30_000 }));
     out.push(...page.items);
     offset += page.raw;
     onPage([...out], page.total);
