@@ -30,7 +30,6 @@ import com.convx.music.playback.shouldPauseOnToggle
 import com.convx.music.playback.smart.TransitionStyle
 import com.convx.music.client.ios.avplayercompat.convx_av_player_current_time_seconds
 import com.convx.music.client.ios.avplayercompat.convx_av_player_duration_seconds
-import com.convx.music.client.ios.avplayercompat.convx_av_player_has_video
 import com.convx.music.client.ios.avplayercompat.convx_av_player_item_status
 import com.convx.music.client.ios.avplayercompat.convx_av_player_pause
 import com.convx.music.client.ios.avplayercompat.convx_av_player_play
@@ -701,9 +700,13 @@ internal class IosPlaybackController(
 
     private fun publish() {
         val track = currentRequest
+        // The offline resolver has already matched the video provider and media type.
+        // Attach the layer as soon as its item is installed, before AVPlayer starts.
+        // presentationSize is asynchronous and must not gate creation of the view
+        // that is responsible for displaying the first frame.
         mutableVideoPlayer.value = activePlayer.takeIf {
             !released && track?.providerId == IosOfflineAudio.VIDEO_PROVIDER_ID &&
-                activeStream != null && convx_av_player_has_video(it) != 0
+                activeStream != null
         }
         _playbackSnapshot.value = if (track == null) PlaybackSnapshot.EMPTY else PlaybackSnapshot(
             track = PlaybackTrackSnapshot(
