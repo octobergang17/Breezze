@@ -57,8 +57,10 @@ private struct BreezzeLaunchRoot: View {
                 GeometryReader { geometry in
                     Color.black.overlay {
                         Image("BreezzeLaunchMark")
+                            .renderingMode(.template)
                             .resizable()
                             .scaledToFit()
+                            .foregroundStyle(.white)
                             .frame(width: launchMarkWidth(in: geometry.size))
                     }
                 }
