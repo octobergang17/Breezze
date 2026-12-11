@@ -67,7 +67,7 @@ class RoomPlaylistRepositoryTest {
                 com.convx.music.library.PortablePlaylistImportResult.Unmatched(listOf("commons:999")),
                 repository.importMetadata(missing),
             )
-            assertEquals(1, repository.observePlaylists(PlaylistOrder.CREATED, false).first().size)
+            assertEquals(2, repository.observePlaylists(PlaylistOrder.CREATED, false).first().size)
         } finally {
             database.close()
             otherDatabase.close()

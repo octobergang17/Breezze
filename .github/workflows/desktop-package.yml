@@ -43,7 +43,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Debian packaging tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y fakeroot
+        shell: bash
+        run: |
+          if ! command -v fakeroot >/dev/null; then
+            ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+            sudo apt-get "${ubuntu_sources[@]}" update
+            sudo apt-get "${ubuntu_sources[@]}" install -y fakeroot
+          fi
       - name: Build native desktop installer
         shell: bash
         run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :desktopHost:packageDistributionForCurrentOS --no-configuration-cache --console=plain
