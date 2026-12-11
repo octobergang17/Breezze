@@ -86,8 +86,8 @@ class RoomPlaylistRepository(
         else BreezzePlaylistCodec.exportJspf(com.convx.music.library.PortablePlaylist(playlist.name, tracks))
     }
 
-    override suspend fun importJspf(raw: String): PortablePlaylistImportResult {
-        val parsed = BreezzePlaylistCodec.parseJspf(raw)
+    override suspend fun importMetadata(raw: String): PortablePlaylistImportResult {
+        val parsed = BreezzePlaylistCodec.parseMetadata(raw)
         var id: String
         do {
             id = "LP${kotlin.random.Random.nextLong().toULong().toString(36)}"

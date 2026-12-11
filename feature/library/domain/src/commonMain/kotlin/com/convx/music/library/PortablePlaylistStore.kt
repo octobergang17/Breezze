@@ -10,6 +10,6 @@ sealed interface PortablePlaylistImportResult {
  * Imported file metadata is never allowed to overwrite existing catalog metadata.
  */
 interface PortablePlaylistStore {
-    suspend fun importJspf(raw: String): PortablePlaylistImportResult
+    suspend fun importMetadata(raw: String): PortablePlaylistImportResult
     suspend fun exportPlaylist(playlistId: String, csv: Boolean): String
 }

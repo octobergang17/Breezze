@@ -40,10 +40,10 @@ class RoomPlaylistRepositoryTest {
             val other = RoomPlaylistRepository(otherDatabase)
             assertEquals(
                 com.convx.music.library.PortablePlaylistImportResult.Unmatched(listOf(second, first)),
-                other.importJspf(raw),
+                other.importMetadata(raw),
             )
             assertTrue(other.observePlaylists(PlaylistOrder.CREATED, false).first().isEmpty())
-            val result = repository.importJspf(raw)
+            val result = repository.importMetadata(raw)
             assertTrue(result is com.convx.music.library.PortablePlaylistImportResult.Imported)
             val entries = repository.observePlaylistTracks(result.playlistId).first()
             assertEquals(listOf(second, first), entries.map { it.songId })
@@ -55,10 +55,17 @@ class RoomPlaylistRepositoryTest {
             assertTrue(repository.exportPlaylist(result.playlistId, true).startsWith("recording_id,title,artist"))
             assertEquals(listOf("cover-$second", "cover-$first"), repository.observePlaylist(result.playlistId).first()?.artworkUrls)
             assertEquals(1, repository.observePlaylists(PlaylistOrder.CREATED, false).first().size)
+            val csv = "recording_id,title,artist\n$second,Replacement,Replacement\n$first,Replacement,Replacement"
+            val csvResult = repository.importMetadata(csv)
+            assertTrue(csvResult is com.convx.music.library.PortablePlaylistImportResult.Imported)
+            val csvEntries = repository.observePlaylistTracks(csvResult.playlistId).first()
+            assertEquals(listOf(second, first), csvEntries.map { it.songId })
+            assertEquals("Track $first", csvEntries.last().title)
+            assertEquals(1234L, csvEntries.last().totalPlayTimeMillis)
             val missing = raw.replace("commons:123", "commons:999")
             assertEquals(
                 com.convx.music.library.PortablePlaylistImportResult.Unmatched(listOf("commons:999")),
-                repository.importJspf(missing),
+                repository.importMetadata(missing),
             )
             assertEquals(1, repository.observePlaylists(PlaylistOrder.CREATED, false).first().size)
         } finally {
