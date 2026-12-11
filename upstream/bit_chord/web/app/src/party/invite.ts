@@ -1,10 +1,3 @@
-/**
- * Party invites (JamInviteLink.kt): `https://bitchord.kushagrasingh.in/invite/<CODE>`,
- * optionally `?server=<custom server>`, and `bitchord://party/<CODE>`. On the
- * web the first is a route of this app (`/invite/:code`).
- */
-
-export const INVITE_ORIGIN = 'https://bitchord.kushagrasingh.in';
 export const CODE_LENGTH = 6;
 
 /** Letters and digits only, upper case; null unless it's six of them. */
@@ -41,9 +34,29 @@ export function parseInvite(value: string): { code: string; serverUrl: string | 
   return null;
 }
 
-/** The link to share (JamInviteLink.url): a custom server's own invite page, else the public site's. */
-export function inviteUrl(code: string, customServer: string | null): string {
-  const base = customServer?.trim().replace(/\/+$/, '');
-  const origin = base && base.toLowerCase() !== INVITE_ORIGIN ? base : INVITE_ORIGIN;
-  return `${origin}/invite/${code.toUpperCase()}`;
+function shareableHttpUrl(value: string): URL | null {
+  try {
+    const url = new URL(value);
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Open Breezze and pass along the custom party server, when configured. */
+export function inviteUrl(code: string, server: string | null, webOrigin: string): string | null {
+  const clean = cleanCode(code);
+  const site = shareableHttpUrl(webOrigin);
+  if (!clean || !site) return null;
+
+  const link = new URL(`/invite/${clean}`, site.origin);
+  if (server !== null) {
+    const raw = server.trim();
+    const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : sanitizeServerUrl(raw);
+    const backend = withScheme && shareableHttpUrl(withScheme);
+    if (!backend || backend.search || backend.hash) return null;
+    link.searchParams.set('server', backend.href.replace(/\/+$/, ''));
+  }
+  return link.href;
 }

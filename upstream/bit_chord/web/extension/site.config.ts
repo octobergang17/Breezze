@@ -1,29 +1,28 @@
-/** The web player's production origin. */
-export const PRODUCTION_ORIGIN = 'https://bitchord.in';
-
-/** The same site at its Cloudflare Pages address (the production branch's deploy). */
-const PAGES_ORIGIN = 'https://bitchord-8bw.pages.dev';
-
-/** The Vite dev server (web/app/vite.config.ts pins the port). */
 const DEV_ORIGIN = 'http://localhost:5173';
+const configuredOrigins = process.env.BITCHORD_SITE_ORIGINS;
+const storeBuild = process.env.BITCHORD_STORE_BUILD === '1';
 
-/**
- * The web app origins this extension serves. Every message is checked against
- * this list, and it becomes externally_connectable (Chromium), the relay's
- * content-script matches (Firefox) and the DNR rules' initiatorDomains.
- *
- * bitchord.in and its pages.dev address always, and the dev server too except in a store build
- * (BITCHORD_STORE_BUILD=1), so a published extension never answers a page on
- * localhost. BITCHORD_SITE_ORIGINS (comma-separated) replaces the list. The
- * first origin is the one the popup and homepage_url link to.
- */
-export const SITE_ORIGINS: string[] = (
-  process.env.BITCHORD_SITE_ORIGINS ??
-  [PRODUCTION_ORIGIN, PAGES_ORIGIN, ...(process.env.BITCHORD_STORE_BUILD === '1' ? [] : [DEV_ORIGIN])].join(',')
-)
-  .split(',')
-  .map((o) => o.trim().replace(/\/+$/, ''))
-  .filter(Boolean);
+/** The first origin is linked from the extension popup and manifest. */
+export const SITE_ORIGINS = [...new Set(
+  (configuredOrigins ?? (storeBuild ? '' : DEV_ORIGIN))
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .map((value) => {
+      const url = new URL(value);
+      if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        url.username || url.password || url.pathname !== '/' || url.search || url.hash
+      ) {
+        throw new Error('BITCHORD_SITE_ORIGINS accepts only HTTP or HTTPS web origins.');
+      }
+      return url.origin;
+    }),
+)];
+
+if (SITE_ORIGINS.length === 0) {
+  throw new Error('Set BITCHORD_SITE_ORIGINS to the Breezze web origin before packaging the extension.');
+}
 
 /**
  * Match patterns can't carry a port, so `http://localhost:5173` becomes

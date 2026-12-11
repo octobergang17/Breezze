@@ -1,0 +1,67 @@
+name: Breezze desktop packages
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop-package.yml'
+      - 'clients/kmp/desktopHost/**'
+      - 'clients/kmp/gradle/**'
+      - 'public/brand/breezze-app-icon-1024.png'
+      - 'version.properties'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            format: deb
+          - os: ubuntu-24.04-arm
+            format: deb
+          - os: windows-latest
+            format: msi
+          - os: macos-15
+            format: dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Debian packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fakeroot
+      - name: Build native desktop installer
+        shell: bash
+        run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :desktopHost:packageDistributionForCurrentOS --no-configuration-cache --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: breezze-${{ matrix.os }}-${{ matrix.format }}
+          path: clients/kmp/desktopHost/build/compose/binaries/main/${{ matrix.format }}/*.${{ matrix.format }}
+          if-no-files-found: error
+      - name: Archive the portable Linux app
+        if: runner.os == 'Linux'
+        run: |
+          bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :desktopHost:createDistributable --no-configuration-cache --console=plain
+          image=clients/kmp/desktopHost/build/compose/binaries/main/app
+          test -x "$image/Breezze/bin/Breezze"
+          tar -C "$image" -czf "$RUNNER_TEMP/breezze-${{ runner.arch }}.tar.gz" Breezze
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: breezze-linux-portable-${{ runner.arch }}
+          path: ${{ runner.temp }}/breezze-${{ runner.arch }}.tar.gz
+          if-no-files-found: error

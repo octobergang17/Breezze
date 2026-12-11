@@ -35,7 +35,7 @@ class UpdateDownloadWorker(private val context: Context, params: WorkerParameter
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val asset = runCatching { Json.decodeFromString<UpdateAsset>(inputData.getString("asset") ?: "") }.getOrNull()
             ?: return@withContext failure(UpdateFailure.METADATA)
-        if (!GitHubReleaseSource.isTrustedUrl(asset.url) || asset.size <= 0 || !UpdatePolicy.validDigest(asset.sha256))
+        if (!GitHubReleaseSource.isBreezzeAsset(asset.url) || asset.size <= 0 || !UpdatePolicy.validDigest(asset.sha256))
             return@withContext failure(UpdateFailure.METADATA)
         val directory = File(context.noBackupFilesDir, "updates").apply { mkdirs() }
         val partial = File(directory, "${asset.sha256}.part")

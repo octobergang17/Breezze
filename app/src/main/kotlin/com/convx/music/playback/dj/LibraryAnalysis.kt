@@ -72,10 +72,15 @@ object LibraryAnalysis {
     internal fun shouldDeferBulkAnalysis(mode: AutomixPerformanceMode, busy: Boolean): Boolean =
         mode.yieldsToPlayback && busy
 
+    private fun shouldYield(context: Context): Boolean =
+        shouldDeferBulkAnalysis(
+            context.dataStore[AutomixPerformanceModeKey].toEnum(AutomixPerformanceMode.EFFICIENT),
+            playbackBusy,
+        )
+
     private suspend fun awaitBulkSlot(context: Context, jamActive: () -> Boolean): Boolean {
         while (!jamActive()) {
-            val mode = context.dataStore[AutomixPerformanceModeKey].toEnum(AutomixPerformanceMode.EFFICIENT)
-            if (!shouldDeferBulkAnalysis(mode, playbackBusy)) return true
+            if (!shouldYield(context)) return true
             delay(POLL_MS)
         }
         return false
@@ -145,14 +150,31 @@ object LibraryAnalysis {
                 val uri = if (song.id.startsWith("content://") || song.id.startsWith("file://")) song.id.toUri()
                 else "https://music.youtube.com/watch?v=${song.id}".toUri()
                 analyzer.request(song.id, uri, song.durationSeconds.toDouble())
-                awaitAnalysis(analyzer, song.id)
+                if (!awaitAnalysis(analyzer, song.id) { shouldYield(context) || bridge.jamActive.value }) {
+                    analyzer.cancelPending()
+                    if (bridge.jamActive.value) break
+                    // Preserve the active identity and resume it when playback is idle.
+                    queue.retryActive(song)
+                    _progress.update { it.copy(current = null) }
+                    continue
+                }
                 if (bridge.jamActive.value) break
                 if (song.stems) {
                     if (!awaitBulkSlot(context) { bridge.jamActive.value }) break
-                    withContext(Dispatchers.IO) {
-                        val split = StemSeparator.separate(context, song.id, uri, song.durationSeconds, quality) { coroutineContext.isActive && !bridge.jamActive.value }
-                        if (split) analyzer.applyStemMask(song.id)
+                    val preempted = java.util.concurrent.atomic.AtomicBoolean(false)
+                    val split = withContext(Dispatchers.IO) {
+                        StemSeparator.separate(context, song.id, uri, song.durationSeconds, quality) {
+                            if (shouldYield(context)) preempted.set(true)
+                            coroutineContext.isActive && !bridge.jamActive.value && !preempted.get()
+                        }
                     }
+                    if (bridge.jamActive.value) break
+                    if (!split && preempted.get()) {
+                        queue.retryActive(song)
+                        _progress.update { it.copy(current = null) }
+                        continue
+                    }
+                    if (split) analyzer.applyStemMask(song.id)
                 }
                 _progress.update { it.copy(done = it.done + 1) }
                 queue.finish()
@@ -167,14 +189,21 @@ object LibraryAnalysis {
         }
     }
 
-    private suspend fun awaitAnalysis(analyzer: TrackAnalyzer, id: String) {
+    /** False means interrupted by playback or a listening session, not completed. */
+    private suspend fun awaitAnalysis(
+        analyzer: TrackAnalyzer,
+        id: String,
+        shouldInterrupt: () -> Boolean,
+    ): Boolean {
         var waited = 0L
         while (!analyzer.isAnalysed(id) && waited < PER_SONG_TIMEOUT_MS) {
+            if (shouldInterrupt()) return false
             // Nothing queued and nothing stored: the request was skipped (e.g. phone too hot).
             if (waited > 0 && !analyzer.isAnalysing(id)) break
             delay(POLL_MS)
             waited += POLL_MS
         }
+        return !shouldInterrupt()
     }
 
     private fun notify(context: Context, progress: Progress) {
@@ -184,7 +213,7 @@ object LibraryAnalysis {
                 .apply { setShowBadge(false) },
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.convx_notification)
             .setContentTitle(context.getString(R.string.analysis_title))
             .setContentText(context.getString(R.string.analysis_progress, progress.done, progress.total, progress.current.orEmpty()))
             .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(R.string.analysis_advice)))

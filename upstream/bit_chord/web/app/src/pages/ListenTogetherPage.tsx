@@ -3,6 +3,7 @@ import { Check, Copy, Crown, LogOut, UserMinus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
+import { config } from '@/config';
 import { useSignedIn } from '@/data/music/queries';
 import { cleanCode, inviteUrl } from '@/party/invite';
 import {
@@ -139,13 +140,13 @@ function StartOrJoin({ signedIn }: { signedIn: boolean }) {
           <span>Party server</span>
           <input
             className={settingsUi.input}
-            placeholder="BitChord’s server"
+            placeholder="Breezze’s server"
             value={settings.customServer}
             onChange={(e) => update({ customServer: e.currentTarget.value })}
           />
         </label>
       </section>
-      <p className={settingsUi.footer}>Leave the server empty to use BitChord’s. Anyone joining your party uses the server it’s on.</p>
+      <p className={settingsUi.footer}>Leave the server empty to use Breezze’s configured server. Anyone joining your party uses the server it’s on.</p>
     </>
   );
 }
@@ -200,8 +201,11 @@ function InParty() {
   const [copied, setCopied] = useState(false);
   const isHost = state.you?.isHost === true;
   const locked = controlsLocked(state);
-  const custom = partyServer() && partyServer() !== DEFAULT_SERVER ? partyServer() : null;
-  const link = inviteUrl(state.code!, custom);
+  const server = partyServer();
+  const isWeb = window.location.protocol === 'https:' || window.location.protocol === 'http:';
+  const webOrigin = isWeb ? window.location.origin : config.webOrigin;
+  const inviteServer = server !== DEFAULT_SERVER || !isWeb ? server : null;
+  const link = inviteUrl(state.code!, inviteServer, webOrigin);
   useEffect(() => {
     if (!copied) return;
     const t = setTimeout(() => setCopied(false), 1500);
@@ -222,14 +226,18 @@ function InParty() {
       <div className={invite}>
         <p className={inviteCode}>{state.code}</p>
         <p className={settingsUi.footer}>{status}</p>
-        <button
-          className="inline-flex items-center gap-1.5 rounded-pill bg-quaternary px-3.5 py-1.5 type-callout-emphasized"
-          onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}
-          title={link}
-        >
-          {copied ? <Check size={15} /> : <Copy size={15} />}
-          {copied ? 'Copied' : 'Copy Invite Link'}
-        </button>
+        {link ? (
+          <button
+            className="inline-flex items-center gap-1.5 rounded-pill bg-quaternary px-3.5 py-1.5 type-callout-emphasized"
+            onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}
+            title={link}
+          >
+            {copied ? <Check size={15} /> : <Copy size={15} />}
+            {copied ? 'Copied' : 'Copy Invite Link'}
+          </button>
+        ) : (
+          <p className={settingsUi.footer}>Share the party code with listeners using the same server.</p>
+        )}
       </div>
 
       <h2 className={settingsUi.sectionHeader}>

@@ -1,67 +1,32 @@
 # Breezze
 
-Breezze is based on the actual Convx application source at revision `00377fe3b6ff63dfaa8abb385c6035eb137a596f`, with original Breezze branding and OLED defaults. The root Gradle project replaces the former React/Python application. This is a migration candidate, not a verified public release. BitChord source is retained for settings and engine linkage. Upstream release workflows are archived, not activated. See LICENSE and NOTICE.
-
-## Platform commitment
-
-Breezze remains a music and music-video streaming platform for Web, iOS, Android, macOS, Windows and Linux. The upstream source replacement is not a reduction in that scope. Android has the original full app; the KMP shared code and iOS controller are present, with a thin iOS host at clients/kmp/iosHost. A desktop host at clients/kmp/desktopHost mounts original Convx shared screens with a JavaFX audio transport; compilation, packaging, video and device acceptance remain pending. A browser host using Convx source components still needs implementation and acceptance. Do not merge this replacement into the active release branch until every platform has its own working entry point and audio/video acceptance evidence.
-
-## Original upstream documentation
-
 <div align="center">
-  <img src="assets/banner%20dark.png" width="1000" alt="Convx poster with the words Just Listen and a phone displaying the music player">
-  <h1>Convx</h1>
-  <p><strong>An open-source Android music player with a calm, glass-inspired interface.</strong></p>
-  <p>
-    <a href="https://trendshift.io/repositories/98501?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-98501" target="_blank" rel="noopener noreferrer">
-      <img src="https://trendshift.io/api/badge/trendshift/repositories/98501/daily?language=Kotlin" alt="cosmictaserdev-creator/Convx | Trendshift" width="250" height="55">
-    </a>
-  </p>
-  <p>
-    <a href="https://github.com/cosmictaserdev-creator/Convx/releases/tag/2.0.4-nightly">
-      <img src="https://img.shields.io/badge/Download-Nightly%202.0.4-5268D8?style=for-the-badge&logo=android&logoColor=white" alt="Download Convx Nightly 2.0.4">
-    </a>
-    <a href="https://github.com/cosmictaserdev-creator/Convx/stargazers">
-      <img src="https://img.shields.io/github/stars/cosmictaserdev-creator/Convx?style=for-the-badge&logo=github&color=1e1e2e" alt="Convx stars on GitHub">
-    </a>
-    <a href="https://github.com/cosmictaserdev-creator/Convx/forks">
-      <img src="https://img.shields.io/github/forks/cosmictaserdev-creator/Convx?style=for-the-badge&logo=github&color=1e1e2e" alt="Convx forks on GitHub">
-    </a>
-    <a href="https://github.com/cosmictaserdev-creator/Convx/releases">
-      <img src="https://img.shields.io/github/downloads/cosmictaserdev-creator/Convx/total?style=for-the-badge&label=total%20downloads&logo=github" alt="Total Convx release downloads">
-    </a>
-  </p>
-  <p>
-    <a href="https://ko-fi.com/cosmictaser">
-      <img src="https://img.shields.io/badge/Support-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support Convx on Ko-fi">
-    </a>
-    <a href="upi://pay?pa=cosmictaser%40okicici&pn=CosmicTaser&cu=INR">
-      <img src="https://img.shields.io/badge/Donate-UPI-6B4EFF?style=for-the-badge" alt="Donate via UPI">
-    </a>
-  </p>
-  <p><strong>UPI ID:</strong> <code>cosmictaser@okicici</code><br><strong>UPI payment link:</strong> <code>upi://pay?pa=cosmictaser%40okicici&amp;pn=CosmicTaser&amp;cu=INR</code></p>
-  <p>
-    <a href=".github/CONTRIBUTING.md">Contributing</a> ·
-    <a href="https://discord.gg/Ejeb4cmzfd">Community</a>
-  </p>
-  <p>
-    <img src="https://img.shields.io/github/license/cosmictaserdev-creator/Convx?style=flat" alt="GPL-3.0 license">
-    <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat&logo=android&logoColor=white" alt="Android 8.0 and later">
-  </p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/brand/breezze-logo-white.svg">
+    <img src="public/brand/breezze-logo-black.svg" width="420" alt="Breezze">
+  </picture>
 </div>
 
-> [!CAUTION]
-> **Nightly 2.0.4 is the build to use right now.** Download it from [GitHub Releases](https://github.com/cosmictaserdev-creator/Convx/releases/tag/2.0.4-nightly). Nightlies are pre-release builds, so expect the occasional rough edge. A refreshed Stable release will follow once the remaining issues are fixed.
->
-> The project website is being reworked, so download from GitHub Releases for now.
+Breezze plays music and music videos, with OLED defaults and album artwork that colors the Home screen.
 
-Convx brings music discovery, playback, lyrics, and your library together in one Android app. It is built with Kotlin, Jetpack Compose, and Media3, with custom Cupertino-style controls and Liquid Glass surfaces.
+## Platform builds
 
-## Features
+| Platform | Source and current coverage |
+| --- | --- |
+| Android | CI builds SDK 37 FOSS and GMS debug APKs and runs both unit suites. |
+| iOS | The [SwiftUI host](clients/kmp/iosHost) uses the shared music controller and AVPlayer. Simulator launch passed. Physical-device playback and in-app video acceptance are pending. |
+| macOS, Windows, Linux | The [desktop host](clients/kmp/desktopHost) uses the shared catalog and playback UI. CI produced a macOS DMG, a Windows MSI, and Linux x64 and ARM64 DEBs and portable archives. Linux CI exercised local audio and video. [Desktop packages](https://github.com/octobergang17/Breezze/actions/runs/48572750474) |
+| Web | Chromium acceptance covers settings persistence, local audio and video, and the Breezze browser companion connection. Live provider playback still needs an authenticated session test. [Web client](upstream/bit_chord/web) |
+
+Build the browser companion for your Breezze web origin using `BITCHORD_SITE_ORIGINS` and the extension's `package` script in the BitChord web workspace. Build the app with `VITE_PARTY_SERVER_URL` pointing to your deployment of the [imported backend](upstream/bit_chord/backend). Use the workspace's pinned pnpm version and lockfile.
+
+Use the official Breezze marks in [`public/brand/`](public/brand) for product branding.
+
+## Android features
 
 ### Playback
 
-- Browse and stream music through Convx's InnerTube client.
+- Browse and stream music through the integrated InnerTube client.
 - Keep listening in the background with notification, lock-screen, and Android Auto controls.
 - Save music for offline listening and manage a local library.
 - Build queues and playlists, set a sleep timer, change playback speed, and use the equalizer.
@@ -79,30 +44,26 @@ Convx brings music discovery, playback, lyrics, and your library together in one
 - Import playlists from Spotify.
 - Connect Discord Rich Presence, Last.fm, music recognition, and Listen Together.
 
-### Convx interface
+### Interface
 
 - Frosted, refractive glass surfaces for menus, sheets, and floating controls.
-- Cupertino-style controls built for Convx's HIG and Android interaction patterns.
+- Cupertino-style controls built for the shared HIG and Android interaction patterns.
 - Adaptive themes and layouts for phones and wider screens.
 
-## Download
+## Release status
 
-- **Nightly 2.0.4:** [Download from GitHub Releases](https://github.com/cosmictaserdev-creator/Convx/releases/tag/2.0.4-nightly). Nightlies are pre-release builds and may be unstable. On a 32-bit-only phone (for example Galaxy A13) that says "app not compatible", download the `arm32` APK from the same release.
-
-The project website is being reworked. Use GitHub Releases for downloads for now.
-
-Convx supports Android 8.0 (API 26) and later. Install APKs only from sources you trust. Android may ask you to allow installation from the app you used to download the APK.
+Public release acceptance is pending. Breezze release builds will be listed in this repository's [GitHub Releases](https://github.com/octobergang17/Breezze/releases).
 
 ## Project structure
 
-Convx is a Gradle multi-module Android project. Keep code in the module that owns the capability, and use its existing public APIs when another module needs it.
+Breezze is a Gradle multi-module Android project. Keep code in the module that owns the capability, and use its existing public APIs when another module needs it.
 
 | Path | Responsibility |
 | --- | --- |
 | `app/` | Android application, screens, ViewModels, navigation, playback service, persistence, and app wiring. |
-| `hig/` | Shared Cupertino-style controls, theme primitives, accessibility helpers, and glass utilities. |
-| `innertube/` | InnerTube client and related models. |
-| `lyrics/` | Lyrics providers, parsing, and lyrics support. |
+| `core/hig/` | Shared Cupertino-style controls, theme primitives, accessibility helpers, and glass utilities. |
+| `core/innertube/` | InnerTube client and related models. |
+| `feature/lyrics/` | Lyrics providers, parsing, and lyrics support. |
 | `canvas/` | Animated canvas and catalog features. |
 | `artwork/` | Artwork loading, caching, and transitions. |
 | `spotify/` | Spotify authentication and playlist import. |
@@ -128,51 +89,32 @@ Clone the repository, open it in Android Studio, and let Gradle sync. To build a
 ./gradlew :app:testUniversalFossDebugUnitTest
 ```
 
-On Windows, use `gradlew.bat` with the same task names. The `Foss` build omits Google Play services; the `Gms` build includes Google Cast support.
+On Windows, use `gradlew.bat` with the same task names. The `Gms` build includes Google Cast support through Google Play services.
 
 ## Credits
 
-Convx would not look or work the way it does without these projects. If you like Convx, give them a star too.
+Breezze uses Convx application source at revision `00377fe3b6ff63dfaa8abb385c6035eb137a596f` and imports the BitChord browser client, Listen Together backend, and native settings models. The source inventory checks both imported snapshots. [Source inventory](tools/audit-upstream-source.py)
 
+- **Convx** by [Cosmic Taser](https://github.com/cosmictaserdev-creator) ([Repository](https://github.com/cosmictaserdev-creator/Convx)) — primary application source and architecture.
 - **Vivi Music** by [vivizzz007](https://github.com/vivizzz007) ([Repository](https://github.com/vivizzz007/vivi-music)) — the base app Convx was forked from.
 - **Mochy Music** by [realidkroo](https://github.com/realidkroo) ([Repository](https://github.com/realidkroo/Mochy-Music)) — the player sheet handle, flow lyrics page, and player motion are adapted from Mochy, along with design inspiration for several features.
-- **BitChord** by [kushagrasinghx](https://github.com/kushagrasinghx) ([Repository](https://github.com/kushagrasinghx/BitChord)) — the lyrics providers and parsers, and the lyrics panel, are adapted from BitChord.
+- **BitChord** by [kushagrasinghx](https://github.com/kushagrasinghx) ([Repository](https://github.com/kushagrasinghx/BitChord)) — browser client, Listen Together backend, settings models, lyrics providers, parsers, and lyrics panel.
 - **Flamingo** by [Yos-X](https://github.com/shouryadixitisverycool) ([Repository](https://github.com/shouryadixitisverycool/Flamingo)) — the lyrics renderer and player chrome values.
 - **MeloX-Android** by [lladlam](https://github.com/lladlam) ([Repository](https://github.com/lladlam/MeloX-Android)) — the artwork transition timing in `artwork/`.
 - **Square** by [Lelonio](https://github.com/Lelonio) ([Repository](https://github.com/Lelonio/Square)) — official music video matching.
-- **compose-hig** by [ienground](https://github.com/ienground) ([Repository](https://github.com/ienground/compose-hig)) — portions of the `hig/` module.
+- **compose-hig** by [ienground](https://github.com/ienground) ([Repository](https://github.com/ienground/compose-hig)) — portions of the `core/hig/` module.
 - **librespot** by [librespot-org](https://github.com/librespot-org) ([Repository](https://github.com/librespot-org/librespot)) — the Spotify Connect core vendored under `spotify/native/vendor/`.
 
 The full license and attribution details live in [NOTICE](NOTICE).
 
 ## Contributing
 
-Bug reports, fixes, and feature contributions are welcome. Start with the [Contributing Guide](.github/CONTRIBUTING.md), follow the [Code of Conduct](CODE_OF_CONDUCT.md), and read the [Security Policy](SECURITY.md) before reporting a vulnerability.
+Bug reports, fixes, and feature contributions are welcome. Start with the [upstream Contributing Guide](upstream/convx-original-github/CONTRIBUTING.md), follow the [Code of Conduct](CODE_OF_CONDUCT.md), and read the [Security Policy](SECURITY.md) before reporting a vulnerability.
 
 AI agents should also follow the [Agent Contribution Guide](AGENT_CONTRIBUTION_GUIDE.md). Its Android, animation, code review, and requirement discovery skills are bundled under [`contributor/skills/`](contributor/skills/) and work offline.
 
-## Support
-
-- [Discord community](https://discord.gg/Ejeb4cmzfd)
-- [Support Convx on Ko-fi](https://ko-fi.com/cosmictaser)
-- [Project website (being reworked)](https://cosmictaser.de5.net)
-
 ## Legal
 
-Convx is an independent project and is not affiliated with, endorsed by, or connected to YouTube, Google, or their affiliates. Some features use unofficial third-party interfaces that may change or stop working. Users are responsible for following applicable laws and service terms.
+Breezze is independent and is not affiliated with, endorsed by, or connected to YouTube, Google, or their affiliates. Third-party interfaces may change or stop working. Follow applicable laws and service terms.
 
-Convx is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for license and third-party attribution details.
-
-## Star history
-
-<a href="https://www.star-history.com/?repos=cosmictaserdev-creator%2FConvx&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=cosmictaserdev-creator/Convx&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=cosmictaserdev-creator/Convx&type=date&theme=light&legend=top-left" />
-   <img alt="Convx star history chart" src="https://api.star-history.com/chart?repos=cosmictaserdev-creator/Convx&type=date&legend=top-left" />
- </picture>
-</a>
-
----
-
-Maintained by [Aryan (Cosmic Taser)](https://github.com/cosmictaserdev-creator).
+The integrated GPL-3.0 source remains licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [LICENSES/MIT.txt](LICENSES/MIT.txt) for license and attribution details.

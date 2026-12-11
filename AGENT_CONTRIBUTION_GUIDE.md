@@ -1,13 +1,11 @@
-# Convx Agent Contribution Guide
+# Breezze Agent Contribution Guide
 
-**Project owner:** Cosmic Taser (`@cosmictaserdev-creator`)
-
-This guide is the contribution contract for AI agents working in Convx. Read it before exploring or changing code. Use the bundled skills under [`contributor/skills/`](contributor/skills/) when their topic applies. The Android Compose and Convx motion skills are required for UI work.
+This guide is adapted from Convx's contribution guide for agents working on Breezze. Read it before exploring or changing code. Use the bundled skills under [`contributor/skills/`](contributor/skills/) when their topic applies. The Android Compose and Convx motion skills are required for UI work.
 
 ## Project overview
  
 
-Convx is an open-source Android music player built with Kotlin, Jetpack Compose, Media3, and a custom Liquid Glass visual language. It streams and manages music, provides lyrics and integrations, and supports local and network storage. The UI should feel calm, responsive, accessible, and native to Convx.
+Breezze streams and manages music, provides lyrics and integrations, and supports local and network storage. The Android client uses Kotlin, Jetpack Compose, Media3, and a custom Liquid Glass visual language. Use the official Breezze marks from [`public/brand/`](public/brand) and preserve the OLED palette and artwork ambience.
 
 The repository is a Gradle multi-module Android project. Current modules are:
 
@@ -30,9 +28,9 @@ Before placing code, inspect the current module and neighboring implementation. 
 
 ## Contribution owner and scope
 
-The repository owner is Cosmic Taser. Agents contribute changes for review; do not claim ownership of the project or impersonate a human contributor. Keep the diff focused on the requested feature or fix. Preserve unrelated user changes and avoid drive-by reformatting.
+Agents contribute changes for review. Keep the diff focused on the requested feature or fix and preserve unrelated user changes.
 
-Do not mention another application or project as the source of an implementation in product copy, comments, documentation, or commit content. Describe Convx's behavior on its own terms. Follow licenses and attribution requirements for all dependencies and assets.
+Use Breezze branding in product copy. Preserve upstream credit in source attribution and license notices.
 
 ## Code quality and design
 

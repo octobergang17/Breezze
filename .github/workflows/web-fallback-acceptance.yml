@@ -46,11 +46,40 @@ jobs:
       - name: Test imported web runtime
         working-directory: upstream/bit_chord/web
         run: corepack pnpm@12.11.2 --filter @bitchord/app test
+      - name: Package the browser companion from source for the acceptance origin
+        working-directory: upstream/bit_chord/web
+        env:
+          BITCHORD_SITE_ORIGINS: http://127.0.0.1:4173
+          DISCORD_PRESENCE: '0'
+        run: corepack pnpm@12.11.2 --filter @bitchord/extension package
       - name: Compile web fallback without external party service
         working-directory: upstream/bit_chord/web
         env:
           VITE_PARTY_SERVER_URL: http://127.0.0.1:8787
         run: corepack pnpm@12.11.2 --filter @bitchord/app build
+      - name: Verify the packaged extension downloads and permitted origin
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          downloads = Path("upstream/bit_chord/web/app/dist/downloads")
+          catalog = json.loads((downloads / "extension.json").read_text())
+          assert set(catalog["files"]) == {"chrome", "firefox"}
+          for browser, filename in catalog["files"].items():
+              with ZipFile(downloads / filename) as archive:
+                  manifest_file, = (name for name in archive.namelist() if name.endswith("/manifest.json"))
+                  manifest = json.loads(archive.read(manifest_file))
+              assert manifest["name"] == "Breezze"
+              assert manifest["version"] == catalog["version"]
+              assert manifest["homepage_url"] == "http://127.0.0.1:4173"
+              if browser == "chrome":
+                  assert manifest["externally_connectable"]["matches"] == ["http://127.0.0.1/*"]
+              else:
+                  relay, = (script for script in manifest["content_scripts"] if any("relay" in path for path in script["js"]))
+                  assert relay["matches"] == ["http://127.0.0.1/*"]
+          PY
       - name: Install browser acceptance tooling
         run: |
           python3 -m venv "$RUNNER_TEMP/breezze-browser"
@@ -63,6 +92,7 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
           export BREEZZE_OFFLINE_VIDEO_FIXTURE="$RUNNER_TEMP/offline-test.webm"
+          export BREEZZE_COMPANION_DIR="upstream/bit_chord/web/extension/.output/chrome-mv3"
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=160x120:rate=15 -f lavfi -i sine=frequency=440:sample_rate=16000 -t 4 -c:v libvpx -c:a libopus "$BREEZZE_OFFLINE_VIDEO_FIXTURE"
           "$RUNNER_TEMP/breezze-browser/bin/python" tools/web-settings-smoke.py
       - uses: actions/upload-artifact@v4

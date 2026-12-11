@@ -12,15 +12,16 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import com.convx.music.R
 import com.convx.music.constants.AudioQuality
 import com.convx.music.utils.YTPlayerUtils
 import com.convx.music.utils.dataStore
 import com.convx.music.utils.get
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -34,6 +35,7 @@ class WrappedAudioService(
     private val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private var player: ExoPlayer? = null
     private var playbackJob: Job? = null
+    private var paused = false
 
     private val _isMuted = MutableStateFlow(true)
     val isMuted = _isMuted.asStateFlow()
@@ -45,7 +47,6 @@ class WrappedAudioService(
                 addListener(object : Player.Listener {
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                         Timber.tag("WrappedAudioService").e(error, "Player error")
-                        playbackJob?.cancel()
                     }
                 })
             }
@@ -57,52 +58,39 @@ class WrappedAudioService(
         player?.volume = if (_isMuted.value) 0f else 1f
     }
 
-    suspend fun prepareTrack(songId: String?) {
-        initPlayer()
-        val songUri = getSongUri(songId)
-        withContext(Dispatchers.Main) {
-            val mediaItem = MediaItem.Builder()
-                .setUri(songUri)
-                .setMediaId(songId ?: "fallback")
-                .build()
-            player?.setMediaItem(mediaItem)
-            player?.prepare()
-        }
-    }
-
     fun playTrack(songId: String?) {
-        if (player?.currentMediaItem?.mediaId == songId) {
-            Timber.tag("WrappedAudioService").d("Track $songId is already loaded or playing.")
-            if (player?.isPlaying == false) player?.play()
+        val currentPlayer = player
+        if (
+            songId != null && currentPlayer != null &&
+            currentPlayer.currentMediaItem?.mediaId == songId && currentPlayer.playerError == null
+        ) {
+            if (!paused) currentPlayer.play()
             return
         }
         playbackJob?.cancel()
+        currentPlayer?.pause()
+        currentPlayer?.clearMediaItems()
+        if (songId == null) return
 
         playbackJob = scope.launch {
             try {
-                prepareTrack(songId)
-                withContext(Dispatchers.Main) {
-                    if (songId != null && songId != "2-p9DM2Xvsc") {
-                        player?.seekTo(30_000)
-                    } else {
-                        player?.seekTo(0)
-                    }
-                    player?.play()
-                    player?.volume = if (_isMuted.value) 0f else 1f
+                val songUri = getSongUri(songId) ?: return@launch
+                initPlayer()
+                player?.apply {
+                    setMediaItem(MediaItem.Builder().setUri(songUri).setMediaId(songId).build())
+                    seekTo(if (songId == "2-p9DM2Xvsc") 0L else 30_000L)
+                    prepare()
+                    if (!paused) play()
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Timber.tag("WrappedAudioService").e(e, "Error during playback preparation")
             }
         }
     }
 
-    private suspend fun getSongUri(songId: String?): Uri {
-        val fallbackUri = "android.resource://${context.packageName}/${R.raw.wrapped_theme}".toUri()
-        if (songId == null) {
-            Timber.tag("WrappedAudio").i("No song ID provided, using fallback audio.")
-            return fallbackUri
-        }
-
+    private suspend fun getSongUri(songId: String): Uri? {
         return try {
             val audioQuality = context.dataStore.get(com.convx.music.constants.AudioQualityKey).let {
                 AudioQuality.valueOf(it ?: AudioQuality.AUTO.name)
@@ -116,28 +104,31 @@ class WrappedAudioService(
             }
             val streamUrl = playbackData?.streamUrl
             if (streamUrl.isNullOrBlank()) {
-                Timber.tag("WrappedAudio")
-                    .w("Resolved URL for $songId is null or blank. Using fallback.")
-                fallbackUri
+                Timber.tag("WrappedAudio").w("No stream available for $songId.")
+                null
             } else {
                 streamUrl.toUri()
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
-            Timber.tag("WrappedAudio").e(e, "Failed to resolve URL for $songId. Using fallback.")
-            fallbackUri
+            Timber.tag("WrappedAudio").e(e, "Failed to resolve URL for $songId.")
+            null
         }
     }
 
     fun pause() {
+        paused = true
         player?.pause()
     }
 
     fun resume() {
-        player?.play()
+        paused = false
+        player?.takeIf { it.currentMediaItem != null }?.play()
     }
 
     fun release() {
-        playbackJob?.cancel()
+        scope.cancel()
         player?.release()
         player = null
         Timber.tag("WrappedAudioService").d("Player released.")

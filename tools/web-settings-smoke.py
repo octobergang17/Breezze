@@ -1,11 +1,15 @@
 """Browser acceptance for the compiled Breezze web fallback, without live provider access."""
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import time
 from urllib.request import urlopen
 from urllib.error import URLError
 
 from playwright.sync_api import sync_playwright, expect
 
-BASE = "http://127.0.0.1:4173"
+BASE = os.environ.get("BREEZZE_TEST_WEB_ORIGIN", "http://127.0.0.1:4173").rstrip("/")
 for attempt in range(60):
     try:
         with urlopen(BASE, timeout=2) as response:
@@ -22,7 +26,23 @@ with sync_playwright() as p:
     # Settings are local; no credentials, third-party calls, or licensed streams are needed.
     context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
     page = context.new_page()
-    page.goto(BASE + "/settings", wait_until="domcontentloaded")
+    page.goto(BASE, wait_until="domcontentloaded")
+    expect(page).to_have_url(BASE + "/home")
+    expect(page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
+    ambient = page.locator(".home-ambient")
+    expect(ambient).to_be_visible()
+    assert ambient.evaluate("(el) => getComputedStyle(el.parentElement).backgroundColor") == "rgb(0, 0, 0)"
+    expect(ambient).to_have_attribute("aria-hidden", "true")
+    expect(ambient).to_have_css("pointer-events", "none")
+    expect(ambient).to_have_css("animation-name", "home-ambient-drift")
+    page.emulate_media(reduced_motion="reduce")
+    expect(ambient).to_have_css("animation-name", "none")
+    page.emulate_media(contrast="more")
+    expect(ambient).to_be_hidden()
+    page.emulate_media(contrast="no-preference", reduced_motion="no-preference")
+    page.get_by_role("link", name="Settings", exact=True).click()
+    expect(page).to_have_url(BASE + "/settings")
+    expect(ambient).to_have_count(0)
     expect(page).to_have_title("Breezze")
     expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
     search = page.get_by_role("searchbox", name="Search settings")
@@ -47,6 +67,9 @@ with sync_playwright() as p:
     expect(autoplay).to_be_checked(timeout=30000)
     # A narrow browser must still render the same settings hierarchy.
     page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(BASE + "/home", wait_until="domcontentloaded")
+    expect(ambient).to_be_visible()
+    expect(ambient).to_have_css("left", "0px")
     page.goto(BASE + "/settings", wait_until="domcontentloaded")
     expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
     expect(page.get_by_role("searchbox", name="Search settings")).to_be_visible()
@@ -87,10 +110,13 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Remove", exact=True).click()
     expect(page.get_by_text("No offline media yet.", exact=True)).to_be_visible()
     context.set_offline(False)
-    import os
-    from pathlib import Path
     fixture = Path(os.environ["BREEZZE_OFFLINE_VIDEO_FIXTURE"])
-    page.get_by_label("Import your media files").set_input_files(str(fixture))
+    # File pickers can supply only a generic type for a video WebM.
+    page.get_by_label("Import your media files").set_input_files({
+        "name": fixture.name,
+        "mimeType": "application/octet-stream",
+        "buffer": fixture.read_bytes(),
+    })
     expect(page.get_by_role("status").filter(has_text="1 of 1 files saved.")).to_be_visible(timeout=15000)
     context.set_offline(True)
     page.reload(wait_until="domcontentloaded")
@@ -105,4 +131,29 @@ with sync_playwright() as p:
     context.set_offline(False)
     context.close()
     browser.close()
-print("Chromium: Breezze settings navigation, search, persistent autoplay, narrow layout, offline non-silent playback progress and deletion passed")
+print("Chromium: Breezze Home ambient appearance, settings, and offline audio/video playback passed")
+
+extension_dir = os.environ.get("BREEZZE_COMPANION_DIR")
+if extension_dir:
+    extension = Path(extension_dir).resolve()
+    manifest = json.loads((extension / "manifest.json").read_text())
+    with sync_playwright() as p, TemporaryDirectory() as profile:
+        browser = p.chromium.launch_persistent_context(
+            profile,
+            channel="chromium",
+            headless=True,
+            args=[
+                f"--disable-extensions-except={extension}",
+                f"--load-extension={extension}",
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+            ],
+        )
+        try:
+            page = browser.new_page()
+            page.goto(BASE + "/extension", wait_until="domcontentloaded")
+            expect(page.get_by_role("heading", name="Breezze Extension")).to_be_visible()
+            expect(page.get_by_text(f"Installed · v{manifest['version']}", exact=True)).to_be_visible(timeout=30000)
+            expect(page.get_by_text("Direct · Chromium", exact=True)).to_be_visible()
+        finally:
+            browser.close()
+    print("Chromium: the Breezze browser companion connected to the configured web app")
