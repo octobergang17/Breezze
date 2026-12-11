@@ -3,7 +3,7 @@ import { config } from '@/config';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { ServerClock } from './clock';
 import { applyCurrentMembershipFailure } from './membershipFailure';
-import { cleanCode, CODE_LENGTH, sanitizeServerUrl } from './invite';
+import { cleanCode, CODE_LENGTH, sanitizeServerUrl, selectPartyServer } from './invite';
 import {
   EMPTY_PLAYBACK,
   EMPTY_QUEUE,
@@ -125,9 +125,17 @@ export function savePartySettings(change: Partial<Settings>): void {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...partySettings(), ...change }));
 }
 
-/** The server parties are made on: the custom one if set, else BitChord's. */
+/** The server parties are made on: the custom one if set, else Breezze's. */
 export function idleServer(): string {
-  return sanitizeServerUrl(partySettings().customServer) ?? DEFAULT_SERVER;
+  return resolvePartyServer();
+}
+
+function resolvePartyServer(explicit?: string | null): string {
+  const custom = partySettings().customServer;
+  const fallback = typeof custom === 'string' ? custom.trim() || DEFAULT_SERVER : '';
+  const base = selectPartyServer(explicit, fallback);
+  if (!base) throw new PartyError('bad_server', 'Enter a valid HTTP or HTTPS party server without credentials, query parameters or fragments.');
+  return base;
 }
 
 // ---- Membership --------------------------------------------------------------------
@@ -211,9 +219,9 @@ function adoptMembership(base: string, membership: PartyMembership): string {
 }
 
 export async function createParty(options: { maxMembers?: number; autoplayEnabled: boolean }): Promise<string> {
-  if (useParty.getState().code) await leaveParty();
-  const base = idleServer();
   try {
+    const base = idleServer();
+    if (useParty.getState().code) await leaveParty();
     const membership = await request<PartyMembership>(`${base}/api/parties`, {
       method: 'POST',
       body: JSON.stringify({ ...(await identity()), maxMembers: options.maxMembers ?? 5, autoplayEnabled: options.autoplayEnabled }),
@@ -234,10 +242,10 @@ export async function joinParty(rawCode: string, serverUrl?: string | null): Pro
   const code = cleanCode(rawCode);
   if (!code) throw new PartyError('bad_code', `A party code is ${CODE_LENGTH} letters or digits.`);
   refuseIfRecentlyKicked(code);
-  const base = sanitizeServerUrl(serverUrl) ?? idleServer();
-  const current = useParty.getState();
-  if (current.code === code && server === base) return code;
   try {
+    const base = resolvePartyServer(serverUrl);
+    const current = useParty.getState();
+    if (current.code === code && server === base) return code;
     const membership = await request<PartyMembership>(`${base}/api/parties/${code}/join`, {
       method: 'POST',
       body: JSON.stringify(await identity()),
@@ -256,7 +264,7 @@ export async function previewParty(rawCode: string, serverUrl?: string | null): 
   const code = cleanCode(rawCode);
   if (!code) throw new PartyError('bad_code', `A party code is ${CODE_LENGTH} letters or digits.`);
   refuseIfRecentlyKicked(code);
-  const base = sanitizeServerUrl(serverUrl) ?? idleServer();
+  const base = resolvePartyServer(serverUrl);
   try {
     return await request<PartyPreview>(`${base}/api/parties/${code}/preview`);
   } catch (error) {
@@ -293,8 +301,13 @@ export function resumeSession(): void {
   try {
     const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? 'null') as { code: string; token: string; server: string } | null;
     if (!saved?.code || !saved.token || !saved.server) return;
+    const restoredServer = sanitizeServerUrl(saved.server);
+    if (!restoredServer || cleanCode(saved.code) !== saved.code) {
+      sessionStorage.removeItem(SESSION_KEY);
+      return;
+    }
     token = saved.token;
-    server = saved.server;
+    server = restoredServer;
     useParty.setState({ ...IDLE, code: saved.code, connection: 'connecting' });
     connect();
   } catch {
