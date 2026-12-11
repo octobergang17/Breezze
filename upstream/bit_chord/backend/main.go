@@ -2,6 +2,7 @@ package main
 
 import (
 	"container/list"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,15 +30,16 @@ import (
 )
 
 var (
-	store           = party.NewPartyStore()
-	hubInst         = hub.NewHub()
-	createLimiter   = newIPRateLimiter(time.Minute, config.CreateRatePerMinute, config.RateLimitMaxEntries)
-	presenceTracker = presence.NewTracker(
+	store                              = party.NewPartyStore()
+	hubInst                            = hub.NewHub()
+	createLimiter   requestRateLimiter = newIPRateLimiter(time.Minute, config.CreateRatePerMinute, config.RateLimitMaxEntries)
+	presenceTracker                    = presence.NewTracker(
 		time.Duration(config.PresenceIntervalSec+config.PresenceGraceSec)*time.Second,
 		config.PresenceMaxEntries,
 	)
-	presenceLimiter = newIPRateLimiter(time.Minute, config.PresencePingsPerMinute, config.PresenceRateLimitMaxIPs)
-	upgrader        = websocket.Upgrader{
+	presenceLimiter requestRateLimiter = newIPRateLimiter(time.Minute, config.PresencePingsPerMinute, config.PresenceRateLimitMaxIPs)
+	rateLimitReady                     = func(context.Context) error { return nil }
+	upgrader                           = websocket.Upgrader{
 		// Answered only to a browser that offered it with its token (see
 		// parseSocketToken); a native client offers no subprotocol and gets none.
 		Subprotocols: []string{socketProtocol},
@@ -49,6 +51,23 @@ var (
 )
 
 func main() {
+	if config.RateLimitRedisURL != "" {
+		if config.RateLimitMaxEntries < 1 || config.PresenceRateLimitMaxIPs < 1 {
+			log.Fatal("Redis-backed limiters require positive JAM_RATE_LIMIT_MAX_ENTRIES and JAM_PRESENCE_RATE_LIMIT_MAX_IPS")
+		}
+		namespace := config.RateLimitNamespace
+		if namespace == "" {
+			namespace = "default"
+		}
+		client, err := openRateLimitRedis(config.RateLimitRedisURL, namespace)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer client.Close()
+		createLimiter = newRedisRateLimiter(client, namespace, "create", time.Minute, config.CreateRatePerMinute, config.RateLimitMaxEntries)
+		presenceLimiter = newRedisRateLimiter(client, namespace, "presence", time.Minute, config.PresencePingsPerMinute, config.PresenceRateLimitMaxIPs)
+		rateLimitReady = func(ctx context.Context) error { return client.Ping(ctx).Err() }
+	}
 	go startHeartbeatTicker()
 	go startPresenceSweeper()
 
@@ -57,6 +76,7 @@ func main() {
 	// REST endpoints
 	mux.HandleFunc("GET /{$}", handleRoot)
 	mux.HandleFunc("GET /healthz", handleHealthz)
+	mux.HandleFunc("GET /readyz", handleReadyz)
 	mux.HandleFunc("GET /api/time", handleTime)
 	mux.HandleFunc("POST /api/parties", handleCreateParty)
 	mux.HandleFunc("POST /api/parties/{code}/join", handleJoinParty)
@@ -296,6 +316,29 @@ func handleHealthz(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func handleReadyz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), sharedRateLimitTimeout)
+	defer cancel()
+	w.Header().Set("Cache-Control", "no-store")
+	if err := rateLimitReady(ctx); err != nil {
+		jsonError(w, http.StatusServiceUnavailable, "rate_limit_unavailable", "The quota service is unavailable.")
+		return
+	}
+	handleHealthz(w, r)
+}
+
+func permitsRequest(w http.ResponseWriter, r *http.Request, limiter requestRateLimiter, code, message string) bool {
+	allowed, err := limiter.check(r.Context(), clientIP(r))
+	if err != nil {
+		jsonError(w, http.StatusServiceUnavailable, "rate_limit_unavailable", "The quota service is unavailable. Please try again shortly.")
+		return false
+	}
+	if !allowed {
+		jsonError(w, http.StatusTooManyRequests, code, message)
+	}
+	return allowed
+}
+
 func handleTime(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
 		"serverMs": clock.NowMs(),
@@ -306,8 +349,7 @@ func handleTime(w http.ResponseWriter, r *http.Request) {
 // {"id": "<install uuid>", "platform": "android"|"pc"|"browser", "open": true|false}.
 // Web renderers may add a sessionId UUID to scope their updates to one open page.
 func handlePresence(w http.ResponseWriter, r *http.Request) {
-	if !presenceLimiter.Allow(clientIP(r)) {
-		jsonError(w, http.StatusTooManyRequests, "rate_limited", "Too many presence pings from this address.")
+	if !permitsRequest(w, r, presenceLimiter, "rate_limited", "Too many presence pings from this address.") {
 		return
 	}
 	var body struct {
@@ -385,8 +427,7 @@ func handleLiveBadge(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleCreateParty(w http.ResponseWriter, r *http.Request) {
-	if !createLimiter.Allow(clientIP(r)) {
-		jsonError(w, http.StatusTooManyRequests, "create_rate_limited", "You can create up to two parties per minute. Please try again shortly.")
+	if !permitsRequest(w, r, createLimiter, "create_rate_limited", "Too many new parties from this address. Please try again shortly.") {
 		return
 	}
 	var req protocol.JoinRequest
