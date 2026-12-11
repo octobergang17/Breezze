@@ -68,7 +68,7 @@ jobs:
     name: Android cold-start branding runtime (API 35)
     needs: android
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,17 +87,28 @@ jobs:
       - name: Launch actual APK offline and verify the official splash frame
         run: |
           set -euo pipefail
-          test -e /dev/kvm
-          sudo chmod 666 /dev/kvm
-          command -v ffmpeg
-          echo no | avdmanager create avd -n breezze-acceptance -k 'system-images;android-35;google_apis;x86_64' --force
-          mkdir -p "$RUNNER_TEMP/breezze-android-launch"
           diag="$RUNNER_TEMP/breezze-android-launch"
-          emulator -avd breezze-acceptance -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > "$diag/emulator.log" 2>&1 &
+          mkdir -p "$diag"
+          exec > >(tee "$diag/runner.log") 2>&1
+          command -v ffmpeg
+          # Hosted runners do not always expose KVM. Keep the same APK and
+          # visual assertion on a software-emulated device when unavailable.
+          accel=off
+          if [ -c /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+            if emulator -accel-check > "$diag/accel-check.txt" 2>&1; then
+              accel=on
+            fi
+          else
+            echo "/dev/kvm is unavailable; using software emulation"
+          fi
+          echo "Emulator acceleration: $accel"
+          avdmanager create avd -n breezze-acceptance -k 'system-images;android-35;google_apis;x86_64' --force <<< no
+          emulator -avd breezze-acceptance -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel "$accel" > "$diag/emulator.log" 2>&1 &
           emulator_pid=$!
-          trap 'adb logcat -d > "$diag/logcat.txt" 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
-          timeout 300 adb wait-for-device
-          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          trap 'timeout 30 adb logcat -d > "$diag/logcat.txt" 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 900 adb wait-for-device
+          timeout 900 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
           adb shell input keyevent 82
           adb shell wm size 720x1280
           adb shell wm density 320
@@ -111,7 +122,7 @@ jobs:
           adb shell screenrecord --bit-rate 4000000 --time-limit 20 /sdcard/breezze-launch.mp4 &
           recording=$!
           sleep 1
-          timeout 60 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.breezze.app.debug/com.convx.music.WelcomeActivity | tee "$diag/start.txt"
+          timeout 180 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.breezze.app.debug/com.convx.music.WelcomeActivity | tee "$diag/start.txt"
           wait "$recording"
           adb pull /sdcard/breezze-launch.mp4 "$diag/launch.mp4"
           adb exec-out screencap -p > "$diag/after-launch.png"
