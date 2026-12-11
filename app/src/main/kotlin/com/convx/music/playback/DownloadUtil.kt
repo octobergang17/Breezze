@@ -12,6 +12,7 @@ import coil3.request.ImageRequest
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.os.Handler
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import androidx.media3.database.DatabaseProvider
@@ -39,6 +40,8 @@ import com.convx.music.db.entities.FormatEntity
 import com.convx.music.db.entities.SongEntity
 import com.convx.music.ui.utils.resize
 import com.convx.music.constants.AutoDownloadOnLikeKey
+import com.convx.music.constants.UnmeteredDownloadsKey
+import kotlinx.coroutines.isActive
 import com.convx.music.constants.SaveDownloadsToMusicFolderKey
 import com.convx.music.utils.YTPlayerUtils
 import com.convx.music.utils.enumPreference
@@ -348,6 +351,8 @@ class DownloadUtil(
                 downloadIndex,
             ),
         ).apply {
+            // Fail closed until the persisted preference is read.
+            setRequirements(downloadNetworkRequirements(unmeteredOnly = true))
             maxParallelDownloads = 3
             addListener(
                 ExoDownloadService.TerminalStateNotificationHelper(
@@ -420,6 +425,17 @@ class DownloadUtil(
         }
 
     init {
+        val requirementsHandler = Handler(downloadManager.applicationLooper)
+        scope.launch {
+            appContext.dataStore.data
+                .map { it[UnmeteredDownloadsKey] ?: true }
+                .distinctUntilChanged()
+                .collect { unmeteredOnly ->
+                    requirementsHandler.post {
+                        if (scope.isActive) downloadManager.setRequirements(downloadNetworkRequirements(unmeteredOnly))
+                    }
+                }
+        }
         scope.launch(Dispatchers.IO) {
             val result = mutableMapOf<String, Download>()
             val cursor = downloadManager.downloadIndex.getDownloads()

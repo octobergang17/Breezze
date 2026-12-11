@@ -41,6 +41,15 @@ class InnertubeMusicAccountRepository(
     private var pendingChannels: List<MusicAccount> = emptyList()
 
     override suspend fun restore(): MusicAccountResult<Unit> = mutex.withLock {
+        // A restore starts a new authentication attempt. Pending channel choices
+        // and the previous runtime identity must never survive an empty, corrupt,
+        // inaccessible or cancelled store read.
+        activeSession = null
+        previousSession = null
+        pendingSession = null
+        pendingChannels = emptyList()
+        clearRuntimeSession()
+        mutableState.value = MusicAccountState.SignedOut
         val encoded = try {
             secureSessionStore.read()
         } catch (cancellation: CancellationException) {
@@ -49,9 +58,6 @@ class InnertubeMusicAccountRepository(
             return@withLock MusicAccountResult.Failure(MusicAccountError.StorageUnavailable)
         }
         if (encoded.isNullOrBlank()) {
-            activeSession = null
-            clearRuntimeSession()
-            mutableState.value = MusicAccountState.SignedOut
             return@withLock MusicAccountResult.Success(Unit)
         }
 
@@ -69,10 +75,9 @@ class InnertubeMusicAccountRepository(
             return@withLock MusicAccountResult.Failure(MusicAccountError.InvalidCredentials)
         }
 
-        activeSession = null
         apply(storedSession)
 
-        try {
+        val validatedProfile = try {
             innertube.accountInfo().getOrThrow()
         } catch (cancellation: CancellationException) {
             clearRuntimeSession()
@@ -86,6 +91,19 @@ class InnertubeMusicAccountRepository(
                 mutableState.value = MusicAccountState.SignedOut
             }
             return@withLock failure
+        }
+
+        // A successful request is not sufficient evidence of the stored identity.
+        // A provider can return a different account after a session/channel change.
+        val returnedId = validatedProfile.dataSyncId?.takeIf(String::isNotBlank)
+        val storedId = storedSession.dataSyncId.takeIf(String::isNotBlank)
+        val returnedEmail = validatedProfile.email?.takeIf(String::isNotBlank)
+        val storedEmail = storedSession.accountEmail?.takeIf(String::isNotBlank)
+        if ((returnedId != null && storedId != null && returnedId != storedId) ||
+            (returnedEmail != null && storedEmail != null && !returnedEmail.equals(storedEmail, ignoreCase = true))
+        ) {
+            clearInvalidStoredSession()
+            return@withLock MusicAccountResult.Failure(MusicAccountError.InvalidCredentials)
         }
 
         activeSession = storedSession
@@ -238,16 +256,21 @@ class InnertubeMusicAccountRepository(
     }
 
     private suspend fun clearInvalidStoredSession() {
+        // Revoke the runtime identity before any cancellable storage operation.
+        // A rejected provider identity must never remain usable after cancellation.
+        activeSession = null
+        previousSession = null
+        pendingSession = null
+        pendingChannels = emptyList()
+        clearRuntimeSession()
+        mutableState.value = MusicAccountState.SignedOut
         try {
             secureSessionStore.clear()
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
-            // The active client still clears its in-memory session if secure storage is unavailable.
+            // Runtime credentials have already been revoked.
         }
-        activeSession = null
-        clearRuntimeSession()
-        mutableState.value = MusicAccountState.SignedOut
     }
 
     private fun apply(session: StoredMusicSession) {
