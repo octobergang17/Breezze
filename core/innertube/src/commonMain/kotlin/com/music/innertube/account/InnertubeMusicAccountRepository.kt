@@ -41,6 +41,15 @@ class InnertubeMusicAccountRepository(
     private var pendingChannels: List<MusicAccount> = emptyList()
 
     override suspend fun restore(): MusicAccountResult<Unit> = mutex.withLock {
+        // A restore starts a new authentication attempt. Pending channel choices
+        // and the previous runtime identity must never survive an empty, corrupt,
+        // inaccessible or cancelled store read.
+        activeSession = null
+        previousSession = null
+        pendingSession = null
+        pendingChannels = emptyList()
+        clearRuntimeSession()
+        mutableState.value = MusicAccountState.SignedOut
         val encoded = try {
             secureSessionStore.read()
         } catch (cancellation: CancellationException) {
@@ -49,9 +58,6 @@ class InnertubeMusicAccountRepository(
             return@withLock MusicAccountResult.Failure(MusicAccountError.StorageUnavailable)
         }
         if (encoded.isNullOrBlank()) {
-            activeSession = null
-            clearRuntimeSession()
-            mutableState.value = MusicAccountState.SignedOut
             return@withLock MusicAccountResult.Success(Unit)
         }
 
@@ -69,11 +75,6 @@ class InnertubeMusicAccountRepository(
             return@withLock MusicAccountResult.Failure(MusicAccountError.InvalidCredentials)
         }
 
-        activeSession = null
-        previousSession = null
-        pendingSession = null
-        pendingChannels = emptyList()
-        mutableState.value = MusicAccountState.SignedOut
         apply(storedSession)
 
         val validatedProfile = try {
