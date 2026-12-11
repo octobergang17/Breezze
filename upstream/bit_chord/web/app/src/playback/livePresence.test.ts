@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
+import { openDB } from 'idb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/config', () => ({ config: { partyServerUrl: 'https://presence.example.test' } }));
 vi.mock('@/desktop', () => ({ desktop: null }));
+vi.mock('idb', () => ({ openDB: vi.fn() }));
 
 import { startLivePresence, usePresenceSettings } from './livePresence';
 
@@ -17,6 +19,7 @@ describe('Breezze optional live presence', () => {
     stopPresence = undefined;
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.mocked(openDB).mockReset();
     usePresenceSettings.getState().setEnabled(false);
     localStorage.clear();
   });
@@ -149,7 +152,9 @@ describe('Breezze optional live presence', () => {
     expect(localStorage.getItem(ID_KEY)).toBeNull();
   });
 
-  it('recovers from denied Web Locks and preserves its installation ID', async () => {
+  it('recovers from denied IndexedDB and Web Locks and preserves its installation ID', async () => {
+    vi.stubGlobal('indexedDB', {});
+    vi.mocked(openDB).mockRejectedValue(new DOMException('Storage unavailable', 'SecurityError'));
     const request = vi.fn().mockRejectedValue(new DOMException('Lock unavailable', 'NotAllowedError'));
     vi.stubGlobal('navigator', { locks: { request } });
     const fetch = vi.fn().mockImplementation(async () => new Response('{}'));
@@ -165,6 +170,26 @@ describe('Breezze optional live presence', () => {
     expect(fetch.mock.calls.map((call) => JSON.parse(call[1].body))).toEqual([
       { id, sessionId, platform: 'browser', open: true }, { id, sessionId, platform: 'browser', open: false },
     ]);
+  });
+
+  it('does not create an ID or send presence after revocation during database open', async () => {
+    vi.stubGlobal('indexedDB', {});
+    let opened!: (value: Awaited<ReturnType<typeof openDB>>) => void;
+    vi.mocked(openDB).mockReturnValue(new Promise((resolve) => { opened = resolve; }));
+    const database = { transaction: vi.fn(), close: vi.fn() };
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    stopPresence = startLivePresence();
+
+    usePresenceSettings.getState().setEnabled(true);
+    expect(openDB).toHaveBeenCalledOnce();
+    usePresenceSettings.getState().setEnabled(false);
+    opened(database as unknown as Awaited<ReturnType<typeof openDB>>);
+    await vi.waitFor(() => expect(database.close).toHaveBeenCalledOnce());
+
+    expect(database.transaction).not.toHaveBeenCalled();
+    expect(localStorage.getItem(ID_KEY)).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('keeps consent and an installation ID for this document when storage is blocked', () => {
