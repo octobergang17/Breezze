@@ -93,13 +93,23 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/breezze-browser"
           "$RUNNER_TEMP/breezze-browser/bin/pip" install playwright==1.51.0
+          # Playwright needs Ubuntu packages, not unrelated runner vendor repositories.
+          # Keep normal APT signature verification and restore the runner configuration.
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          apt_config=$(sudo mktemp /etc/apt/apt.conf.d/99breezze-XXXXXX)
+          trap 'sudo rm -f "$apt_config"' EXIT
+          printf '%s\n' 'Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";' 'Dir::Etc::sourceparts "-";' | sudo tee "$apt_config" >/dev/null
           "$RUNNER_TEMP/breezze-browser/bin/python" -m playwright install --with-deps chromium
       - name: Exercise built web settings and persistence in Chromium
         run: |
           corepack pnpm@12.11.2 --dir upstream/bit_chord/web --filter @bitchord/app preview --host 127.0.0.1 --port 4173 --strictPort &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
-          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          if ! command -v ffmpeg >/dev/null; then
+            ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+            sudo apt-get "${ubuntu_sources[@]}" update
+            sudo apt-get "${ubuntu_sources[@]}" install -y ffmpeg
+          fi
           export BREEZZE_OFFLINE_VIDEO_FIXTURE="$RUNNER_TEMP/offline-test.webm"
           export BREEZZE_COMPANION_DIR="upstream/bit_chord/web/extension/.output/chrome-mv3"
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=160x120:rate=15 -f lavfi -i sine=frequency=440:sample_rate=16000 -t 4 -c:v libvpx -c:a libopus "$BREEZZE_OFFLINE_VIDEO_FIXTURE"

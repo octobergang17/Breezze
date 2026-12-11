@@ -1,8 +1,9 @@
 import type { SpotifyPlaylist, SpotifyTrack } from '@bitchord/shared/bridge';
-import { best, type MatchCandidate } from '@/data/match/trackMatcher';
+import { best, bestRecordingSubstitution, type MatchCandidate } from '@/data/match/trackMatcher';
 import { searchSongs } from '@/data/music/api';
 import type { Track } from '@/data/music/types';
 import { getBridge } from '@/extension/bridge';
+import { isCurrentSpotifyCacheScope } from '@/extension/useSpotifyAuth';
 
 /**
  * Spotify through the extension (prompt §7.1): the library, a playlist's
@@ -18,11 +19,18 @@ function bridge() {
   return b;
 }
 
+async function forPrivateScope<T>(scope: number, request: () => Promise<T>): Promise<T> {
+  if (!isCurrentSpotifyCacheScope(scope)) throw new DOMException('Spotify session changed', 'AbortError');
+  const result = await request();
+  if (!isCurrentSpotifyCacheScope(scope)) throw new DOMException('Spotify session changed', 'AbortError');
+  return result;
+}
+
 /** Every playlist in the library, Liked Songs first, however many pages it takes. */
-export async function fetchSpotifyPlaylists(): Promise<SpotifyPlaylist[]> {
+export async function fetchSpotifyPlaylists(scope: number, signal: AbortSignal): Promise<SpotifyPlaylist[]> {
   const out: SpotifyPlaylist[] = [];
   for (let offset = 0; ; ) {
-    const page = await bridge().call('spotify.playlists', { offset }, { timeoutMs: 30_000 });
+    const page = await forPrivateScope(scope, () => bridge().call('spotify.playlists', { offset }, { timeoutMs: 30_000, signal }));
     out.push(...page.items);
     offset += page.raw;
     if (page.raw === 0 || offset >= page.total) break;
@@ -30,15 +38,15 @@ export async function fetchSpotifyPlaylists(): Promise<SpotifyPlaylist[]> {
   return out;
 }
 
-export function fetchSpotifyPlaylistInfo(playlistId: string) {
-  return bridge().call('spotify.playlist', { playlistId }, { timeoutMs: 30_000 });
+export function fetchSpotifyPlaylistInfo(playlistId: string, scope: number, signal: AbortSignal) {
+  return forPrivateScope(scope, () => bridge().call('spotify.playlist', { playlistId }, { timeoutMs: 30_000, signal }));
 }
 
 /** Every track of a playlist; [onPage] gets the running list after each page, so a long one fills in. */
-export async function fetchSpotifyTracks(playlistId: string, onPage: (soFar: SpotifyTrack[], total: number) => void): Promise<SpotifyTrack[]> {
+export async function fetchSpotifyTracks(playlistId: string, scope: number, onPage: (soFar: SpotifyTrack[], total: number) => void): Promise<SpotifyTrack[]> {
   const out: SpotifyTrack[] = [];
   for (let offset = 0; ; ) {
-    const page = await bridge().call('spotify.tracks', { playlistId, offset }, { timeoutMs: 30_000 });
+    const page = await forPrivateScope(scope, () => bridge().call('spotify.tracks', { playlistId, offset }, { timeoutMs: 30_000 }));
     out.push(...page.items);
     offset += page.raw;
     onPage([...out], page.total);
@@ -75,11 +83,7 @@ export function candidateOf(track: Track): MatchCandidate {
 
 const matched = new Map<string, Track | null>();
 
-/**
- * The YouTube Music song that is [track], or null if there is none:
- * the best candidate by title, artist, length and album, and failing that
- * the search's first hit (SpotifyImporter.matchTrack).
- */
+/** Resolve a corroborated recording or leave the imported track unavailable. */
 export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
   if (matched.has(track.id)) return matched.get(track.id)!;
   const query = [track.title, track.artist].filter((s) => s.trim()).join(' ');
@@ -90,8 +94,7 @@ export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null>
     durationSec: track.durationMs > 0 ? Math.round(track.durationMs / 1000) : null,
     album: track.album,
   };
-  const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
-  const found = scored?.track ?? candidates[0] ?? null;
+  const found = bestRecordingSubstitution(candidates.map((c) => ({ ...candidateOf(c), track: c })), target)?.track ?? null;
   const result = found && { ...found, thumbnail: found.thumbnail ?? track.imageUrl };
   matched.set(track.id, result);
   return result;

@@ -26,7 +26,8 @@ class ModuleManager {
     private val indexes = SharedModuleCalls<List<SpineModule>>(10 * 60_000L)
     private val loads = SharedModuleCalls<LoadedModule>(0)
     private val searches = SharedModuleCalls<ModuleSearchResponse>(60_000L)
-    private val streams = SharedModuleCalls<ModuleStreamResponse>(30_000L)
+    // Signed grants can expire before the cache TTL. Still share their in-flight lookup.
+    private val streams = SharedModuleCalls<ModuleStreamResponse>(30_000L) { it.expiresAt == null }
     private val liveStreams = SharedModuleCalls<ModuleStreamResponse>(0)
     private val loadedModules = ConcurrentHashMap<String, LoadedModule>()
     private val addonManifests = ConcurrentHashMap<String, ModuleManifest>()
@@ -150,13 +151,14 @@ class ModuleManager {
         val calls = if (loaded.manifest.noStreamCache) liveStreams else streams
         return calls.get(keyOf(loaded.engineId, trackId, quality, context)) {
             catching {
-                if (loaded.module.type == EclipseAddon.TYPE) {
+                val stream = if (loaded.module.type == EclipseAddon.TYPE) {
                     EclipseAddon.parseStream(json, trackId, download(EclipseAddon.streamUrl(loaded.baseUrl, trackId,
                         EclipseAddon.parameters(loaded.manifest, settings, quality))))
                 } else json.decodeFromString<ModuleStreamResponse>(call(
                     loaded, "getTrackStreamUrl",
                     listOf(Json.encodeToString(trackId), Json.encodeToString(quality), context),
                 ))
+                stream.requirePlayable(trackId)
             }
         }
     }

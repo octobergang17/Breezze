@@ -1,6 +1,7 @@
 package main
 
 import (
+	"container/list"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,15 +29,15 @@ import (
 )
 
 var (
-	store    = party.NewPartyStore()
-	hubInst  = hub.NewHub()
-	createLimiter = newIPRateLimiter(time.Minute, config.CreateRatePerMinute, config.RateLimitMaxEntries)
+	store           = party.NewPartyStore()
+	hubInst         = hub.NewHub()
+	createLimiter   = newIPRateLimiter(time.Minute, config.CreateRatePerMinute, config.RateLimitMaxEntries)
 	presenceTracker = presence.NewTracker(
 		time.Duration(config.PresenceIntervalSec+config.PresenceGraceSec)*time.Second,
 		config.PresenceMaxEntries,
 	)
 	presenceLimiter = newIPRateLimiter(time.Minute, config.PresencePingsPerMinute, config.PresenceRateLimitMaxIPs)
-	upgrader = websocket.Upgrader{
+	upgrader        = websocket.Upgrader{
 		// Answered only to a browser that offered it with its token (see
 		// parseSocketToken); a native client offers no subprotocol and gets none.
 		Subprotocols: []string{socketProtocol},
@@ -113,12 +114,12 @@ func corsMiddleware(next http.Handler) http.Handler {
 }
 
 type ipRateLimiter struct {
-	mu      sync.Mutex
-	window  time.Duration
-	limit   int
-	maxKeys int
-	entries map[string]ipRateEntry
-	swept   time.Time
+	mu       sync.Mutex
+	window   time.Duration
+	limit    int
+	maxKeys  int
+	entries  map[string]ipRateEntry
+	byExpiry list.List
 }
 
 type ipRateEntry struct {
@@ -134,25 +135,26 @@ func (l *ipRateLimiter) Allow(ip string) bool {
 	if l.limit <= 0 {
 		return true
 	}
-	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	// Expired entries are also reset on lookup below, so a full sweep only needs
-	// to run about once a second, or when the table is full and needs the room.
-	if now.Sub(l.swept) >= time.Second || (l.maxKeys > 0 && len(l.entries) >= l.maxKeys) {
-		for key, entry := range l.entries {
-			if now.Sub(entry.started) >= l.window {
-				delete(l.entries, key)
-			}
+	now := time.Now()
+	// Fixed-length windows expire in insertion order. Retire only expired
+	// entries so requests at capacity never rescan every active entry.
+	for oldest := l.byExpiry.Front(); oldest != nil; oldest = l.byExpiry.Front() {
+		key := oldest.Value.(string)
+		if now.Sub(l.entries[key].started) < l.window {
+			break
 		}
-		l.swept = now
+		delete(l.entries, key)
+		l.byExpiry.Remove(oldest)
 	}
-	entry := l.entries[ip]
-	if entry.started.IsZero() || now.Sub(entry.started) >= l.window {
-		if entry.started.IsZero() && l.maxKeys > 0 && len(l.entries) >= l.maxKeys {
+	entry, exists := l.entries[ip]
+	if !exists {
+		if l.maxKeys > 0 && len(l.entries) >= l.maxKeys {
 			return false
 		}
 		l.entries[ip] = ipRateEntry{started: now, count: 1}
+		l.byExpiry.PushBack(ip)
 		return true
 	}
 	if entry.count >= l.limit {
@@ -302,15 +304,17 @@ func handleTime(w http.ResponseWriter, r *http.Request) {
 
 // handlePresence takes the open apps' heartbeat:
 // {"id": "<install uuid>", "platform": "android"|"pc"|"browser", "open": true|false}.
+// Web renderers may add a sessionId UUID to scope their updates to one open page.
 func handlePresence(w http.ResponseWriter, r *http.Request) {
 	if !presenceLimiter.Allow(clientIP(r)) {
 		jsonError(w, http.StatusTooManyRequests, "rate_limited", "Too many presence pings from this address.")
 		return
 	}
 	var body struct {
-		ID       string `json:"id"`
-		Platform string `json:"platform"`
-		Open     *bool  `json:"open"`
+		ID        string  `json:"id"`
+		Platform  string  `json:"platform"`
+		Open      *bool   `json:"open"`
+		SessionID *string `json:"sessionId"`
 	}
 	if !decodeJSONBody(w, r, &body) {
 		return
@@ -337,7 +341,14 @@ func handlePresence(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusForbidden, "origin_not_allowed", "Presence is only accepted from the apps and the web player.")
 		return
 	}
-	if *body.Open {
+	if body.SessionID != nil {
+		sessionID, ok := presence.ParseID(*body.SessionID)
+		if !ok || sessionID == ([16]byte{}) {
+			jsonError(w, http.StatusUnprocessableEntity, "invalid_session_id", "sessionId must be a non-zero UUID.")
+			return
+		}
+		presenceTracker.UpdateSession(id, sessionID, platform, *body.Open, clock.NowMs())
+	} else if *body.Open {
 		presenceTracker.Ping(id, platform, clock.NowMs())
 	} else {
 		presenceTracker.Close(id)
@@ -1301,8 +1312,8 @@ func membersFrame(p *party.Party) map[string]interface{} {
 
 // Background Heartbeat Ticker
 
-// startPresenceSweeper refreshes the live counts. A pass over 10k installs is
-// well under a millisecond, and stats reads never wait on it.
+// startPresenceSweeper refreshes the live counts. Stats reads reuse the last
+// published counts while a sweep is in progress.
 func startPresenceSweeper() {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
