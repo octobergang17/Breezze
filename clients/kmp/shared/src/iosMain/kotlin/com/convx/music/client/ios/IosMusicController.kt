@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
@@ -89,9 +90,19 @@ private fun iosPlaybackSettingsDatabasePath() = iosDatabasePath("client-playback
 
 fun iosMusicController() = iosMusicController(runKeychainProbe = false)
 
+interface IosContentReadyListener {
+    fun onContentReady()
+}
+
+fun iosMusicControllerWithContentReady(listener: IosContentReadyListener) =
+    iosMusicController(runKeychainProbe = false, contentReadyListener = listener)
+
 fun iosMusicControllerWithKeychainProbe() = iosMusicController(runKeychainProbe = true)
 
-private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewController {
+private fun iosMusicController(
+    runKeychainProbe: Boolean,
+    contentReadyListener: IosContentReadyListener? = null,
+) = ComposeUIViewController {
     val offlineAudio = remember { IosOfflineAudio(iosDatabasePath("offline-audio")) }
     val moduleEnvironment = remember { ModuleEnvironment(IosModuleStore()) }
     val webPoTokenProvider = remember { IosWebPoTokenProvider() }
@@ -263,6 +274,13 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
                         )
                     }
                 }
+            }
+        }
+
+        LaunchedEffect(contentReadyListener) {
+            if (contentReadyListener != null) {
+                withFrameNanos { }
+                contentReadyListener.onContentReady()
             }
         }
     }

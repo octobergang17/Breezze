@@ -5,17 +5,44 @@ import ConvxShared
 // A platform host only: UI, account, catalog and playback remain the
 // original Convx Kotlin implementation in IosMusicController.kt.
 struct BreezzeController: UIViewControllerRepresentable {
+    let onContentReady: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onContentReady) }
+
     func makeUIViewController(context: Context) -> UIViewController {
-        IosMusicControllerKt.iosMusicController()
+        IosMusicControllerKt.iosMusicControllerWithContentReady(listener: context.coordinator)
     }
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        context.coordinator.ready = onContentReady
+    }
+
+    final class Coordinator: NSObject, IosContentReadyListener {
+        var ready: () -> Void
+
+        init(_ ready: @escaping () -> Void) { self.ready = ready }
+
+        func onContentReady() { ready() }
+    }
 }
 
 @main
 struct BreezzeApp: App {
     var body: some Scene {
         WindowGroup {
-            BreezzeController()
+            BreezzeLaunchRoot()
+                .preferredColorScheme(.dark)
+        }
+    }
+}
+
+private struct BreezzeLaunchRoot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isLaunching = true
+
+    var body: some View {
+        ZStack {
+            BreezzeController(onContentReady: finishLaunch)
                 .overlay {
                     #if targetEnvironment(simulator)
                     if ProcessInfo.processInfo.arguments.contains("--breezze-check-safe-area") {
@@ -25,9 +52,46 @@ struct BreezzeApp: App {
                     }
                     #endif
                 }
-                .background { Color.black.ignoresSafeArea() }
-                .preferredColorScheme(.dark)
+
+            if isLaunching {
+                GeometryReader { geometry in
+                    Color.black.overlay {
+                        Image("BreezzeLaunchMark")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: launchMarkWidth(in: geometry.size))
+                    }
+                }
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+                .transition(.opacity)
+                .onDisappear(perform: reportLaunchHandoff)
+            }
         }
+        .background { Color.black.ignoresSafeArea() }
+    }
+
+    private func launchMarkWidth(in size: CGSize) -> CGFloat {
+        // Match LaunchScreen.storyboard for the same window dimensions.
+        let shortSide = min(size.width, size.height)
+        return min(80, max(64, 64 + (shortSide - 375) * (8.0 / 27.0)))
+    }
+
+    private func finishLaunch() {
+        guard isLaunching else { return }
+        if reduceMotion {
+            isLaunching = false
+        } else {
+            withAnimation(.easeOut(duration: 0.18)) { isLaunching = false }
+        }
+    }
+
+    private func reportLaunchHandoff() {
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--breezze-check-safe-area") {
+            FileHandle.standardOutput.write(Data("BREEZZE_LAUNCH_HANDOFF PASS\n".utf8))
+        }
+        #endif
     }
 }
 
