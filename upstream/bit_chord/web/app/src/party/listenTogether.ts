@@ -454,6 +454,8 @@ function connect(): void {
   const id = ++loopId;
   let backoff = 1000;
   let failures = 0;
+  let recoveredConnections = 0;
+  let checkingMembership = false;
 
   const open = () => {
     const { code } = useParty.getState();
@@ -465,6 +467,7 @@ function connect(): void {
     ws.onopen = () => {
       if (id !== loopId || socket !== ws) return;
       opened = true;
+      recoveredConnections++;
       failures = 0;
       backoff = 1000;
       useParty.setState({ connection: 'live', error: null });
@@ -482,9 +485,12 @@ function connect(): void {
       clearTimers();
       clock.reset();
       useParty.setState({ connection: 'connecting', clockSynced: false });
-      if (!opened && ++failures >= CHECK_AFTER_FAILURES) {
+      if (!opened && ++failures >= CHECK_AFTER_FAILURES && !checkingMembership) {
         failures = 0;
-        void checkMembership();
+        checkingMembership = true;
+        const checkedRecovery = recoveredConnections;
+        void checkMembership(() => checkedRecovery === recoveredConnections)
+          .finally(() => { checkingMembership = false; });
       }
       const wait = backoff / 2 + Math.random() * (backoff + 1);
       backoff = Math.min(backoff * 2, 30_000);
@@ -499,23 +505,22 @@ function connect(): void {
  * the server is asked whether this membership still exists. A party the
  * server has forgotten (a restart, a sweep) is left rather than redialled forever.
  */
-async function checkMembership(): Promise<void> {
+async function checkMembership(connectionStillRecovering: () => boolean): Promise<void> {
   const { code } = useParty.getState();
   if (!code || !token || !server) return;
   const checkedToken = token;
   const checkedServer = server;
   const checkedLoop = loopId;
   const isCurrent = () => checkedLoop === loopId && checkedToken === token &&
-    checkedServer === server && code === useParty.getState().code;
+    checkedServer === server && code === useParty.getState().code && connectionStillRecovering();
   try {
     await applyCurrentMembershipFailure(
       () => requestMembershipStatus(`${checkedServer}/api/parties/${code}`, checkedToken),
       isCurrent,
       errorOf,
       (why) => {
-        // leaveParty clears local membership synchronously before releasing the remote slot.
-        // Publish the error before that asynchronous release can race with a new join.
-        void leaveParty();
+        // Clear the expired membership while preserving an in-flight join to another party.
+        void detachMembership();
         useParty.setState({ error: why.status === 404 ? 'That party has ended.' : why.message });
       },
     );
@@ -609,13 +614,13 @@ function onFrame(text: string): void {
       const reason = String(frame.error ?? '');
       useParty.setState({ error: typeof frame.message === 'string' ? frame.message : reason });
       // Terminal: the party no longer knows this device.
-      if (reason === 'bad_token' || reason === 'no_such_party') void leaveParty();
+      if (reason === 'bad_token' || reason === 'no_such_party') void detachMembership();
       break;
     }
     case 'bye': {
       if (frame.reason === 'kicked' && state.code) recordKick(state.code);
       const kicked = frame.reason === 'kicked';
-      void leaveParty();
+      void detachMembership();
       if (kicked) useParty.setState({ error: 'The host removed you from the party.' });
       break;
     }
