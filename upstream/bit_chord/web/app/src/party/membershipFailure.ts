@@ -10,3 +10,15 @@ export async function applyCurrentMembershipFailure<T>(
   const error = await decode(response);
   if (isCurrent()) onFailure(error);
 }
+
+
+/** A reconnect probe must not forward ambient credentials or wait indefinitely. */
+export function requestMembershipStatus(url: string, token: string): Promise<Response> {
+  return fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(10_000),
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+  });
+}
