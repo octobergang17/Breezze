@@ -40,7 +40,19 @@ internal class VideoLayerView : UIView(frame = CGRectMake(0.0, 0.0, 1.0, 1.0)) {
     }
 
     fun bind(player: AVPlayer) {
-        if (videoLayer.player !== player) videoLayer.player = player
+        if (videoLayer.superlayer != layer) layer.addSublayer(videoLayer)
+        if (videoLayer.player != player) videoLayer.player = player
+        videoLayer.frame = bounds
+        setNeedsLayout()
+    }
+
+    override fun didMoveToWindow() {
+        super.didMoveToWindow()
+        if (window != null && videoLayer.player != null) {
+            if (videoLayer.superlayer != layer) layer.addSublayer(videoLayer)
+            videoLayer.frame = bounds
+            setNeedsLayout()
+        }
     }
 
     fun isReadyFor(player: AVPlayer): Boolean =
