@@ -89,6 +89,39 @@ class DesktopOfflineAudioTest {
         } finally { folder.toFile().deleteRecursively() }
     }
 
+    @Test fun sameLengthRewriteWithRestoredTimestampCannotPublishAnOfflineCopy() {
+        val folder = Files.createTempDirectory("breezze-offline-rewrite")
+        try {
+            val original = folder.resolve("song.wav")
+            Files.write(original, byteArrayOf(1, 2, 3))
+            val timestamp = Files.getLastModifiedTime(original)
+            val root = folder.resolve("library")
+            val library = DesktopOfflineAudio(root) {
+                Files.write(original, byteArrayOf(4, 5, 6))
+                Files.setLastModifiedTime(original, timestamp)
+                100L
+            }
+            assertFailsWith<IllegalArgumentException> { library.importFile(original) }
+            assertTrue(library.list().isEmpty())
+            Files.list(root).use { assertEquals(0L, it.count()) }
+            assertContentEquals(byteArrayOf(4, 5, 6), Files.readAllBytes(original))
+        } finally { folder.toFile().deleteRecursively() }
+    }
+
+    @Test fun contentVerificationHandlesMultipleBuffersAndReusesIdenticalCopy() {
+        val folder = Files.createTempDirectory("breezze-offline-multi-buffer")
+        try {
+            val original = folder.resolve("song.wav")
+            val bytes = ByteArray(200_003) { (it % 251).toByte() }
+            Files.write(original, bytes)
+            val library = DesktopOfflineAudio(folder.resolve("library"))
+            val track = library.importFile(original)
+            assertContentEquals(bytes, Files.readAllBytes(java.nio.file.Path.of(URI(assertNotNull(library.resolve(track)).url))))
+            assertEquals(track, library.importFile(original))
+            assertEquals(listOf(track), library.list())
+        } finally { folder.toFile().deleteRecursively() }
+    }
+
     @Test fun importedCopySurvivesReopenAndOriginalRemoval() {
         val folder = Files.createTempDirectory("breezze-offline")
         val original = folder.resolve("test.wav")
