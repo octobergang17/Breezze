@@ -54,6 +54,8 @@ Use the official Breezze marks in [`public/brand/`](public/brand) for product br
 
 Public release acceptance is pending. Breezze release builds will be listed in this repository's [GitHub Releases](https://github.com/octobergang17/Breezze/releases).
 
+See the [release acceptance inventory](docs/architecture/RELEASE_ACCEPTANCE_INVENTORY.md) for the active code paths, test evidence and outstanding gates.
+
 ## Project structure
 
 Breezze is a Gradle multi-module Android project. Keep code in the module that owns the capability, and use its existing public APIs when another module needs it.
@@ -72,7 +74,7 @@ Breezze is a Gradle multi-module Android project. Keep code in the module that o
 | `spine/` | Add-on module hosting and lifecycle. |
 | `listen-together-server/` | Server component for Listen Together. |
 
-The Android app uses Jetpack Compose for UI, Media3 for playback, Room for the local library, and DataStore for preferences. App modules are wired through the existing Hilt setup.
+The Android app uses Jetpack Compose for UI, Media3 for playback, Room for the local library, DataStore for preferences, and Koin for dependency injection.
 
 ## Build locally
 

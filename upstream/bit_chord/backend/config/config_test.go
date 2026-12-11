@@ -1,6 +1,11 @@
 package config
 
-import "testing"
+import (
+	"bytes"
+	"log"
+	"strings"
+	"testing"
+)
 
 func TestGetOrigin(t *testing.T) {
 	t.Setenv("JAM_PUBLIC_ORIGIN", " https://party.example.com/ ")
@@ -28,6 +33,22 @@ func TestGetOrigin(t *testing.T) {
 	t.Setenv("JAM_PUBLIC_ORIGIN", "")
 	if got := getOrigin("JAM_PUBLIC_ORIGIN"); got != "" {
 		t.Errorf("Expected an unset origin to be empty, got %q", got)
+	}
+}
+
+func TestGetOriginOmitsRejectedCredentialsFromLogs(t *testing.T) {
+	const placeholder = "credential-placeholder"
+	t.Setenv("JAM_PUBLIC_ORIGIN", "https://listener:"+placeholder+"@party.example.com")
+	var output bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&output)
+	t.Cleanup(func() { log.SetOutput(previous) })
+
+	if getOrigin("JAM_PUBLIC_ORIGIN") != "" {
+		t.Fatal("origin with credentials was accepted")
+	}
+	if strings.Contains(output.String(), placeholder) || !strings.Contains(output.String(), "JAM_PUBLIC_ORIGIN") {
+		t.Fatal("expected a diagnostic naming the setting without disclosing its value")
 	}
 }
 

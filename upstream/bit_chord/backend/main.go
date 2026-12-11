@@ -1012,7 +1012,7 @@ func handleSocketFrame(p *party.Party, member *party.Member, sc *hub.SafeConn, f
 		if posNum, ok := frame["positionMs"].(float64); ok && p.Playback.IsPlaying {
 			drift := int64(posNum) - p.Playback.PositionAt(clock.NowMs())
 			if drift > 1500 || drift < -1500 {
-				log.Printf("party %s: %s drifted %dms", p.Code, member.DisplayName, drift)
+				log.Printf("playback drift: %dms", drift)
 			}
 		}
 
@@ -1364,8 +1364,8 @@ func heartbeatFanOut(codes []string, beat func(code string)) {
 		go func(c string) {
 			defer wg.Done()
 			defer func() {
-				if r := recover(); r != nil {
-					log.Printf("heartbeat for party %s panicked: %v", c, r)
+				if recover() != nil {
+					log.Print("party heartbeat panicked")
 				}
 			}()
 			beat(c)
