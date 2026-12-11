@@ -138,6 +138,8 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           app="$RUNNER_TEMP/breezze-ios-build/Build/Products/Debug-iphonesimulator/Breezze.app"
           test -d "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :UILaunchStoryboardName' "$app/Info.plist")" = LaunchScreen
+          test -d "$app/LaunchScreen.storyboardc" || test -d "$app/Base.lproj/LaunchScreen.storyboardc"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$app/Info.plist")" = true
           font=sf_pro_text_regular.otf
           cmp "core/design-system/src/commonMain/composeResources/font/$font" \
