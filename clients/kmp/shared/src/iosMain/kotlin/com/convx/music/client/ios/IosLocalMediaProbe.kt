@@ -145,11 +145,12 @@ fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = Compose
                 awaitProbe {
                     val snapshot = controller.playbackSnapshot.value
                     snapshot.track?.id == audio.id && snapshot.positionMs >= 500L &&
-                        controller.videoPlayer.value == null && activeSurface.isReleased
+                        controller.videoPlayer.value == null && activeSurface.isReleased &&
+                        convx_av_player_analysis_sample_rate(active) > 0.0
                 }
                 controller.pause()
                 message = "Local media probe passed"
-                probeLog("BREEZZE_LOCAL_MEDIA_PROBE PASS video-ready clock pause seek resume completion audio-switch release")
+                probeLog("BREEZZE_LOCAL_MEDIA_PROBE PASS video-ready clock pause seek resume completion audio-switch release audio-analysis")
             }
         } catch (timeout: TimeoutCancellationException) {
             message = "Local media probe timed out"
