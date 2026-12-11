@@ -27,6 +27,10 @@ jobs:
             format: msi
           - os: macos-15
             format: dmg
+            macos_arch: arm64
+          - os: macos-15-intel
+            format: dmg
+            macos_arch: x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -47,6 +51,22 @@ jobs:
       - name: Build native desktop installer
         shell: bash
         run: bash gradlew -PbreezzeCompileSdk=36 -p clients/kmp :desktopHost:packageDistributionForCurrentOS --no-configuration-cache --console=plain
+      - name: Verify the macOS installer launcher architecture
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.macos_arch }}
+        run: |
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          shopt -s nullglob
+          packages=(clients/kmp/desktopHost/build/compose/binaries/main/dmg/*.dmg)
+          test "${#packages[@]}" -eq 1
+          mount_dir=$(mktemp -d "$RUNNER_TEMP/breezze-dmg.XXXXXX")
+          hdiutil attach "${packages[0]}" -readonly -nobrowse -mountpoint "$mount_dir"
+          trap 'hdiutil detach "$mount_dir" && rmdir "$mount_dir"' EXIT
+          launcher="$mount_dir/Breezze.app/Contents/MacOS/Breezze"
+          test -x "$launcher"
+          test "$(lipo -archs "$launcher")" = "$EXPECTED_ARCH"
       - uses: actions/upload-artifact@v4
         with:
           name: breezze-${{ matrix.os }}-${{ matrix.format }}
