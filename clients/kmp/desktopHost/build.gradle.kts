@@ -38,6 +38,9 @@ dependencies {
     }
 }
 val repositoryDirectory = rootProject.layout.projectDirectory.dir("../..")
+tasks.processResources {
+    from(repositoryDirectory.file("public/brand/breezze-symbol-white.svg"))
+}
 val versionProperties = Properties().apply {
     repositoryDirectory.file("version.properties").asFile.inputStream().use(::load)
 }
