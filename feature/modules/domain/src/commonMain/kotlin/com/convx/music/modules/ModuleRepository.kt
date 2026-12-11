@@ -157,13 +157,16 @@ class ModuleRepository(private val client: ModuleClient, private val store: Modu
                     val module = loadLocked(key)
                     val settings = preferences.value.settings[key].orEmpty()
                     val query = (listOf(request.title) + request.artists).joinToString(" ")
-                    var tracks = client.search(module, query, settings, limit = 8).tracks
-                    if (tracks.isEmpty() && request.artists.isNotEmpty()) {
-                        tracks = client.search(module, request.artists.first() + " " + request.title, settings, limit = 8).tracks
+                    var matches = client.search(module, query, settings, limit = 8).tracks.filter { it.matches(request) }
+                    if (matches.isEmpty() && request.artists.isNotEmpty()) {
+                        val alternateQuery = request.artists.first() + " " + request.title
+                        if (alternateQuery != query) {
+                            matches = client.search(module, alternateQuery, settings, limit = 8).tracks.filter { it.matches(request) }
+                        }
                     }
-                    val expected = request.durationMs?.div(1_000L)
-                    val candidates = tracks.filter { it.matches(request) }
-                        .sortedBy { abs(it.duration.toLong() - (expected ?: it.duration.toLong())) }.take(2)
+                    val expected = request.durationMs ?: return@withTimeoutOrNull null
+                    val candidates = matches.distinctBy { it.id }
+                        .sortedBy { abs(it.duration.toLong() * 1_000L - expected) }.take(2)
                     for (candidate in candidates) {
                         try {
                             val stream = client.stream(module, candidate.id, settings)
