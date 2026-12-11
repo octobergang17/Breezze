@@ -50,6 +50,7 @@ import kotlin.math.abs
  */
 fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = ComposeUIViewController {
     val root = remember {
+        probeLog("BREEZZE_LOCAL_MEDIA_STAGE setup")
         val path = "${NSTemporaryDirectory()}/breezze-media-probe-${NSUUID().UUIDString}"
         check(NSFileManager.defaultManager.createDirectoryAtPath(
             path, withIntermediateDirectories = true, attributes = null, error = null,
@@ -90,13 +91,20 @@ fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = Compose
         BasicText(message, style = TextStyle(color = Color.White))
     }
     LaunchedEffect(controller) {
+        var stage = "import"
+        fun advance(next: String) {
+            stage = next
+            probeLog("BREEZZE_LOCAL_MEDIA_STAGE $stage")
+        }
         try {
             withTimeout(45_000L) {
+                advance("import")
                 val video = offline.importFile(NSURL.fileURLWithPath(videoPath))
                 val audio = offline.importFile(NSURL.fileURLWithPath(audioPath))
                 check(video.providerId == IosOfflineAudio.VIDEO_PROVIDER_ID)
                 check(audio.providerId == IosOfflineAudio.PROVIDER_ID)
                 check(offline.list().toSet() == setOf(video, audio))
+                advance("video-readiness")
                 probeLog("BREEZZE_LOCAL_MEDIA_VIDEO_START")
                 controller.playTrack(video)
                 awaitProbe {
@@ -111,17 +119,22 @@ fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = Compose
                 }
                 val before = convx_av_player_current_time_seconds(active)
                 probeLog("BREEZZE_LOCAL_MEDIA_VIDEO_READY")
+                advance("video-clock")
                 delay(1_500L)
                 check(convx_av_player_current_time_seconds(active) - before > 0.5)
+                advance("pause")
                 controller.pause()
                 delay(300L)
                 val paused = convx_av_player_current_time_seconds(active)
                 delay(700L)
                 check(abs(convx_av_player_current_time_seconds(active) - paused) < 0.15)
+                advance("seek")
                 controller.seekTo(5_000L)
                 awaitProbe { abs(convx_av_player_current_time_seconds(active) - 5.0) < 0.25 }
+                advance("resume")
                 controller.play()
                 awaitProbe { convx_av_player_current_time_seconds(active) > 5.5 }
+                advance("audio-switch")
                 probeLog("BREEZZE_LOCAL_MEDIA_AUDIO_SWITCH")
                 controller.playTrack(audio)
                 awaitProbe {
@@ -135,12 +148,15 @@ fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = Compose
             }
         } catch (timeout: TimeoutCancellationException) {
             message = "Local media probe timed out"
-            probeLog("BREEZZE_LOCAL_MEDIA_PROBE FAIL timeout")
+            val snapshot = controller.playbackSnapshot.value
+            probeLog("BREEZZE_LOCAL_MEDIA_PROBE FAIL timeout stage=$stage phase=${snapshot.phase} " +
+                "positionMs=${snapshot.positionMs} videoAvailable=${controller.videoPlayer.value != null} " +
+                "surfaceReady=${renderedPlayer != null}")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             message = "Local media probe failed"
-            probeLog("BREEZZE_LOCAL_MEDIA_PROBE FAIL ${failure.message.orEmpty()}")
+            probeLog("BREEZZE_LOCAL_MEDIA_PROBE FAIL stage=$stage error=${failure::class.simpleName}")
         }
     }
 }

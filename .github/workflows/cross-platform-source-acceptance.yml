@@ -180,16 +180,28 @@ jobs:
           mkdir -p "$fixture"
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 16 -c:v libx264 -g 24 -pix_fmt yuv420p -c:a aac -movflags +faststart "$fixture/video.mp4"
           ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=frequency=660:sample_rate=44100 -t 8 -c:a pcm_s16le "$fixture/audio.wav"
-          xcrun simctl launch --terminate-running-process --stdout="$diagnostics/probe.stdout" --stderr="$diagnostics/probe.stderr" "$device" com.breezze.app --breezze-local-media-probe "$fixture/video.mp4" "$fixture/audio.wav"
+          probe_launch=$(xcrun simctl launch --terminate-running-process --stdout="$diagnostics/probe.stdout" --stderr="$diagnostics/probe.stderr" "$device" com.breezze.app --breezze-local-media-probe "$fixture/video.mp4" "$fixture/audio.wav")
+          printf '%s\n' "$probe_launch" | tee "$diagnostics/probe-launch.txt"
+          probe_pid=$(printf '%s\n' "$probe_launch" | awk '$1 == "com.breezze.app:" && $2 ~ /^[0-9]+$/ {print $2}')
+          test -n "$probe_pid"
           for attempt in $(seq 1 60); do
             if grep -qF 'BREEZZE_LOCAL_MEDIA_VIDEO_READY' "$diagnostics/probe.stdout" 2>/dev/null && [ ! -f "$diagnostics/local-video.png" ]; then
               xcrun simctl io "$device" screenshot "$diagnostics/local-video.png"
             fi
             if grep -qF 'BREEZZE_LOCAL_MEDIA_PROBE PASS ' "$diagnostics/probe.stdout" 2>/dev/null; then break; fi
             if grep -qF 'BREEZZE_LOCAL_MEDIA_PROBE FAIL ' "$diagnostics/probe.stdout" 2>/dev/null; then break; fi
+            command=$(ps -p "$probe_pid" -o command= || true)
+            if [[ "$command" != *"/Breezze.app/Breezze"* ]]; then
+              echo "::error::Breezze local media probe PID $probe_pid exited before reporting acceptance"
+              break
+            fi
             sleep 1
           done
-          grep -F 'BREEZZE_LOCAL_MEDIA_PROBE PASS ' "$diagnostics/probe.stdout"
+          grep -E '^BREEZZE_LOCAL_MEDIA_(STAGE |VIDEO_START$|VIDEO_READY$|AUDIO_SWITCH$|PROBE )' "$diagnostics/probe.stdout" || true
+          if ! grep -qF 'BREEZZE_LOCAL_MEDIA_PROBE PASS ' "$diagnostics/probe.stdout"; then
+            echo '::error::Breezze local media runtime acceptance failed. See the recorded probe stages and diagnostics artifact.'
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
