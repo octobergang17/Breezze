@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.room.Room
 import com.convx.music.client.ios.avplayercompat.convx_av_player_current_time_seconds
+import com.convx.music.client.ios.equalizeraudiotapcompat.convx_av_player_analysis_sample_rate
 import com.convx.music.playback.AudioStreamResolver
 import com.convx.music.playback.PlaybackAudioStream
 import com.convx.music.playback.PlaybackRequestTrack
@@ -96,6 +97,7 @@ fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = Compose
                 check(video.providerId == IosOfflineAudio.VIDEO_PROVIDER_ID)
                 check(audio.providerId == IosOfflineAudio.PROVIDER_ID)
                 check(offline.list().toSet() == setOf(video, audio))
+                probeLog("BREEZZE_LOCAL_MEDIA_VIDEO_START")
                 controller.playTrack(video)
                 awaitProbe {
                     val current = controller.videoPlayer.value
@@ -104,6 +106,9 @@ fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = Compose
                         controller.playbackSnapshot.value.positionMs >= 500L
                 }
                 val active = requireNotNull(controller.videoPlayer.value)
+                check(convx_av_player_analysis_sample_rate(active) == 0.0) {
+                    "Local video must not install the audio analysis tap"
+                }
                 val before = convx_av_player_current_time_seconds(active)
                 probeLog("BREEZZE_LOCAL_MEDIA_VIDEO_READY")
                 delay(1_500L)
@@ -117,6 +122,7 @@ fun iosLocalMediaProbeController(videoPath: String, audioPath: String) = Compose
                 awaitProbe { abs(convx_av_player_current_time_seconds(active) - 5.0) < 0.25 }
                 controller.play()
                 awaitProbe { convx_av_player_current_time_seconds(active) > 5.5 }
+                probeLog("BREEZZE_LOCAL_MEDIA_AUDIO_SWITCH")
                 controller.playTrack(audio)
                 awaitProbe {
                     val snapshot = controller.playbackSnapshot.value
