@@ -256,16 +256,21 @@ class InnertubeMusicAccountRepository(
     }
 
     private suspend fun clearInvalidStoredSession() {
+        // Revoke the runtime identity before any cancellable storage operation.
+        // A rejected provider identity must never remain usable after cancellation.
+        activeSession = null
+        previousSession = null
+        pendingSession = null
+        pendingChannels = emptyList()
+        clearRuntimeSession()
+        mutableState.value = MusicAccountState.SignedOut
         try {
             secureSessionStore.clear()
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
-            // The active client still clears its in-memory session if secure storage is unavailable.
+            // Runtime credentials have already been revoked.
         }
-        activeSession = null
-        clearRuntimeSession()
-        mutableState.value = MusicAccountState.SignedOut
     }
 
     private fun apply(session: StoredMusicSession) {
