@@ -117,7 +117,9 @@ fun iosLocalMediaProbeController(
                 awaitProbe {
                     val current = controller.videoPlayer.value
                     val snapshot = controller.playbackSnapshot.value
-                    check(snapshot.track?.id != video.id || snapshot.phase != PlaybackPhase.ENDED)
+                    check(snapshot.track?.id != video.id || snapshot.phase != PlaybackPhase.ENDED) {
+                        "Video ended before the native rendering surface became ready"
+                    }
                     current != null && surface.view?.isReadyFor(current) == true &&
                         snapshot.track?.id == video.id && snapshot.positionMs >= 500L
                 }
@@ -171,7 +173,12 @@ fun iosLocalMediaProbeController(
             throw cancelled
         } catch (failure: Exception) {
             message = "Local media probe failed"
-            probeLog("BREEZZE_LOCAL_MEDIA_PROBE FAIL stage=$stage error=${failure::class.simpleName}")
+            val snapshot = controller.playbackSnapshot.value
+            val current = controller.videoPlayer.value
+            val surfaceReady = current != null && surface.view?.isReadyFor(current) == true
+            probeLog("BREEZZE_LOCAL_MEDIA_PROBE FAIL stage=$stage error=${failure::class.simpleName} " +
+                "phase=${snapshot.phase} positionMs=${snapshot.positionMs} videoAvailable=${current != null} " +
+                "surfaceCreated=${surface.view != null} surfaceReady=$surfaceReady")
         }
     }
 }
