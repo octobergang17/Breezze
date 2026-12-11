@@ -13,7 +13,7 @@ import { trackLog } from '@/playback/trackLog';
 export const SLEEP_FADE_MS = 30_000;
 export const SLEEP_PRESETS = [5, 15, 30, 45, 60] as const;
 export const CUSTOM_MIN = 5;
-export const CUSTOM_MAX = 240;
+export const CUSTOM_MAX = 720;
 export const CUSTOM_STEP = 5;
 
 const PREFS_KEY = 'bitchord:sleep-timer';
@@ -34,7 +34,7 @@ function loadPrefs(): Pick<SleepTimerState, 'fadeOut' | 'customMinutes'> {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<SleepTimerState>;
     return {
-      fadeOut: saved.fadeOut ?? true,
+      fadeOut: typeof saved.fadeOut === 'boolean' ? saved.fadeOut : true,
       customMinutes: typeof saved.customMinutes === 'number' ? clampCustom(saved.customMinutes) : 90,
     };
   } catch {
@@ -44,11 +44,11 @@ function loadPrefs(): Pick<SleepTimerState, 'fadeOut' | 'customMinutes'> {
 
 function savePrefs() {
   const { fadeOut, customMinutes } = useSleepTimer.getState();
-  localStorage.setItem(PREFS_KEY, JSON.stringify({ fadeOut, customMinutes }));
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify({ fadeOut, customMinutes })); } catch { /* session-only preference */ }
 }
 
 export const clampCustom = (minutes: number) =>
-  Math.min(CUSTOM_MAX, Math.max(CUSTOM_MIN, Math.round(minutes / CUSTOM_STEP) * CUSTOM_STEP));
+  Number.isFinite(minutes) ? Math.min(CUSTOM_MAX, Math.max(CUSTOM_MIN, Math.round(minutes / CUSTOM_STEP) * CUSTOM_STEP)) : 90;
 
 export const useSleepTimer = create<SleepTimerState>()(() => ({ endsAt: null, afterTrack: false, ...loadPrefs() }));
 
@@ -103,8 +103,9 @@ function finish() {
 
 export function startSleepTimer(minutes: number): void {
   setStopAfterTrack(null);
-  useSleepTimer.setState({ endsAt: Date.now() + minutes * 60_000, afterTrack: false });
-  trackLog.i(`sleep timer: ${minutes} min`);
+  const duration = clampCustom(minutes);
+  useSleepTimer.setState({ endsAt: Date.now() + duration * 60_000, afterTrack: false });
+  trackLog.i(`sleep timer: ${duration} min`);
   run();
 }
 

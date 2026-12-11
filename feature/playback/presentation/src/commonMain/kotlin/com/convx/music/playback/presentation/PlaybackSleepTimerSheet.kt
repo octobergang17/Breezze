@@ -25,7 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
+import com.convx.music.playback.SleepTimerChoices
 import com.convx.music.playback.PlaybackSleepTimer
 import com.convx.music.playback.PlaybackSnapshot
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -55,10 +55,8 @@ fun PlaybackSleepTimerSheet(
     val latestPlayback by rememberUpdatedState(playback)
     val initialMinutes = remember(timer, timerState.triggerTimeMs, timerState.pauseWhenTrackEnds) {
         timer.remainingMillis()?.let {
-            ((it / MILLIS_PER_MINUTE).toFloat() / TIMER_STEP_MINUTES).roundToInt() * TIMER_STEP_MINUTES
-        }
-            ?.coerceIn(MIN_TIMER_MINUTES, MAX_TIMER_MINUTES)
-            ?: DEFAULT_TIMER_MINUTES
+            SleepTimerChoices.normalize(it.toFloat() / MILLIS_PER_MINUTE).toFloat()
+        } ?: SleepTimerChoices.DEFAULT_MINUTES.toFloat()
     }
     var selectedMinutes by remember(timer, timerState.triggerTimeMs, timerState.pauseWhenTrackEnds) {
         mutableFloatStateOf(initialMinutes)
@@ -135,11 +133,11 @@ fun PlaybackSleepTimerSheet(
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                     ) {
                         CupertinoSlider(
-                            value = selectedMinutes,
-                            onValueChange = { selectedMinutes = it },
+                            value = SleepTimerChoices.fractionOf(selectedMinutes.toInt()),
+                            onValueChange = { selectedMinutes = SleepTimerChoices.minutesAt(it).toFloat() },
                             modifier = Modifier.fillMaxWidth(),
-                            valueRange = MIN_TIMER_MINUTES..MAX_TIMER_MINUTES,
-                            steps = TIMER_STEP_COUNT,
+                            valueRange = 0f..1f,
+                            steps = SleepTimerChoices.MAX_MINUTES / SleepTimerChoices.STEP_MINUTES - 2,
                             backdrop = sliderBackdrop,
                         )
                     }
@@ -147,7 +145,7 @@ fun PlaybackSleepTimerSheet(
 
                 CupertinoButton(
                     onClick = {
-                        timer.start(selectedMinutes.toInt())
+                        timer.start(SleepTimerChoices.normalize(selectedMinutes))
                         onDismissRequest()
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -184,8 +182,3 @@ private fun formatRemainingTime(milliseconds: Long): String {
 }
 
 private const val MILLIS_PER_MINUTE = 60_000L
-private const val MIN_TIMER_MINUTES = 5f
-private const val MAX_TIMER_MINUTES = 120f
-private const val DEFAULT_TIMER_MINUTES = 30f
-private const val TIMER_STEP_MINUTES = 5f
-private const val TIMER_STEP_COUNT = 22
