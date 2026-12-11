@@ -43,6 +43,12 @@ RETIRED_FONT_ASSETS = {
 } | {
     f"upstream/bit_chord/web/app/src/assets/fonts/sf-pro-display-{weight}.woff2"
     for weight in ("regular", "bold")
+} | {
+    f"app/src/main/res/font/chillax_{weight}.otf"
+    for weight in ("extralight", "light", "regular", "medium", "semibold", "bold")
+} | {
+    "app/src/main/res/font/google_sans_flex.ttf",
+    "core/design-system/src/commonMain/composeResources/font/chillax_semibold.otf",
 }
 
 def blobs(ref):

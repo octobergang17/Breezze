@@ -16,8 +16,11 @@ PR #199 merged the verified BitChord web subtree and browser acceptance workflow
 
 The active shared playback domain now also contains BitChord's byte-identical `PlayerEnums.kt` (blob e34473e5c82d4e5d40a1509519890b7752f1c7b3). The original AudioQuality enum drives a persisted catalog bitrate ceiling and desktop selection; the lowest rung enforces 64 kbps. This is an incremental settings integration, not complete quality parity: separate metered/unmetered and download settings, upstream provider permission rules, player theme and last-player-screen consumers still require integration. No additional service is enabled solely because it appears in upstream metadata. Tests cover persistence on database reopen and catalog bitrate ceiling; these must pass on the actual replacement head.
 
-The active Android and shared native clients bundle DM Sans with the SIL Open
-Font License. Web lyrics use the existing DM Sans stack. The source inventory
-records the retired SF Pro files from those apps. BitChord's donor Android and
-Wear OS projects still contain their original fonts and require a separate
+The active Android, shared native and web clients bundle DM Sans with the SIL
+Open Font License. Web typography uses same-origin assets cached for offline
+use. The source inventory records the retired SF Pro, Chillax, and proprietary
+Google Sans Flex assets. Android maps the saved `google_sans` preference to
+its licensed Sans Flex setting. Artist titles shown as text can use DM Sans
+through the existing display font preference. BitChord's donor Android and
+Wear OS projects contain their original fonts and require a separate
 license review before any distribution of their builds.

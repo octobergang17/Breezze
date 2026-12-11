@@ -59,10 +59,12 @@ jobs:
         run: '"$ANDROID_HOME/build-tools/36.0.0/aapt2" compile --dir app/src/main/res -o "$RUNNER_TEMP/breezze-compiled-resources.zip"'
       - name: Build and test
         run: bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=37 :app:assembleUniversal${{ matrix.flavor }}Debug :app:testUniversal${{ matrix.flavor }}DebugUnitTest --no-configuration-cache --console=plain
-      - name: Verify the packaged typeface license
+      - name: Verify packaged typeface licenses
         run: |
           for apk in app/build/outputs/apk/universal${{ matrix.flavor }}/debug/*.apk; do
-            cmp app/src/main/assets/licenses/ofl_dm_sans.txt <(unzip -p "$apk" assets/licenses/ofl_dm_sans.txt)
+            for notice in app/src/main/assets/licenses/*.txt; do
+              cmp "$notice" <(unzip -p "$apk" "assets/licenses/$(basename "$notice")")
+            done
           done
       - uses: actions/upload-artifact@v4
         with:

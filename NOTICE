@@ -50,5 +50,10 @@ Breezze migration: Convx revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f; orig
 Copyright 2014 The DM Sans Project Authors. Breezze bundles the original DM Sans
 Regular, Medium, SemiBold, and Bold fonts from googlefonts/dm-fonts revision
 4412393b7d2de9fe7a92064c2dce9b5af5d7fd26 under the SIL Open Font License 1.1.
-The license is included in app/src/main/assets/licenses/ofl_dm_sans.txt and
-core/design-system/src/commonMain/composeResources/files/ofl_dm_sans.txt.
+The web client bundles unmodified normal and italic DM Sans variable WOFF2
+fonts from the same revision. The license accompanies the fonts in the Android
+assets, shared native Compose resources, and web /licenses/dm-sans.txt.
+
+Android also includes Google Sans Flex (OFL 1.1, version 3.007), Outfit,
+Plus Jakarta Sans, and BBH Bartle. The corresponding SIL Open Font Licenses and
+Google Sans Flex trademark notice are included in app/src/main/assets/licenses.
