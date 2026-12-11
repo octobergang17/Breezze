@@ -143,6 +143,24 @@ class ModulePreferredPlaybackTest {
         assertFailsWith<CancellationException> { resolver.resolve(request) }
     }
 
+    @Test fun incompleteIdentityNeverOpensAnAutomaticReplacementStream() = runTest {
+        val transport = FixtureTransport().apply {
+            respond(source, """{"category:modules":[{"id":"m","name":"Module","download":"main.js"}]}""")
+            respond("https://source.example/main.js", "source")
+        }
+        val scripts = FixtureScripts()
+        val repository = ModuleRepository(ModuleClient(transport, scripts), FixtureStore())
+        repository.addSource(source)
+        repository.setEnabled(repository.preferences.value.key(repository.preferences.value.modules.single()), true)
+        scripts.answer = """{"tracks":[{"id":"unknown","title":"Song","artist":"Artist","duration":0},{"id":"wrong","title":"Song","artist":"Another Artist","duration":200}]}"""
+        val resolver = ModuleAudioStreamResolver(repository, object : AudioStreamResolver {
+            override suspend fun resolve(track: PlaybackRequestTrack) =
+                Result.success(PlaybackAudioStream("https://original.example/audio", "audio/mp4", track.durationMs, 128_000))
+        })
+        assertEquals("https://original.example/audio", resolver.resolve(request).getOrThrow().url)
+        assertTrue(scripts.calls.all { it.first == "searchTracks" })
+    }
+
     @Test fun decoderRecoveryUsesOnlyOriginalCatalogAndRejectsRepeatedUrl() = runTest {
         var calls = 0
         var originalUrl = "https://original.example/audio"
@@ -166,7 +184,14 @@ class ModulePreferredPlaybackTest {
         val exact = ModuleSearchResult(id = "song", title = "SONG", artist = "Artist & Guest", duration = 200)
         assertTrue(exact.matches(request))
         assertTrue(exact.copy(title = "Song (feat. Guest)").matches(request))
-        assertTrue(exact.copy(duration = 0).matches(request))
+        assertFalse(exact.copy(duration = 0).matches(request))
+        assertFalse(exact.matches(request.copy(durationMs = null)))
+        assertFalse(exact.matches(request.copy(artists = emptyList())))
+        assertFalse(exact.copy(artist = "").matches(request))
+        assertFalse(exact.copy(artist = "Another Artist").matches(request))
+        assertFalse(exact.copy(id = "").matches(request))
+        assertTrue(exact.copy(duration = 205).matches(request))
+        assertFalse(exact.copy(duration = 206).matches(request))
         assertFalse(exact.copy(title = "Song Remix").matches(request))
         assertFalse(exact.copy(artist = "Another Artist").matches(request.copy(artists = listOf("Artist & Guest"))))
         assertFalse(exact.copy(artist = "Artist2").matches(request))
