@@ -324,12 +324,10 @@ object YTPlayerUtils {
     ): Result<PlaybackData> {
         if (context != null) {
             if (!forceStandardAudio && !requireYouTube) {
-                Timber.tag(TAG).d("═══ SPINE INTERCEPT START ═══ videoId=$videoId")
+                Timber.tag(TAG).d("Starting configured module lookup")
                 val enabledModulesJson = context.dataStore.get(EnabledModulesKey, "[]")
                 val moduleSourcesJson = context.dataStore.get(ModuleSourcesKey, "[]")
                 val moduleSettingsJson = context.dataStore.get(ModuleSettingsKey, "{}")
-                Timber.tag(TAG).d("  enabledModules: $enabledModulesJson")
-                Timber.tag(TAG).d("  moduleSources: $moduleSourcesJson")
                 runCatching {
                     // Stored in the user's chosen priority order (drag-reorder in
                     // ModuleSourceScreen), lowest index tried first.
@@ -339,16 +337,10 @@ object YTPlayerUtils {
                     val sourceUrls = parseJsonStringArray(moduleSourcesJson)
                     val allModuleSettings = parseModuleSettings(moduleSettingsJson)
 
-                    Timber.tag(TAG).d("  Parsed enabledIds: $enabledIds")
-                    Timber.tag(TAG).d("  Parsed sourceUrls: $sourceUrls")
-
                     if (enabledIds.isEmpty() || sourceUrls.isEmpty()) {
-                        Timber.tag(TAG).d("  SPINE SKIP: enabledIds=${enabledIds.size} sourceUrls=${sourceUrls.size} — falling through")
-                        Timber.tag(TAG).d("═══ SPINE INTERCEPT END (skipped) ═══")
+                        Timber.tag(TAG).d("No enabled modules or configured module sources")
                         return@runCatching null
                     }
-
-                    Timber.tag(TAG).d("  Resolving YouTube metadata for search query...")
 
                     val metadata = withTimeoutOrNull(5_000L) {
                         resolvePlaybackMetadata(videoId, playlistId)
@@ -356,7 +348,6 @@ object YTPlayerUtils {
                     val (currentSong, meta) = metadata
 
                     val title = currentSong?.title ?: meta?.videoDetails?.title.orEmpty()
-                    Timber.tag(TAG).d("  Resolved title=\"$title\" from ${if (currentSong != null) "YouTube.next" else "videoDetails"}")
                     if (title.isBlank()) return@runCatching null
 
                     val artistNames = resolveArtists(
@@ -365,8 +356,6 @@ object YTPlayerUtils {
                     )
                     val cleanTitle = cleanYouTubeTitle(title, artistNames)
                     val query = normalizeSearchQuery("$cleanTitle ${artistNames.joinToString(" ")}")
-
-                    Timber.tag(TAG).d("  Search query: \"$query\" (artists=$artistNames)")
 
                     ModuleManager.cacheDir = context.filesDir.resolve("module-scripts")
                     val match = ModulePlaybackResolver.resolve(
@@ -386,9 +375,8 @@ object YTPlayerUtils {
                     return Result.success(playback)
                 }.onFailure { e ->
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    Timber.tag(TAG).e(e, "═══ SPINE INTERCEPT ERROR ═══")
+                    Timber.tag(TAG).w("Configured module lookup failed (%s)", e.javaClass.simpleName)
                 }
-                Timber.tag(TAG).d("═══ SPINE INTERCEPT END ═══")
             }
         }
 

@@ -94,7 +94,7 @@ internal object ModulePlaybackResolver {
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    Timber.tag("ModulePlayback").w("Module %s failed: %s", module.id, e.message)
+                                    Timber.tag("ModulePlayback").w("Playback module failed (%s)", e.javaClass.simpleName)
                                 }
                             }
                         }

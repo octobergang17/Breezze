@@ -212,20 +212,13 @@ class ModuleManager {
         val waitMs = (rateLimits[origin] ?: 0L) - System.currentTimeMillis()
         require(waitMs <= 0L) { "This source is rate limited. Try again in ${(waitMs + 999) / 1000} seconds" }
         val response = client.get(url) { header(HttpHeaders.UserAgent, userAgent) }
-        val body = response.bodyAsText()
         if (response.status.value == 429) {
             val retrySeconds = response.headers["Retry-After"]?.toLongOrNull()?.coerceIn(1, 300) ?: 5L
             rateLimits[origin] = System.currentTimeMillis() + retrySeconds * 1000
             error("This source is rate limited. Try again in $retrySeconds seconds")
         }
-        if (response.status.value !in 200..299) {
-            val reason = runCatching {
-                json.decodeFromString(kotlinx.serialization.json.JsonObject.serializer(), body)["error"]
-                    ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
-            }.getOrNull()
-            error(reason ?: "Module request failed: HTTP ${response.status.value}")
-        }
-        body
+        check(response.status.value in 200..299) { "Module request failed: HTTP ${response.status.value}" }
+        response.bodyAsText()
     }
 
     private suspend fun <T> catching(block: suspend () -> T): Result<T> = try {
