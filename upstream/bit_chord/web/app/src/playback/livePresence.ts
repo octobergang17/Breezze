@@ -16,15 +16,22 @@ import { create } from 'zustand';
 const ID_KEY = 'breezze:presence-id';
 const ENABLED_KEY = 'breezze:presence-enabled';
 
-function readEnabled(): boolean {
-  try { return localStorage.getItem(ENABLED_KEY) === '1'; } catch { return false; }
+function readEnabled(): boolean | undefined {
+  try { return localStorage.getItem(ENABLED_KEY) === '1'; } catch { return undefined; }
 }
+
+let sessionOnlyConsent = false;
 
 /** Optional aggregate presence, independent of playback and party membership. */
 export const usePresenceSettings = create<{ enabled: boolean; setEnabled: (enabled: boolean) => void }>()((set) => ({
-  enabled: readEnabled(),
+  enabled: readEnabled() ?? false,
   setEnabled: (enabled) => {
-    try { localStorage.setItem(ENABLED_KEY, enabled ? '1' : '0'); } catch { /* session-only preference */ }
+    try {
+      localStorage.setItem(ENABLED_KEY, enabled ? '1' : '0');
+      sessionOnlyConsent = false;
+    } catch {
+      sessionOnlyConsent = true;
+    }
     set({ enabled });
   },
 }));
@@ -32,17 +39,20 @@ const DEFAULT_INTERVAL_SEC = 300;
 const MIN_INTERVAL_SEC = 60;
 const MAX_INTERVAL_SEC = 3600;
 const REQUEST_TIMEOUT_MS = 15_000;
+type PresenceSession = { id?: string; controller: AbortController };
+
+let fallbackId: string | undefined;
 
 function installId(): string {
+  let fresh: string | undefined;
   try {
     const held = localStorage.getItem(ID_KEY);
     if (held) return held;
-    const fresh = crypto.randomUUID();
+    fresh = fallbackId ?? crypto.randomUUID();
     localStorage.setItem(ID_KEY, fresh);
-    return fresh;
+    return localStorage.getItem(ID_KEY) || fresh;
   } catch {
-    // Storage blocked: an id per page load still counts this tab once.
-    return crypto.randomUUID();
+    return fallbackId ??= fresh ?? crypto.randomUUID();
   }
 }
 
@@ -53,7 +63,7 @@ export function startLivePresence(): () => void {
   // The desktop app sends its requests without an Origin, as the phone does
   // (web/desktop/src/main.ts), and the server takes "browser" only with one.
   const platform = desktop ? 'pc' : 'browser';
-  let session: { id: string; controller: AbortController } | undefined;
+  let session: PresenceSession | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pageOpen = true;
 
@@ -104,15 +114,44 @@ export function startLivePresence(): () => void {
     session = undefined;
     controller.abort();
     // The server may already have received an aborted heartbeat. Ask it to remove the ID.
-    void send(id, false).catch(() => { /* the server expires unreachable sessions */ });
+    if (id) void send(id, false).catch(() => { /* the server expires unreachable sessions */ });
   };
 
   const synchronize = () => {
     if (!pageOpen || !usePresenceSettings.getState().enabled) {
       stop();
     } else if (!session) {
-      session = { id: installId(), controller: new AbortController() };
-      void loop(session.id, session.controller.signal, DEFAULT_INTERVAL_SEC);
+      const active: PresenceSession = { controller: new AbortController() };
+      session = active;
+      const { signal } = active.controller;
+      const begin = () => {
+        if (signal.aborted || active.id) return;
+        // Another document can revoke consent while this tab is waiting for the lock.
+        const enabled = sessionOnlyConsent ? undefined : readEnabled();
+        if (enabled === false) {
+          usePresenceSettings.setState({ enabled });
+          return;
+        }
+        active.id = installId();
+        void loop(active.id, signal, DEFAULT_INTERVAL_SEC);
+      };
+      // Only one document can create the initially missing shared installation ID.
+      try {
+        const locks = navigator.locks;
+        if (locks) {
+          void locks.request(ID_KEY, { signal }, begin).catch(begin);
+          return;
+        }
+      } catch { /* restricted browser context */ }
+      begin();
+    }
+  };
+  const refreshConsent = () => {
+    const enabled = sessionOnlyConsent ? undefined : readEnabled();
+    if (enabled !== undefined && enabled !== usePresenceSettings.getState().enabled) {
+      usePresenceSettings.setState({ enabled });
+    } else {
+      synchronize();
     }
   };
   const onPageHide = () => {
@@ -121,11 +160,24 @@ export function startLivePresence(): () => void {
   };
   const onPageShow = () => {
     pageOpen = true;
-    synchronize();
+    refreshConsent();
   };
   const onStorage = (event: StorageEvent) => {
-    if (event.storageArea === localStorage && (event.key === ENABLED_KEY || event.key === null)) {
-      usePresenceSettings.setState({ enabled: readEnabled() });
+    let storage: Storage;
+    try { storage = localStorage; } catch { return; }
+    if (event.storageArea !== storage) return;
+    if (event.key === ENABLED_KEY || event.key === null) {
+      sessionOnlyConsent = false;
+      refreshConsent();
+    }
+    // Tabs that could not acquire a lock converge on the ID currently in storage.
+    if (event.key === ID_KEY && session?.id) {
+      let storedId: string | null;
+      try { storedId = storage.getItem(ID_KEY); } catch { return; }
+      if (storedId && session.id !== storedId) {
+        stop();
+        synchronize();
+      }
     }
   };
 
@@ -134,7 +186,7 @@ export function startLivePresence(): () => void {
   window.addEventListener('storage', onStorage);
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('pageshow', onPageShow);
-  synchronize();
+  refreshConsent();
   return () => {
     unsubscribe();
     window.removeEventListener('storage', onStorage);

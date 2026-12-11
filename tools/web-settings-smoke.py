@@ -41,32 +41,60 @@ def check_presence_consent(browser):
         def consent(page):
             return page.get_by_role("checkbox", name="Share anonymous online presence", exact=False)
 
-        def presence_open(response):
-            return response.url == PRESENCE and response.request.method == "POST" and response.request.post_data_json["open"]
+        def presence_event(open_):
+            def matches(response):
+                return (response.url == PRESENCE and response.request.method == "POST"
+                        and response.request.post_data_json["open"] is open_)
+            return matches
 
-        def presence_closed(response):
-            return response.url == PRESENCE and response.request.method == "POST" and not response.request.post_data_json["open"]
+        presence_open = presence_event(True)
+        presence_closed = presence_event(False)
 
         expect(consent(first)).not_to_be_checked()
         expect(consent(second)).not_to_be_checked()
         assert not requests
         assert first.evaluate("localStorage.getItem('breezze:presence-id')") is None
 
-        with first.expect_response(presence_open, timeout=10000):
+        first.evaluate("""() => new Promise(held => {
+            navigator.locks.request('breezze:presence-id', () => new Promise(release => {
+                window.releasePresenceLock = release;
+                held();
+            }));
+        })""")
+        with first.expect_response(presence_open, timeout=10000) as first_open, \
+                second.expect_response(presence_open, timeout=10000) as second_open:
             consent(first).press("Space")
-        expect(consent(second)).to_be_checked()
-        with second.expect_response(presence_open, timeout=10000) as opened:
+            expect(consent(second)).to_be_checked()
+            first.wait_for_function("""async () => (await navigator.locks.query()).pending
+                .filter(lock => lock.name === 'breezze:presence-id').length === 2""", timeout=5000)
+            assert not requests
+            assert first.evaluate("localStorage.getItem('breezze:presence-id')") is None
+            first.evaluate("window.releasePresenceLock()")
+        document_id = first.evaluate("localStorage.getItem('breezze:presence-id')")
+        assert document_id
+        expected_open = {"id": document_id, "platform": "browser", "open": True}
+        assert first_open.value.request.post_data_json == expected_open
+        assert second_open.value.request.post_data_json == expected_open
+
+        with second.expect_response(presence_open, timeout=10000) as reloaded_open:
             second.reload(wait_until="domcontentloaded")
         expect(consent(second)).to_be_checked()
-        payload = opened.value.request.post_data_json
-        assert payload == {"id": requests[0]["id"], "platform": "browser", "open": True}
+        assert reloaded_open.value.request.post_data_json == expected_open
 
-        with first.expect_response(presence_closed, timeout=10000), second.expect_response(presence_closed, timeout=10000):
+        with first.expect_response(presence_closed, timeout=10000) as first_close, \
+                second.expect_response(presence_closed, timeout=10000) as second_close:
             consent(second).press("Space")
         expect(consent(first)).not_to_be_checked()
+        expect(consent(second)).not_to_be_checked()
+        expected_close = {**expected_open, "open": False}
+        assert first_close.value.request.post_data_json == expected_close
+        assert second_close.value.request.post_data_json == expected_close
+        opens_before_reload = sum(request["open"] for request in requests)
         first.reload(wait_until="domcontentloaded")
         expect(consent(first)).not_to_be_checked()
-        assert requests[-1] == {"id": payload["id"], "platform": "browser", "open": False}
+        assert first.evaluate("localStorage.getItem('breezze:presence-id')") == document_id
+        assert sum(request["open"] for request in requests) == opens_before_reload
+        assert {request["id"] for request in requests} == {document_id}
     finally:
         context.close()
 
