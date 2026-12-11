@@ -6,7 +6,15 @@ import ConvxShared
 // original Convx Kotlin implementation in IosMusicController.kt.
 struct BreezzeController: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
-        IosMusicControllerKt.iosMusicController()
+        #if targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "--breezze-local-media-probe"),
+           index + 2 < arguments.count {
+            return IosLocalMediaProbeKt.iosLocalMediaProbeController(
+                videoPath: arguments[index + 1], audioPath: arguments[index + 2])
+        }
+        #endif
+        return IosMusicControllerKt.iosMusicController()
     }
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }

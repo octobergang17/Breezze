@@ -148,7 +148,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/breezze-ios-diagnostics"
           diagnostics="$RUNNER_TEMP/breezze-ios-diagnostics"
           collect_diagnostics() {
-            xcrun simctl io "$device" screenshot "$diagnostics/launch.png" || true
+            xcrun simctl io "$device" screenshot "$diagnostics/final.png" || true
             xcrun simctl spawn "$device" launchctl list > "$diagnostics/launchctl.txt" 2>&1 || true
             ps -axo pid,command > "$diagnostics/processes.txt" || true
             xcrun simctl spawn "$device" log show --last 5m --style compact --predicate 'process == "Breezze" OR (eventMessage CONTAINS[c] "com.breezze.app")' > "$diagnostics/runtime.log" 2>&1 || true
@@ -172,6 +172,24 @@ jobs:
             printf 'Breezze PID %s alive: %s\n' "$pid" "$command"
           done
           xcrun simctl io "$device" screenshot "$diagnostics/launch.png"
+
+          # Generated fixtures and an isolated store; the probe denies remote media.
+          command -v ffmpeg >/dev/null || brew install ffmpeg
+          data=$(xcrun simctl get_app_container "$device" com.breezze.app data)
+          fixture="$data/tmp/breezze-probe"
+          mkdir -p "$fixture"
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 16 -c:v libx264 -g 24 -pix_fmt yuv420p -c:a aac -movflags +faststart "$fixture/video.mp4"
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=frequency=660:sample_rate=44100 -t 8 -c:a pcm_s16le "$fixture/audio.wav"
+          xcrun simctl launch --terminate-running-process --stdout="$diagnostics/probe.stdout" --stderr="$diagnostics/probe.stderr" "$device" com.breezze.app --breezze-local-media-probe "$fixture/video.mp4" "$fixture/audio.wav"
+          for attempt in $(seq 1 60); do
+            if grep -qF 'BREEZZE_LOCAL_MEDIA_VIDEO_READY' "$diagnostics/probe.stdout" 2>/dev/null && [ ! -f "$diagnostics/local-video.png" ]; then
+              xcrun simctl io "$device" screenshot "$diagnostics/local-video.png"
+            fi
+            if grep -qF 'BREEZZE_LOCAL_MEDIA_PROBE PASS ' "$diagnostics/probe.stdout" 2>/dev/null; then break; fi
+            if grep -qF 'BREEZZE_LOCAL_MEDIA_PROBE FAIL ' "$diagnostics/probe.stdout" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          grep -F 'BREEZZE_LOCAL_MEDIA_PROBE PASS ' "$diagnostics/probe.stdout"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

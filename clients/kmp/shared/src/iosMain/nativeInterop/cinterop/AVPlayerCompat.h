@@ -50,3 +50,8 @@ static inline int convx_av_player_has_video(id player) {
     CGSize size = item.presentationSize;
     return size.width > 0.0 && size.height > 0.0;
 }
+
+// Actual AVPlayerLayer frame readiness for simulator acceptance.
+static inline int convx_av_player_layer_is_ready(id layer) {
+    return [(AVPlayerLayer *)layer isReadyForDisplay] ? 1 : 0;
+}
