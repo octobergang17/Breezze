@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import time
 from urllib.request import urlopen
 from urllib.error import URLError
+from uuid import UUID
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -14,9 +15,28 @@ BASE = os.environ.get("BREEZZE_TEST_WEB_ORIGIN", "http://127.0.0.1:4173").rstrip
 PRESENCE = os.environ.get("BREEZZE_TEST_PRESENCE_URL", "http://127.0.0.1:8787/api/presence")
 
 
-def check_presence_consent(browser):
+def check_presence_consent(browser, legacy_id=None):
     context = browser.new_context(service_workers="block")
     try:
+        if legacy_id:
+            context.add_init_script(f"localStorage.setItem('breezze:presence-id', {json.dumps(legacy_id)})")
+        else:
+            # A renderer can miss another renderer's write even after acquiring its Web Lock.
+            # Keep each document's view stale until it writes the legacy mirror itself.
+            context.add_init_script("""(() => {
+                const key = 'breezze:presence-id';
+                const get = Storage.prototype.getItem;
+                const set = Storage.prototype.setItem;
+                let written = false;
+                Storage.prototype.getItem = function (name) {
+                    return name === key && !written ? null : get.call(this, name);
+                };
+                Storage.prototype.setItem = function (name, value) {
+                    set.call(this, name, value);
+                    if (name === key) written = true;
+                };
+                window.readStoredPresenceId = () => get.call(localStorage, key);
+            })()""")
         requests = []
         options = {
             "access-control-allow-origin": BASE,
@@ -41,32 +61,59 @@ def check_presence_consent(browser):
         def consent(page):
             return page.get_by_role("checkbox", name="Share anonymous online presence", exact=False)
 
-        def presence_open(response):
-            return response.url == PRESENCE and response.request.method == "POST" and response.request.post_data_json["open"]
+        def presence_event(open_, session_id=None):
+            def matches(response):
+                return (response.url == PRESENCE and response.request.method == "POST"
+                        and response.request.post_data_json["open"] is open_
+                        and (session_id is None or response.request.post_data_json["sessionId"] == session_id))
+            return matches
 
-        def presence_closed(response):
-            return response.url == PRESENCE and response.request.method == "POST" and not response.request.post_data_json["open"]
+        presence_open = presence_event(True)
 
         expect(consent(first)).not_to_be_checked()
         expect(consent(second)).not_to_be_checked()
         assert not requests
-        assert first.evaluate("localStorage.getItem('breezze:presence-id')") is None
+        read_stored_id = "window.readStoredPresenceId?.() ?? localStorage.getItem('breezze:presence-id')"
+        assert first.evaluate(read_stored_id) == legacy_id
 
-        with first.expect_response(presence_open, timeout=10000):
+        with first.expect_response(presence_open, timeout=10000) as first_open, \
+                second.expect_response(presence_open, timeout=10000) as second_open:
             consent(first).press("Space")
-        expect(consent(second)).to_be_checked()
-        with second.expect_response(presence_open, timeout=10000) as opened:
+            expect(consent(second)).to_be_checked()
+        document_id = first_open.value.request.post_data_json["id"]
+        assert UUID(document_id).version == 4
+        if legacy_id:
+            assert document_id == legacy_id
+        def checked_open(event):
+            payload = event.value.request.post_data_json
+            assert payload == {"id": document_id, "platform": "browser", "open": True,
+                               "sessionId": payload["sessionId"]}, requests
+            assert UUID(payload["sessionId"]).version == 4
+            return payload
+
+        first_open_payload = checked_open(first_open)
+        second_open_payload = checked_open(second_open)
+
+        with second.expect_response(presence_open, timeout=10000) as reloaded_open:
             second.reload(wait_until="domcontentloaded")
         expect(consent(second)).to_be_checked()
-        payload = opened.value.request.post_data_json
-        assert payload == {"id": requests[0]["id"], "platform": "browser", "open": True}
+        reloaded_open_payload = checked_open(reloaded_open)
+        assert len({payload["sessionId"] for payload in
+                    (first_open_payload, second_open_payload, reloaded_open_payload)}) == 3
 
-        with first.expect_response(presence_closed, timeout=10000), second.expect_response(presence_closed, timeout=10000):
+        with first.expect_response(presence_event(False, first_open_payload["sessionId"]), timeout=10000) as first_close, \
+                second.expect_response(presence_event(False, reloaded_open_payload["sessionId"]), timeout=10000) as second_close:
             consent(second).press("Space")
         expect(consent(first)).not_to_be_checked()
+        expect(consent(second)).not_to_be_checked()
+        assert first_close.value.request.post_data_json == {**first_open_payload, "open": False}
+        assert second_close.value.request.post_data_json == {**reloaded_open_payload, "open": False}
+        opens_before_reload = sum(request["open"] for request in requests)
         first.reload(wait_until="domcontentloaded")
         expect(consent(first)).not_to_be_checked()
-        assert requests[-1] == {"id": payload["id"], "platform": "browser", "open": False}
+        assert first.evaluate(read_stored_id) == document_id
+        assert sum(request["open"] for request in requests) == opens_before_reload
+        assert {request["id"] for request in requests} == {document_id}, requests
     finally:
         context.close()
 
@@ -84,9 +131,22 @@ else:
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
     check_presence_consent(browser)
+    check_presence_consent(browser, "93ee206d-6292-4657-bda6-292faf215bf0")
     print("Chromium: Breezze presence is opt-in, persists, and revokes across tabs")
     launch_context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
-    launch_context.add_init_script("localStorage.setItem('bitchord:theme', 'light')")
+    launch_context.add_init_script("""(() => {
+        localStorage.setItem('bitchord:theme', 'light');
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, options) {
+            if (this.id === 'breezze-launch') {
+                window.breezzeLaunchFade = {
+                    duration: options.duration,
+                    appMounted: !!document.querySelector('#root > *'),
+                };
+            }
+            return animate.call(this, frames, options);
+        };
+    })()""")
     launch_context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
     entry_script = re.compile(r"/assets/index-[^/]+\.js$")
     held_modules = []
@@ -98,17 +158,51 @@ with sync_playwright() as p:
     assert launch_page.locator("html").evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(0, 0, 0)"
     mark = launch.locator("img")
     expect(mark).to_have_attribute("src", "/breezze-symbol-white.svg")
+    expect(mark).to_have_css("animation-duration", "0.18s")
     launch_page.wait_for_function("document.querySelector('#breezze-launch img')?.naturalWidth === 222")
-    for width, height in [(390, 844), (1280, 800)]:
+    expect(mark).to_have_css("opacity", "1")
+    for width, height, mark_width in [(390, 844, 72), (1280, 800, 88)]:
         launch_page.set_viewport_size({"width": width, "height": height})
         box = mark.bounding_box()
+        assert abs(box['width'] - mark_width) < 1
         assert abs(box['x'] + box['width'] / 2 - width / 2) < 1
         assert abs(box['y'] + box['height'] / 2 - height / 2) < 1
         assert abs(box['width'] / box['height'] - 222 / 363) < 0.01
+        if output := os.environ.get("BREEZZE_LAUNCH_SCREENSHOT_DIR"):
+            launch.screenshot(path=Path(output) / f"web-cold-start-{width}.png")
     expect(launch.get_by_role("link", name="Retry")).to_be_hidden()
     assert len(held_modules) == 1
+    held_modules.pop().continue_()
+    expect(launch_page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
+    expect(launch).to_have_count(0)
+    assert launch_page.evaluate("window.breezzeLaunchFade") == {"duration": 160, "appMounted": True}
+    manifest = launch_context.new_cdp_session(launch_page).send("Page.getAppManifest")
+    assert not manifest["errors"], manifest["errors"]
+    identity = json.loads(manifest["data"])
+    assert identity["id"] == identity["start_url"] == identity["scope"] == "/"
+    assert identity["name"] == identity["short_name"] == "Breezze"
+    assert identity["display"] == "standalone"
+    assert identity["background_color"] == identity["theme_color"] == "#000000"
+    icon = launch_page.request.get(BASE + identity["icons"][0]["src"])
+    assert icon.ok and icon.body() == (Path(__file__).resolve().parents[1] / "public/brand/breezze-app-icon-1024.png").read_bytes()
+
+    launch_page.emulate_media(reduced_motion="reduce")
+    launch_page.goto(BASE + "/settings", wait_until="commit")
+    expect(mark).to_have_css("animation-name", "none")
+    expect(mark).to_have_css("opacity", "1")
+    launch_page.wait_for_function("document.querySelector('#breezze-launch img')?.naturalWidth === 222")
+    assert len(held_modules) == 1
+    held_modules.pop().continue_()
+    expect(launch_page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
+    expect(launch).to_have_count(0)
+    assert launch_page.evaluate("window.breezzeLaunchFade === undefined")
+
+    launch_page.clock.install()
+    launch_page.goto(BASE, wait_until="commit")
+    expect(mark).to_be_visible()
     # A stalled module must offer retry even before a network error arrives.
-    expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible(timeout=40000)
+    launch_page.clock.fast_forward(30000)
+    expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible()
     expect(launch.get_by_role("link", name="Retry")).to_be_visible()
     held_modules[0].abort()
     expect(launch.get_by_role("alert").get_by_text("Breezze couldn’t start.", exact=True)).to_be_visible()
@@ -118,7 +212,7 @@ with sync_playwright() as p:
     expect(launch).to_have_count(0)
     expect(launch_page.locator("html")).to_have_attribute("data-theme", "light")
     launch_context.close()
-    print("Chromium: Breezze OLED launch, official mark, stalled startup recovery, module failure, and light theme handoff passed")
+    print("Chromium: Breezze OLED launch sizes, animation, reduced motion, recovery, and light theme handoff passed")
 
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     # Settings are local; no credentials, third-party calls, or licensed streams are needed.
@@ -194,8 +288,11 @@ with sync_playwright() as p:
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60000)
     assert page.evaluate("async () => (await caches.match('/breezze-symbol-white.svg'))?.ok")
+    assert page.evaluate("async () => (await caches.match('/manifest.webmanifest'))?.ok")
+    assert page.evaluate("async () => (await caches.match('/breezze-app-icon.png'))?.ok")
     context.set_offline(True)
-    page.reload(wait_until="domcontentloaded")
+    page.goto(BASE, wait_until="domcontentloaded")
+    expect(page).to_have_url(BASE + "/offline")
     expect(page.get_by_text("offline-test.wav", exact=True)).to_be_visible(timeout=15000)
     page.get_by_role("button", name="Play", exact=True).click()
     expect(page.locator("audio[aria-label='Offline audio player']")).to_have_attribute("src", re.compile("^blob:"))
@@ -249,10 +346,27 @@ if extension_dir:
         )
         try:
             page = browser.new_page()
+            catalog_path = "**/downloads/extension.json"
+            page.route(catalog_path, lambda route: route.abort())
             page.goto(BASE + "/extension", wait_until="domcontentloaded")
             expect(page.get_by_role("heading", name="Breezze Extension")).to_be_visible()
+            for browser_name in ("Chrome", "Firefox"):
+                filename = f"breezze-extension-{browser_name.lower()}.zip"
+                link = page.get_by_role("link", name=re.compile(f"^Download for {browser_name}"))
+                expect(link).to_have_attribute("href", f"/downloads/{filename}")
+                with page.expect_download() as result:
+                    link.click()
+                assert result.value.suggested_filename == filename
+                assert result.value.failure() is None
+
+            page.unroute(catalog_path)
+            page.reload(wait_until="domcontentloaded")
+            for browser_name in ("Chrome", "Firefox"):
+                filename = f"breezze-extension-{browser_name.lower()}.zip"
+                link = page.get_by_role("link", name=re.compile(f"^Download for {browser_name}"))
+                expect(link).to_have_attribute("href", f"{BASE}/downloads/{filename}?v={manifest['version']}")
             expect(page.get_by_text(f"Installed · v{manifest['version']}", exact=True)).to_be_visible(timeout=30000)
             expect(page.get_by_text("Direct · Chromium", exact=True)).to_be_visible()
         finally:
             browser.close()
-    print("Chromium: the Breezze browser companion connected to the configured web app")
+    print("Chromium: the Breezze browser companion connected and both branded downloads passed")
