@@ -3,7 +3,7 @@ import { resumeSession } from '@/party/listenTogether';
 import { startPartySync } from '@/party/partySync';
 import { useDiscordPresence } from '@/playback/discordPresence';
 import { startHistoryReporting } from '@/playback/historyReporting';
-import { startLivePresence } from '@/playback/livePresence';
+import { startLivePresence, usePresenceSettings } from '@/playback/livePresence';
 import { Outlet, useMatch } from 'react-router';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { config } from '@/config';
@@ -52,8 +52,9 @@ export function AppShell() {
   }, []);
   // Plays into the account's YouTube Music history (Settings › Share Listening Activity).
   useEffect(() => startHistoryReporting(), []);
-  // Counts this tab in the "listening now" figure beside the phone and PC apps.
-  useEffect(() => startLivePresence(), []);
+  // Aggregate presence is opt-in; disabling it stops the current session.
+  const presenceEnabled = usePresenceSettings((s) => s.enabled);
+  useEffect(() => presenceEnabled ? startLivePresence() : undefined, [presenceEnabled]);
   // Desktop app: mirror settings into the user's Music folder config file.
   useEffect(() => startConfigSync(), []);
   // Desktop app: persist & restore last played track + timestamp (local or YouTube account).
