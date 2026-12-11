@@ -1,8 +1,9 @@
 import { config } from '@/config';
 import { desktop } from '@/desktop';
+import { create } from 'zustand';
 
 /**
- * Tells the BitChord server this tab is open, so it can count the web player
+ * Tells the configured Breezze service this tab is open, so it can count the web player
  * beside the phone and PC apps (`GET /api/stats/live`), as the apps do
  * (Presence.kt). One small POST every few minutes while the tab is open; the
  * server sets the interval in each reply. Closing the tab sends a
@@ -13,11 +14,24 @@ import { desktop } from '@/desktop';
  * about the listener or what they play.
  */
 
-const ID_KEY = 'bitchord:presence-id';
+const ID_KEY = 'breezze:presence-id';
+const ENABLED_KEY = 'breezze:presence-enabled';
+
+function readEnabled(): boolean {
+  try { return localStorage.getItem(ENABLED_KEY) === '1'; } catch { return false; }
+}
+
+/** Optional aggregate presence, independent of playback and party membership. */
+export const usePresenceSettings = create<{ enabled: boolean; setEnabled: (enabled: boolean) => void }>()((set) => ({
+  enabled: readEnabled(),
+  setEnabled: (enabled) => {
+    try { localStorage.setItem(ENABLED_KEY, enabled ? '1' : '0'); } catch { /* session-only preference */ }
+    set({ enabled });
+  },
+}));
 const DEFAULT_INTERVAL_SEC = 300;
 const MIN_INTERVAL_SEC = 60;
 const MAX_INTERVAL_SEC = 3600;
-const CLOSE_DEBOUNCE_MS = 2_000;
 
 function installId(): string {
   try {
@@ -34,7 +48,7 @@ function installId(): string {
 
 export function startLivePresence(): () => void {
   const server = config.partyServerUrl.replace(/\/+$/, '');
-  if (!server) return () => {};
+  if (!server || !usePresenceSettings.getState().enabled) return () => {};
   const endpoint = `${server}/api/presence`;
   const id = installId();
   // The desktop app sends its requests without an Origin, as the phone does
@@ -43,9 +57,11 @@ export function startLivePresence(): () => void {
   let intervalSec = DEFAULT_INTERVAL_SEC;
   let announced = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+  let active = false;
+  let generation = 0;
 
-  const send = async (open: boolean) => {
+  const send = async (open: boolean, epoch: number) => {
     // Set before sending: a ping that times out may still have been counted, so it still needs a close.
     announced = open;
     try {
@@ -58,42 +74,40 @@ export function startLivePresence(): () => void {
       });
       if (!response.ok) return;
       const reply = (await response.json()) as { intervalSec?: unknown };
-      if (typeof reply.intervalSec === 'number') intervalSec = reply.intervalSec;
+      if (open && epoch === generation && typeof reply.intervalSec === 'number' && Number.isFinite(reply.intervalSec)) intervalSec = reply.intervalSec;
     } catch {
       // Offline or the server is down. The next ping is soon enough.
     }
   };
 
-  const loop = async () => {
-    await send(true);
+  const loop = async (epoch: number) => {
+    if (disposed || !active || epoch !== generation) return;
+    await send(true, epoch);
+    // A pending fetch must never revive a hidden or unmounted session.
+    if (disposed || !active || epoch !== generation) return;
     const base = Math.min(Math.max(intervalSec, MIN_INTERVAL_SEC), MAX_INTERVAL_SEC) * 1000;
-    // ±10%, so a release that opens many tabs at once spreads out.
-    timer = setTimeout(loop, base + (Math.random() * 0.2 - 0.1) * base);
+    timer = setTimeout(() => void loop(epoch), base + (Math.random() * 0.2 - 0.1) * base);
   };
 
-  const setOpen = (open: boolean) => {
-    clearTimeout(timer);
-    clearTimeout(closeTimer);
-    timer = closeTimer = undefined;
-    if (open) void loop();
-    // A tab switch flickering is not a close.
-    else if (announced) closeTimer = setTimeout(() => void send(false), CLOSE_DEBOUNCE_MS);
-  };
-
-  // Not tied to visibility: a background tab that is playing music is still listening.
   const onPageHide = () => {
+    active = false;
+    generation++;
     clearTimeout(timer);
-    clearTimeout(closeTimer);
-    if (announced) void send(false);
+    timer = undefined;
+    if (announced) void send(false, generation);
   };
   const onPageShow = () => {
-    if (!announced) setOpen(true);
+    if (disposed || active) return;
+    active = true;
+    void loop(++generation);
   };
 
-  setOpen(true);
+  onPageShow();
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('pageshow', onPageShow);
   return () => {
+    if (disposed) return;
+    disposed = true;
     window.removeEventListener('pagehide', onPageHide);
     window.removeEventListener('pageshow', onPageShow);
     onPageHide();
