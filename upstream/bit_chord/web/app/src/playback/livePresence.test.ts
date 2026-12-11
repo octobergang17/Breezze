@@ -44,6 +44,41 @@ describe('Breezze optional live presence', () => {
     expect(request.credentials).toBe('omit');
   });
 
+  it.each(['corrupt-id', '00000000-0000-0000-0000-000000000000'])('repairs invalid legacy installation ID %s', (invalid) => {
+    vi.stubGlobal('indexedDB', undefined);
+    vi.stubGlobal('navigator', {});
+    const fetch = vi.fn().mockImplementation(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    localStorage.setItem(ID_KEY, invalid);
+    stopPresence = startLivePresence();
+    expect(fetch).not.toHaveBeenCalled();
+    usePresenceSettings.getState().setEnabled(true);
+    const id = localStorage.getItem(ID_KEY);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    expect(id).not.toBe(invalid);
+    const opened = JSON.parse(fetch.mock.calls[0]![1].body);
+    expect(opened.id).toBe(id);
+    usePresenceSettings.getState().setEnabled(false);
+    expect(JSON.parse(fetch.mock.calls[1]![1].body)).toEqual({ ...opened, open: false });
+  });
+
+  it('replaces a corrupt IndexedDB identity with a valid existing legacy UUID', async () => {
+    vi.stubGlobal('indexedDB', {});
+    const legacy = '93ee206d-6292-4657-bda6-292faf215bf0';
+    localStorage.setItem(ID_KEY, legacy);
+    const store = { get: vi.fn().mockResolvedValue('invalid'), put: vi.fn().mockResolvedValue(undefined) };
+    const transaction = { store, done: Promise.resolve(), abort: vi.fn() };
+    const database = { transaction: vi.fn().mockReturnValue(transaction), close: vi.fn() };
+    vi.mocked(openDB).mockResolvedValue(database as unknown as Awaited<ReturnType<typeof openDB>>);
+    const fetch = vi.fn().mockImplementation(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    stopPresence = startLivePresence();
+    usePresenceSettings.getState().setEnabled(true);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(store.put).toHaveBeenCalledWith(legacy, ID_KEY);
+    expect(JSON.parse(fetch.mock.calls[0]![1].body).id).toBe(legacy);
+  });
+
   it('cancels a pending open synchronously on revoke and never schedules a late heartbeat', async () => {
     vi.useFakeTimers();
     let resolveOpen!: (value: Response) => void;
