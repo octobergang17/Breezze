@@ -15,9 +15,28 @@ BASE = os.environ.get("BREEZZE_TEST_WEB_ORIGIN", "http://127.0.0.1:4173").rstrip
 PRESENCE = os.environ.get("BREEZZE_TEST_PRESENCE_URL", "http://127.0.0.1:8787/api/presence")
 
 
-def check_presence_consent(browser):
+def check_presence_consent(browser, legacy_id=None):
     context = browser.new_context(service_workers="block")
     try:
+        if legacy_id:
+            context.add_init_script(f"localStorage.setItem('breezze:presence-id', {json.dumps(legacy_id)})")
+        else:
+            # A renderer can miss another renderer's write even after acquiring its Web Lock.
+            # Keep each document's view stale until it writes the legacy mirror itself.
+            context.add_init_script("""(() => {
+                const key = 'breezze:presence-id';
+                const get = Storage.prototype.getItem;
+                const set = Storage.prototype.setItem;
+                let written = false;
+                Storage.prototype.getItem = function (name) {
+                    return name === key && !written ? null : get.call(this, name);
+                };
+                Storage.prototype.setItem = function (name, value) {
+                    set.call(this, name, value);
+                    if (name === key) written = true;
+                };
+                window.readStoredPresenceId = () => get.call(localStorage, key);
+            })()""")
         requests = []
         options = {
             "access-control-allow-origin": BASE,
@@ -54,29 +73,21 @@ def check_presence_consent(browser):
         expect(consent(first)).not_to_be_checked()
         expect(consent(second)).not_to_be_checked()
         assert not requests
-        assert first.evaluate("localStorage.getItem('breezze:presence-id')") is None
+        read_stored_id = "window.readStoredPresenceId?.() ?? localStorage.getItem('breezze:presence-id')"
+        assert first.evaluate(read_stored_id) == legacy_id
 
-        first.evaluate("""() => new Promise(held => {
-            navigator.locks.request('breezze:presence-id', () => new Promise(release => {
-                window.releasePresenceLock = release;
-                held();
-            }));
-        })""")
         with first.expect_response(presence_open, timeout=10000) as first_open, \
                 second.expect_response(presence_open, timeout=10000) as second_open:
             consent(first).press("Space")
             expect(consent(second)).to_be_checked()
-            first.wait_for_function("""async () => (await navigator.locks.query()).pending
-                .filter(lock => lock.name === 'breezze:presence-id').length === 2""", timeout=5000)
-            assert not requests
-            assert first.evaluate("localStorage.getItem('breezze:presence-id')") is None
-            first.evaluate("window.releasePresenceLock()")
-        document_id = first.evaluate("localStorage.getItem('breezze:presence-id')")
-        assert document_id
+        document_id = first_open.value.request.post_data_json["id"]
+        assert UUID(document_id).version == 4
+        if legacy_id:
+            assert document_id == legacy_id
         def checked_open(event):
             payload = event.value.request.post_data_json
             assert payload == {"id": document_id, "platform": "browser", "open": True,
-                               "sessionId": payload["sessionId"]}
+                               "sessionId": payload["sessionId"]}, requests
             assert UUID(payload["sessionId"]).version == 4
             return payload
 
@@ -100,9 +111,9 @@ def check_presence_consent(browser):
         opens_before_reload = sum(request["open"] for request in requests)
         first.reload(wait_until="domcontentloaded")
         expect(consent(first)).not_to_be_checked()
-        assert first.evaluate("localStorage.getItem('breezze:presence-id')") == document_id
+        assert first.evaluate(read_stored_id) == document_id
         assert sum(request["open"] for request in requests) == opens_before_reload
-        assert {request["id"] for request in requests} == {document_id}
+        assert {request["id"] for request in requests} == {document_id}, requests
     finally:
         context.close()
 
@@ -120,6 +131,7 @@ else:
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
     check_presence_consent(browser)
+    check_presence_consent(browser, "93ee206d-6292-4657-bda6-292faf215bf0")
     print("Chromium: Breezze presence is opt-in, persists, and revokes across tabs")
     launch_context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
     launch_context.add_init_script("""(() => {

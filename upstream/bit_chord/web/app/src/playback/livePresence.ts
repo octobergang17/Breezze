@@ -1,5 +1,6 @@
 import { config } from '@/config';
 import { desktop } from '@/desktop';
+import { openDB } from 'idb';
 import { create } from 'zustand';
 
 /**
@@ -16,6 +17,8 @@ import { create } from 'zustand';
 
 const ID_KEY = 'breezze:presence-id';
 const ENABLED_KEY = 'breezze:presence-enabled';
+const ID_DATABASE = 'breezze-live-presence';
+const ID_STORE = 'installation';
 
 function readEnabled(): boolean | undefined {
   try { return localStorage.getItem(ENABLED_KEY) === '1'; } catch { return undefined; }
@@ -41,14 +44,50 @@ const MIN_INTERVAL_SEC = 60;
 const MAX_INTERVAL_SEC = 3600;
 const REQUEST_TIMEOUT_MS = 15_000;
 type PresenceIdentity = { id: string; sessionId: string };
-type PresenceSession = { identity?: PresenceIdentity; controller: AbortController };
+type PresenceSession = { identity?: PresenceIdentity; controller: AbortController; sharedId?: boolean };
 
 let fallbackId: string | undefined;
 
-function installId(): string {
+function readLegacyId(): string | null {
+  try { return localStorage.getItem(ID_KEY); } catch { return null; }
+}
+
+async function sharedInstallId(signal: AbortSignal): Promise<string> {
+  const db = await openDB(ID_DATABASE, 1, {
+    upgrade: (database) => database.createObjectStore(ID_STORE),
+  });
+  try {
+    signal.throwIfAborted();
+    // IndexedDB serializes read/write transactions across documents and renderer processes.
+    // A localStorage read inside a Web Lock can still observe a stale renderer snapshot.
+    const transaction = db.transaction(ID_STORE, 'readwrite');
+    const completed = transaction.done;
+    const settled = completed.catch(() => {});
+    const abort = () => { try { transaction.abort(); } catch { /* already complete */ } };
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      const stored: unknown = await transaction.store.get(ID_KEY);
+      signal.throwIfAborted();
+      let id = typeof stored === 'string' ? stored : '';
+      if (!id) {
+        id = readLegacyId() || crypto.randomUUID();
+        await transaction.store.put(id, ID_KEY);
+      }
+      await completed;
+      return id;
+    } finally {
+      await settled;
+      signal.removeEventListener('abort', abort);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+function fallbackInstallId(): string {
   let fresh: string | undefined;
   try {
-    const held = localStorage.getItem(ID_KEY);
+    const held = readLegacyId();
     if (held) return held;
     fresh = fallbackId ?? crypto.randomUUID();
     localStorage.setItem(ID_KEY, fresh);
@@ -126,26 +165,38 @@ export function startLivePresence(): () => void {
       const active: PresenceSession = { controller: new AbortController() };
       session = active;
       const { signal } = active.controller;
-      const begin = () => {
+      const begin = (id?: string) => {
         if (signal.aborted || active.identity) return;
-        // Another document can revoke consent while this tab is waiting for the lock.
+        // Another document can revoke consent while this tab is loading its identity.
         const enabled = sessionOnlyConsent ? undefined : readEnabled();
         if (enabled === false) {
           usePresenceSettings.setState({ enabled });
           return;
         }
-        active.identity = { id: installId(), sessionId: crypto.randomUUID() };
+        active.sharedId = id !== undefined;
+        if (id && readLegacyId() !== id) {
+          try { localStorage.setItem(ID_KEY, id); } catch { /* optional legacy mirror */ }
+        }
+        active.identity = { id: id ?? fallbackInstallId(), sessionId: crypto.randomUUID() };
         void loop(active.identity, signal, DEFAULT_INTERVAL_SEC);
       };
-      // Only one document can create the initially missing shared installation ID.
-      try {
-        const locks = navigator.locks;
-        if (locks) {
-          void locks.request(ID_KEY, { signal }, begin).catch(begin);
-          return;
-        }
-      } catch { /* restricted browser context */ }
-      begin();
+      const startFallback = () => {
+        if (signal.aborted) return;
+        try {
+          const locks = navigator.locks;
+          if (locks) {
+            const start = () => begin();
+            void locks.request(ID_KEY, { signal }, start).catch(start);
+            return;
+          }
+        } catch { /* restricted browser context */ }
+        begin();
+      };
+      if (typeof indexedDB === 'undefined') {
+        startFallback();
+      } else {
+        void sharedInstallId(signal).then(begin, startFallback);
+      }
     }
   };
   const refreshConsent = () => {
@@ -173,7 +224,7 @@ export function startLivePresence(): () => void {
       refreshConsent();
     }
     // Tabs that could not acquire a lock converge on the ID currently in storage.
-    if (event.key === ID_KEY && session?.identity) {
+    if (event.key === ID_KEY && session?.identity && !session.sharedId) {
       let storedId: string | null;
       try { storedId = storage.getItem(ID_KEY); } catch { return; }
       if (storedId && session.identity.id !== storedId) {
