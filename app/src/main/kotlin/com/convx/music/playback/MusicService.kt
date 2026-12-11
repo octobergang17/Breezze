@@ -101,16 +101,10 @@ import com.convx.music.constants.AudioNormalizationKey
 import com.convx.music.constants.AudioOffload
 import com.convx.music.constants.AudioQualityKey
 import com.convx.music.constants.AutoDownloadOnLikeKey
-import com.convx.music.constants.EnableTidalStreamingKey
 import com.convx.music.constants.EnabledModulesKey
 import com.convx.music.constants.ModuleSettingsKey
 import com.convx.music.constants.ModuleSourcesKey
 import com.convx.music.constants.ForceSelectedQualityKey
-import com.convx.music.constants.EnableSaavnStreamingKey
-import com.convx.music.constants.SaavnAudioQualityKey
-import com.convx.music.constants.SaavnFallbackToYouTubeKey
-import com.convx.music.constants.TidalQualityKey
-import com.convx.music.constants.TidalInstanceUrlKey
 import com.convx.music.constants.AutoLoadMoreKey
 import com.convx.music.constants.AutoSkipNextOnErrorKey
 import com.convx.music.constants.AutoDjMixingEnabledKey
@@ -3478,12 +3472,6 @@ class MusicService :
         prefs[EnabledModulesKey] ?: "[]",
         prefs[ModuleSourcesKey] ?: "[]",
         prefs[ModuleSettingsKey] ?: "{}",
-        (prefs[EnableSaavnStreamingKey] ?: false).toString(),
-        prefs[SaavnAudioQualityKey].orEmpty(),
-        (prefs[SaavnFallbackToYouTubeKey] ?: true).toString(),
-        (prefs[EnableTidalStreamingKey] ?: false).toString(),
-        prefs[TidalQualityKey].orEmpty(),
-        prefs[TidalInstanceUrlKey].orEmpty(),
         (prefs[ForceSelectedQualityKey] ?: false).toString(),
     )
 
@@ -3507,9 +3495,7 @@ class MusicService :
             val fallbackSuffix = if (forceAacAudioMediaIds.contains(mediaId)) "#aac" else ""
             val videoMode = mediaId in videoModeMediaIds
             val forceStandard = mediaId in forceStandardAudioMediaIds
-            if (!hasModules && prefs[EnableTidalStreamingKey] != true && prefs[EnableSaavnStreamingKey] != true &&
-                !videoMode && !forceStandard
-            ) return "$mediaId$fallbackSuffix"
+            if (!hasModules && !videoMode && !forceStandard) return "$mediaId$fallbackSuffix"
             val fingerprint = (streamSourcePreferences(prefs) + listOf(
                 prefs[AudioQualityKey].orEmpty(), (prefs[DataSaverEnabledKey] ?: false).toString(),
                 videoMode.toString(), forceStandard.toString(),
@@ -3602,9 +3588,9 @@ class MusicService :
 
             val streamUrl = playbackData.streamUrl
             if (playbackData.isHlsStream) hlsStreamKeys.add(effKey) else hlsStreamKeys.remove(effKey)
-            Timber.tag("SpineDebug").d("DataSourceResolver: resolved mediaId=$mediaId isSpineStream=${playbackData.isSpineStream} isTidalStream=${playbackData.isTidalStream} hls=${playbackData.isHlsStream}")
+            Timber.tag("SpineDebug").d("DataSourceResolver: resolved mediaId=$mediaId isSpineStream=${playbackData.isSpineStream} hls=${playbackData.isHlsStream}")
 
-            if (playbackData.isTidalStream || playbackData.isSpineStream) {
+            if (playbackData.isSpineStream) {
                 losslessStreamMediaIds.add(mediaId)
             } else {
                 losslessStreamMediaIds.remove(mediaId)
@@ -3615,7 +3601,7 @@ class MusicService :
 
             return ResolvedStream(
                 uri = streamUrl.toUri(),
-                directFile = playbackData.isTidalStream || playbackData.isSpineStream,
+                directFile = playbackData.isSpineStream,
                 hls = playbackData.isHlsStream,
             )
         }
