@@ -133,6 +133,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.convx.music.constants.IsFirstRunKey
+import com.convx.music.ui.component.fadeIntoContent
 import com.convx.music.ui.theme.ConvxTheme
 import com.convx.music.ui.utils.safeOpenUri
 import com.convx.music.utils.dataStore
@@ -148,17 +149,20 @@ data class OnboardingPageInfo(
 
 class WelcomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
 
         val isFirstRun = dataStore.get(IsFirstRunKey, true)
         val forceShow = intent.getBooleanExtra("FORCE_SHOW", false)
 
         if (!isFirstRun && !forceShow) {
+            // Keep the system launch window until MainActivity draws.
+            splash.setKeepOnScreenCondition { true }
             finishOnboarding()
             return
         }
 
+        if (savedInstanceState == null) splash.fadeIntoContent(this)
         enableEdgeToEdge()
         setContent {
             ConvxTheme {
@@ -182,9 +186,9 @@ class WelcomeActivity : ComponentActivity() {
     }
 
     private fun finishOnboarding() {
-        startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_PLAY_INTRO, true))
+        startActivity(Intent(this, MainActivity::class.java))
         finish()
-        // The intro picks up from the black splash; a window slide would break the handoff.
+        // Avoid a window slide between the native splash and the main screen.
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
     }
