@@ -124,6 +124,7 @@ val androidAppDependenciesModule = module {
             downloadCache = get(named("downloadCache")),
             playerCache = get(named("playerCache")),
             lyricsHelper = get(),
+            networkRepository = get(),
         )
     }
     single { MediaLibrarySessionCallback(androidContext(), get(), get()) }

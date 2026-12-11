@@ -17,7 +17,6 @@ import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -33,6 +32,7 @@ import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
+import com.convx.music.R
 import com.convx.music.constants.AudioQuality
 import com.convx.music.constants.AudioQualityKey
 import com.convx.music.db.MusicDatabase
@@ -71,6 +71,7 @@ import com.convx.music.ui.player.normalizeCanvasSongTitle
 import com.convx.music.utils.dataStore
 import com.convx.music.convxcanvas.ConvxCanvasProvider
 import com.convx.music.canvas.TidalCanvasProvider
+import com.convx.storage.data.NetworkMusicRepository
 import java.util.Locale
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -86,6 +87,7 @@ class DownloadUtil(
     val downloadCache: SimpleCache,
     val playerCache: SimpleCache,
     private val lyricsHelper: com.convx.music.lyrics.LyricsHelper,
+    private val networkRepository: NetworkMusicRepository,
 ) {
     private val connectivityManager = context.getSystemService<ConnectivityManager>()!!
     private val audioQuality by enumPreference(context, AudioQualityKey, AudioQuality.AUTO)
@@ -132,6 +134,7 @@ class DownloadUtil(
     private fun queueAutoDownload(songId: String) {
         scope.launch {
             if (!appContext.dataStore.get(AutoDownloadOnLikeKey, false)) return@launch
+            if (!canDownloadOwnedMedia(songId, songId)) return@launch
             if (!autoDownloadRequests.add(songId)) return@launch
 
             val existing = runCatching { downloadManager.downloadIndex.getDownload(songId) }.getOrNull()
@@ -169,16 +172,20 @@ class DownloadUtil(
                 .Factory()
                 .setCache(playerCache)
                 .setUpstreamDataSourceFactory(
-                    DataSource.Factory {
-                        HlsJoinDataSource(
-                            YTPlayerUtils.httpClient,
-                            RangedUpstreamDataSource(OkHttpDataSource.Factory(YTPlayerUtils.httpClient)),
-                            java.io.File(appContext.cacheDir, "hlsjoin"),
-                        )
-                    },
+                    DefaultDataSource.Factory(
+                        appContext,
+                        DataSource.Factory {
+                            HlsJoinDataSource(
+                                YTPlayerUtils.httpClient,
+                                RangedUpstreamDataSource(OkHttpDataSource.Factory(YTPlayerUtils.httpClient)),
+                                java.io.File(appContext.cacheDir, "hlsjoin"),
+                            )
+                        },
+                    ),
                 ),
         ) { dataSpec ->
             val mediaId = dataSpec.key ?: error("No media id")
+            if (canDownloadOwnedMedia(mediaId, dataSpec.uri.toString())) return@Factory dataSpec
             // A quality upgrade is stored under "<id>#hq" and resolves the same video at the best quality.
             val videoId = mediaId.removeSuffix(UPGRADE_SUFFIX)
             val upgrade = videoId != mediaId
@@ -345,10 +352,13 @@ class DownloadUtil(
             downloadIndex,
             SharedKeyDownloaderFactory(
                 DefaultDownloaderFactory(
-                    CacheDataSource.Factory().setCache(downloadCache).setUpstreamDataSourceFactory(dataSourceFactory),
+                    CacheDataSource.Factory().setCache(downloadCache)
+                        .setUpstreamDataSourceFactory(networkRepository.dataSourceFactory(dataSourceFactory)),
                     Executor(Runnable::run),
                 ),
                 downloadIndex,
+                context.getString(R.string.offline_download_unavailable),
+                isOwnedLibraryItem = { id -> database.getSongByIdBlocking(id)?.song?.isLocal == true },
             ),
         ).apply {
             // Fail closed until the persisted preference is read.
@@ -374,13 +384,7 @@ class DownloadUtil(
                         if (download.state == Download.STATE_FAILED) {
                             // A retry must resolve a fresh URL after a CDN error or expired signature.
                             songUrlCache.remove(download.request.id)
-                            Timber.e(
-                                finalException,
-                                "Download failed: id=%s title=%s reason=%d",
-                                download.request.id,
-                                Util.fromUtf8Bytes(download.request.data),
-                                download.failureReason,
-                            )
+                            Timber.e("Download failed (%d, %s)", download.failureReason, finalException?.javaClass?.simpleName)
                         }
 
                         // An upgrade copy never touches the song's own downloaded flag.
@@ -509,7 +513,6 @@ class DownloadUtil(
         val format = database.format(songId).first()
         val lyrics = database.lyrics(songId).first()?.lyrics
             ?: optionalSidecar { lyricsHelper.getLyrics(song.toMediaMetadata()).lyrics }
-        val video = if (song.song.isLocal) null else optionalSidecar { YTPlayerUtils.videoStream(songId) }
         currentCoroutineContext().ensureActive()
         DownloadExporter.export(
             context = appContext,
@@ -522,7 +525,7 @@ class DownloadUtil(
                 audioMimeType = format?.mimeType,
                 lyrics = lyrics?.takeUnless { it == com.convx.music.db.entities.LyricsEntity.LYRICS_NOT_FOUND },
                 coverUrl = song.song.thumbnailUrl,
-                video = video,
+                video = null,
             ),
         )
     }
@@ -539,6 +542,3 @@ class DownloadUtil(
         scope.cancel()
     }
 }
-
-/** Cache key suffix for a quality-upgrade copy of a download. */
-const val UPGRADE_SUFFIX = "#hq"
