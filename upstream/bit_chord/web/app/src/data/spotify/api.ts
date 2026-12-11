@@ -1,5 +1,5 @@
 import type { SpotifyPlaylist, SpotifyTrack } from '@bitchord/shared/bridge';
-import { best, type MatchCandidate } from '@/data/match/trackMatcher';
+import { best, bestRecordingSubstitution, type MatchCandidate } from '@/data/match/trackMatcher';
 import { searchSongs } from '@/data/music/api';
 import type { Track } from '@/data/music/types';
 import { getBridge } from '@/extension/bridge';
@@ -83,11 +83,7 @@ export function candidateOf(track: Track): MatchCandidate {
 
 const matched = new Map<string, Track | null>();
 
-/**
- * The YouTube Music song that is [track], or null if there is none:
- * the best candidate by title, artist, length and album, and failing that
- * the search's first hit (SpotifyImporter.matchTrack).
- */
+/** Resolve a corroborated recording or leave the imported track unavailable. */
 export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null> {
   if (matched.has(track.id)) return matched.get(track.id)!;
   const query = [track.title, track.artist].filter((s) => s.trim()).join(' ');
@@ -98,8 +94,7 @@ export async function matchToYouTube(track: SpotifyTrack): Promise<Track | null>
     durationSec: track.durationMs > 0 ? Math.round(track.durationMs / 1000) : null,
     album: track.album,
   };
-  const scored = best(candidates.map((c) => ({ ...candidateOf(c), track: c })), target);
-  const found = scored?.track ?? candidates[0] ?? null;
+  const found = bestRecordingSubstitution(candidates.map((c) => ({ ...candidateOf(c), track: c })), target)?.track ?? null;
   const result = found && { ...found, thumbnail: found.thumbnail ?? track.imageUrl };
   matched.set(track.id, result);
   return result;
