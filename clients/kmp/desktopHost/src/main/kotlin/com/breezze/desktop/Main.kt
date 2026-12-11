@@ -237,21 +237,18 @@ fun main() {
                             val track = currentPlayback.track
                             val showVideo = track?.providerId == SelectedLocalAudio.PROVIDER_ID &&
                                 SelectedLocalAudio.isVideoTitle(track.title)
-                            if (showVideo) {
-                                Column(modifier) {
+                            // Keep the browser composition alive across audio/video switches.
+                            // Its factory-scoped catalog and library holders are closed on disposal.
+                            Column(modifier) {
+                                if (showVideo) {
                                     val panel = remember { JFXPanel() }
                                     DisposableEffect(panel, playback) {
                                         playback.attachVideo(panel)
                                         onDispose { playback.detachVideo(panel) }
                                     }
                                     SwingPanel(factory = { panel }, modifier = Modifier.fillMaxWidth().height(260.dp))
-                                    MusicBrowserScreen(playbackController = playback, modifier = Modifier.weight(1f),
-                                        isSleepTimerActive = timerState.isActive,
-                                        onSleepTimerRequested = { showSleepTimer = true },
-                                        portableStore = portableStore, portableRepository = portableRepository, portableFiles = portableFiles)
                                 }
-                            } else {
-                                MusicBrowserScreen(playbackController = playback, modifier = modifier,
+                                MusicBrowserScreen(playbackController = playback, modifier = Modifier.weight(1f),
                                     isSleepTimerActive = timerState.isActive,
                                     onSleepTimerRequested = { showSleepTimer = true },
                                     portableStore = portableStore, portableRepository = portableRepository, portableFiles = portableFiles)
