@@ -6,6 +6,7 @@ import com.music.spine.ModuleManifest
 import com.music.spine.ModuleSearchResponse
 import com.music.spine.ModuleStreamResponse
 import com.music.spine.SpineModule
+import com.music.spine.requirePlayable
 import io.ktor.client.HttpClient
 import io.ktor.client.request.request
 import io.ktor.client.request.header
@@ -118,9 +119,7 @@ class ModuleClient(
                 EclipseAddon.parameters(loaded.manifest, values))))
         } else moduleJson.decodeFromString<ModuleStreamResponse>(scripts.call(loaded.source, scriptBase(loaded.module),
             "getTrackStreamUrl", listOf(quote(trackId), quote(values["quality"].orEmpty()), context(values))))
-        val url = result.streamUrl
-        require(!url.isNullOrBlank() && EclipseAddon.isAllowedUrl(url)) { "The module returned no supported stream URL" }
-        return result
+        return result.requirePlayable(trackId)
     }
 
     suspend fun request(url: String, method: String = "GET", headers: Map<String, String> = emptyMap(), body: String? = null): ModuleHttpResponse {
