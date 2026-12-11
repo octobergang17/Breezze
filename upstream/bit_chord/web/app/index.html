@@ -1,8 +1,36 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-launching>
   <head>
     <meta charset="UTF-8" />
+    <style>
+      html[data-launching] { background: #000000; }
+      #breezze-launch {
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 1.5rem;
+        padding: 1rem;
+        background: #000000;
+        color: #ffffff;
+        font: 1rem system-ui, sans-serif;
+        text-align: center;
+      }
+      #breezze-launch img { width: clamp(3rem, 12vmin, 5rem); height: auto; }
+      #breezze-launch-recovery { display: none; }
+      #breezze-launch[data-failed] #breezze-launch-recovery { display: block; }
+      #breezze-launch a { color: inherit; text-decoration: underline; }
+    </style>
     <script>
+      addEventListener('error', function (event) {
+        var target = event.target;
+        if (target === window || target instanceof HTMLScriptElement ||
+            (target instanceof HTMLLinkElement && target.rel === 'modulepreload')) {
+          document.getElementById('breezze-launch')?.setAttribute('data-failed', '');
+        }
+      }, true);
       try {
         var t = localStorage.getItem('bitchord:theme');
         // Dark unless the listener chose otherwise; "system" follows the OS.
@@ -22,10 +50,20 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..800&display=swap"
     />
   </head>
   <body>
+    <div id="breezze-launch">
+      <img src="/breezze-symbol-white.svg" width="222" height="363" alt="" />
+      <div id="breezze-launch-recovery" role="alert">
+        <p>Breezze couldn’t start.</p>
+        <a href="">Retry</a>
+      </div>
+      <noscript>Enable JavaScript to open Breezze.</noscript>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

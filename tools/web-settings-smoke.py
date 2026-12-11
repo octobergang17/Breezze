@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import time
 from urllib.request import urlopen
@@ -22,6 +23,38 @@ else:
 
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
+    launch_context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
+    launch_context.add_init_script("localStorage.setItem('bitchord:theme', 'light')")
+    launch_context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
+    entry_script = re.compile(r"/assets/index-[^/]+\.js$")
+    held_modules = []
+    launch_context.route(entry_script, lambda route: held_modules.append(route))
+    launch_page = launch_context.new_page()
+    launch_page.goto(BASE, wait_until="commit")
+    launch = launch_page.locator("#breezze-launch")
+    expect(launch).to_have_css("background-color", "rgb(0, 0, 0)")
+    assert launch_page.locator("html").evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(0, 0, 0)"
+    mark = launch.locator("img")
+    expect(mark).to_have_attribute("src", "/breezze-symbol-white.svg")
+    launch_page.wait_for_function("document.querySelector('#breezze-launch img')?.naturalWidth === 222")
+    for width, height in [(390, 844), (1280, 800)]:
+        launch_page.set_viewport_size({"width": width, "height": height})
+        box = mark.bounding_box()
+        assert abs(box['x'] + box['width'] / 2 - width / 2) < 1
+        assert abs(box['y'] + box['height'] / 2 - height / 2) < 1
+        assert abs(box['width'] / box['height'] - 222 / 363) < 0.01
+    expect(launch.get_by_role("link", name="Retry")).to_be_hidden()
+    assert len(held_modules) == 1
+    held_modules[0].abort()
+    expect(launch.get_by_role("alert").get_by_text("Breezze couldn’t start.", exact=True)).to_be_visible()
+    launch_context.unroute(entry_script)
+    launch.get_by_role("link", name="Retry").click()
+    expect(launch_page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
+    expect(launch).to_have_count(0)
+    expect(launch_page.locator("html")).to_have_attribute("data-theme", "light")
+    launch_context.close()
+    print("Chromium: Breezze OLED launch, official mark, startup recovery, and light theme handoff passed")
+
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     # Settings are local; no credentials, third-party calls, or licensed streams are needed.
     context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
@@ -95,11 +128,12 @@ with sync_playwright() as p:
     expect(page.get_by_text("offline-test.wav", exact=True)).to_be_visible(timeout=15000)
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60000)
+    assert page.evaluate("async () => (await caches.match('/breezze-symbol-white.svg'))?.ok")
     context.set_offline(True)
     page.reload(wait_until="domcontentloaded")
     expect(page.get_by_text("offline-test.wav", exact=True)).to_be_visible(timeout=15000)
     page.get_by_role("button", name="Play", exact=True).click()
-    expect(page.locator("audio[aria-label='Offline audio player']")).to_have_attribute("src", __import__("re").compile("^blob:"))
+    expect(page.locator("audio[aria-label='Offline audio player']")).to_have_attribute("src", re.compile("^blob:"))
     page.wait_for_function("document.querySelector('audio[aria-label=\\\"Offline audio player\\\"]').readyState >= 2")
     # Decoder readiness alone does not prove playback; require the clock to advance offline.
     page.wait_for_function("""() => {
