@@ -64,7 +64,9 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
 
-          downloads = Path("upstream/bit_chord/web/app/dist/downloads")
+          dist = Path("upstream/bit_chord/web/app/dist")
+          assert not any(dist.rglob("sf-pro-*.woff2"))
+          downloads = dist / "downloads"
           catalog = json.loads((downloads / "extension.json").read_text())
           assert set(catalog["files"]) == {"chrome", "firefox"}
           for browser, filename in catalog["files"].items():
