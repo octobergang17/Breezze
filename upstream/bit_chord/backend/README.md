@@ -332,6 +332,8 @@ Every one of these is optional — `config/config.go` carries the same defaults.
 | `JAM_MAX_PARTIES` | `50` | Maximum concurrent parties. Conservative default for Render Free (250 sockets at five devices each). |
 | `JAM_CREATE_RATE_PER_MINUTE` | `2` | Maximum new parties per client IP per minute. |
 | `JAM_RATE_LIMIT_MAX_ENTRIES` | `10000` | Maximum tracked client IPs before new creations are rejected, preventing the limiter itself from growing without bound. |
+| `JAM_RATE_LIMIT_REDIS_URL` | *(none)* | Opt in to shared Redis quotas for party creation and presence pings. Use the connection URL of the existing Redis service. |
+| `JAM_RATE_LIMIT_NAMESPACE` | `default` | Redis key namespace for a deployment. Use matching values across replicas and separate values across environments. |
 | `JAM_REQUEST_MAX_BYTES` | `16384` | Maximum REST request size. |
 | `JAM_WEBSOCKET_MAX_BYTES` | `16384` | Maximum incoming WebSocket message size. |
 | `JAM_CONNECTION_IDLE_MS` | `900000` | Close a WebSocket that sends no message for 15 minutes. |
@@ -352,4 +354,19 @@ protocol/protocol.go  Action and frame-type names
 main.go               REST routes, the socket loop, the heartbeat ticker
 main_test.go          REST endpoints and WebSocket integration tests
 party/party_test.go   Capacity limits, queue limits, delta moves, step
+```
+
+
+### Shared Jam request quotas
+
+Party creation and presence pings use per-address fixed windows. A single instance can use the default in-process limiters. To share quota across backend instances, set `JAM_RATE_LIMIT_REDIS_URL` to a Redis 7 or later connection URL on each instance and use the same namespace and quota settings. Use `rediss://` when Redis is reachable outside a private service network. Store the connection URL in the deployment secret settings.
+
+The shared limiter stores hashed client addresses in two expiring collections per quota bucket. It uses Redis time, atomically checks and consumes each request, and limits each operation to at most 32 expired entries. Use Redis capacity and an eviction policy that preserve these keys through their short TTL. For a restricted Redis user, allow `PING`, `EVALSHA`, `EVAL` and the Lua commands in [redis_rate_limiter.go](redis_rate_limiter.go) on `breezze:jam:rate-limit:*` keys.
+
+Quota denials return HTTP 429. A configured store that fails returns HTTP 503 on the affected routes within a 500 ms Redis deadline. `/readyz` reports Redis connection readiness when shared quotas are enabled, and `/healthz` reports process liveness. Party membership, sockets, and aggregated presence still live in each backend process. Keep the room service on its existing single-instance deployment until room ownership and routing have separate acceptance evidence.
+
+Run the live quota integration tests against an isolated Redis instance:
+
+```sh
+BREEZZE_TEST_REDIS_URL=redis://127.0.0.1:6379 go test -race -run '^TestRedis' .
 ```
