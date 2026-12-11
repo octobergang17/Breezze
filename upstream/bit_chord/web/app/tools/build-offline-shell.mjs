@@ -17,7 +17,7 @@ async function walk(dir) {
 // Cache only the built application code, styles, and its own icons; never catalog,
 // account data, stream URLs, media blobs, or external resources.
 const assets = (await walk(root)).map(path => relative(root, path).split(sep).join('/'))
-  .filter(path => path === 'index.html' || path === 'favicon.svg' ||
+  .filter(path => ['index.html', 'favicon.svg', 'breezze-symbol-white.svg'].includes(path) ||
     (path.startsWith('assets/') && /\.(?:js|css|woff2?)$/.test(path))).sort();
 if (!assets.includes('index.html') || !assets.some(path => path.endsWith('.js'))) {
   throw new Error('Missing built application shell');
