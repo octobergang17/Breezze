@@ -60,6 +60,7 @@ import kotlin.concurrent.thread
 
 internal class DesktopMediaStartup {
     private val started = AtomicBoolean()
+    private val initialized = AtomicBoolean()
     private val closing = AtomicBoolean()
     private val ready = CompletableDeferred<Unit>()
 
@@ -68,6 +69,7 @@ internal class DesktopMediaStartup {
             thread(name = "Breezze JavaFX startup", isDaemon = true) {
                 try {
                     Platform.startup {
+                        initialized.set(true)
                         if (closing.get()) {
                             Platform.exit()
                         } else {
@@ -90,7 +92,7 @@ internal class DesktopMediaStartup {
 
     fun close() {
         closing.set(true)
-        if (started.get()) Platform.exit()
+        if (initialized.get()) Platform.exit()
     }
 }
 
