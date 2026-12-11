@@ -34,6 +34,7 @@ describe('Breezze optional live presence', () => {
     const request = fetch.mock.calls[0]![1] as RequestInit;
     expect(JSON.parse(request.body as string)).toEqual({
       id: localStorage.getItem(ID_KEY),
+      sessionId: expect.any(String),
       platform: 'browser',
       open: true,
     });
@@ -116,7 +117,11 @@ describe('Breezze optional live presence', () => {
     stop();
     window.dispatchEvent(new Event('pageshow'));
     await vi.advanceTimersByTimeAsync(3_600_000);
-    expect(fetch.mock.calls.map((call) => JSON.parse(call[1].body).open)).toEqual([true, false, true, false]);
+    const events = fetch.mock.calls.map((call) => JSON.parse(call[1].body));
+    expect(events.map((event) => event.open)).toEqual([true, false, true, false]);
+    expect(events[1].sessionId).toBe(events[0].sessionId);
+    expect(events[2].sessionId).not.toBe(events[0].sessionId);
+    expect(events[3].sessionId).toBe(events[2].sessionId);
   });
 
   it('does not initialize or send a close when consent is revoked while waiting for the installation lock', () => {
@@ -154,9 +159,11 @@ describe('Breezze optional live presence', () => {
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     const id = localStorage.getItem(ID_KEY);
     expect(id).toBeTruthy();
+    const { sessionId } = JSON.parse(fetch.mock.calls[0]![1].body);
+    expect(sessionId).toBeTruthy();
     usePresenceSettings.getState().setEnabled(false);
     expect(fetch.mock.calls.map((call) => JSON.parse(call[1].body))).toEqual([
-      { id, platform: 'browser', open: true }, { id, platform: 'browser', open: false },
+      { id, sessionId, platform: 'browser', open: true }, { id, sessionId, platform: 'browser', open: false },
     ]);
   });
 

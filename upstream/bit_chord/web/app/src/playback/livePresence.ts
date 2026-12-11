@@ -5,12 +5,13 @@ import { create } from 'zustand';
 /**
  * Tells the configured Breezze service this tab is open for aggregate listener
  * counts. One small POST every few minutes while the tab is open; the
- * server sets the interval in each reply. Closing the tab sends a
- * close so the count drops straight away; if that is lost, the server forgets
- * the tab a minute or two after its last ping.
+ * server sets the interval in each reply. Closing the tab lets the service
+ * remove the session during the next count refresh. If the close is lost,
+ * the session expires after its heartbeat window.
  *
- * Only a random per-browser UUID and the platform are sent, never anything
- * about the listener or what they play.
+ * Requests contain a random installation UUID, an ephemeral page session UUID
+ * and the platform. The session UUID keeps a closing tab from removing another
+ * tab's presence. No listener identity or playback information is sent.
  */
 
 const ID_KEY = 'breezze:presence-id';
@@ -39,7 +40,8 @@ const DEFAULT_INTERVAL_SEC = 300;
 const MIN_INTERVAL_SEC = 60;
 const MAX_INTERVAL_SEC = 3600;
 const REQUEST_TIMEOUT_MS = 15_000;
-type PresenceSession = { id?: string; controller: AbortController };
+type PresenceIdentity = { id: string; sessionId: string };
+type PresenceSession = { identity?: PresenceIdentity; controller: AbortController };
 
 let fallbackId: string | undefined;
 
@@ -67,10 +69,10 @@ export function startLivePresence(): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pageOpen = true;
 
-  const send = (id: string, open: boolean, signal?: AbortSignal) => fetch(endpoint, {
+  const send = (identity: PresenceIdentity, open: boolean, signal?: AbortSignal) => fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, platform, open }),
+    body: JSON.stringify({ ...identity, platform, open }),
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
     redirect: 'error',
@@ -79,7 +81,7 @@ export function startLivePresence(): () => void {
     signal,
   });
 
-  const loop = async (id: string, signal: AbortSignal, intervalSec: number) => {
+  const loop = async (identity: PresenceIdentity, signal: AbortSignal, intervalSec: number) => {
     if (signal.aborted || !usePresenceSettings.getState().enabled) return;
     // Bound each request independently from the session so a hung network
     // does not stop the heartbeat loop or leave work running after revocation.
@@ -88,7 +90,7 @@ export function startLivePresence(): () => void {
     signal.addEventListener('abort', abortRequest, { once: true });
     const timeout = setTimeout(abortRequest, REQUEST_TIMEOUT_MS);
     try {
-      const response = await send(id, true, request.signal);
+      const response = await send(identity, true, request.signal);
       if (response.ok && !request.signal.aborted) {
         const reply = (await response.json()) as { intervalSec?: unknown };
         if (typeof reply.intervalSec === 'number' && Number.isFinite(reply.intervalSec)) {
@@ -103,18 +105,18 @@ export function startLivePresence(): () => void {
     }
     if (signal.aborted || !usePresenceSettings.getState().enabled) return;
     const base = Math.min(Math.max(intervalSec, MIN_INTERVAL_SEC), MAX_INTERVAL_SEC) * 1000;
-    timer = setTimeout(() => void loop(id, signal, intervalSec), base + (Math.random() * 0.2 - 0.1) * base);
+    timer = setTimeout(() => void loop(identity, signal, intervalSec), base + (Math.random() * 0.2 - 0.1) * base);
   };
 
   const stop = () => {
     clearTimeout(timer);
     timer = undefined;
     if (!session) return;
-    const { id, controller } = session;
+    const { identity, controller } = session;
     session = undefined;
     controller.abort();
-    // The server may already have received an aborted heartbeat. Ask it to remove the ID.
-    if (id) void send(id, false).catch(() => { /* the server expires unreachable sessions */ });
+    // The server may already have received an aborted heartbeat for this session.
+    if (identity) void send(identity, false).catch(() => { /* the server expires unreachable sessions */ });
   };
 
   const synchronize = () => {
@@ -125,15 +127,15 @@ export function startLivePresence(): () => void {
       session = active;
       const { signal } = active.controller;
       const begin = () => {
-        if (signal.aborted || active.id) return;
+        if (signal.aborted || active.identity) return;
         // Another document can revoke consent while this tab is waiting for the lock.
         const enabled = sessionOnlyConsent ? undefined : readEnabled();
         if (enabled === false) {
           usePresenceSettings.setState({ enabled });
           return;
         }
-        active.id = installId();
-        void loop(active.id, signal, DEFAULT_INTERVAL_SEC);
+        active.identity = { id: installId(), sessionId: crypto.randomUUID() };
+        void loop(active.identity, signal, DEFAULT_INTERVAL_SEC);
       };
       // Only one document can create the initially missing shared installation ID.
       try {
@@ -171,10 +173,10 @@ export function startLivePresence(): () => void {
       refreshConsent();
     }
     // Tabs that could not acquire a lock converge on the ID currently in storage.
-    if (event.key === ID_KEY && session?.id) {
+    if (event.key === ID_KEY && session?.identity) {
       let storedId: string | null;
       try { storedId = storage.getItem(ID_KEY); } catch { return; }
-      if (storedId && session.id !== storedId) {
+      if (storedId && session.identity.id !== storedId) {
         stop();
         synchronize();
       }
