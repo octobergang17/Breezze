@@ -29,3 +29,5 @@ xcodebuild -project Breezze.xcodeproj -scheme Breezze -configuration Release \
 ```
 
 For an unsigned device compile check, use the same Release framework with `-sdk iphoneos CODE_SIGNING_ALLOWED=NO build`. Signed archive export and physical-device acceptance require the release account and a provisioned device.
+
+The `Breezze iOS device build acceptance` workflow compiles the unsigned arm64 Release host against the physical-device framework and verifies its Mach-O platform and bundled Breezze logo. A passing job is compile/package evidence only, not signing, device installation or playback acceptance.
