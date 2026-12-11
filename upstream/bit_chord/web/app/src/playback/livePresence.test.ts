@@ -60,6 +60,27 @@ describe('Breezze optional live presence', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('times out a hung heartbeat and retries only while consent remains active', async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockImplementationOnce((_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      }),
+    ).mockImplementation(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    stopPresence = startLivePresence();
+    usePresenceSettings.getState().setEnabled(true);
+    const first = fetch.mock.calls[0]![1] as RequestInit;
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(first.signal!.aborted).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(330_001);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    usePresenceSettings.getState().setEnabled(false);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(fetch.mock.calls.map((call) => JSON.parse(call[1].body).open)).toEqual([true, true, false]);
+  });
+
   it('stops all presence work when a different tab revokes consent', async () => {
     vi.useFakeTimers();
     const fetch = vi.fn().mockImplementation(async () => new Response('{"intervalSec":60}'));

@@ -31,6 +31,7 @@ export const usePresenceSettings = create<{ enabled: boolean; setEnabled: (enabl
 const DEFAULT_INTERVAL_SEC = 300;
 const MIN_INTERVAL_SEC = 60;
 const MAX_INTERVAL_SEC = 3600;
+const REQUEST_TIMEOUT_MS = 15_000;
 
 function installId(): string {
   try {
@@ -70,9 +71,15 @@ export function startLivePresence(): () => void {
 
   const loop = async (id: string, signal: AbortSignal, intervalSec: number) => {
     if (signal.aborted || !usePresenceSettings.getState().enabled) return;
+    // Bound each request independently from the session so a hung network
+    // does not stop the heartbeat loop or leave work running after revocation.
+    const request = new AbortController();
+    const abortRequest = () => request.abort();
+    signal.addEventListener('abort', abortRequest, { once: true });
+    const timeout = setTimeout(abortRequest, REQUEST_TIMEOUT_MS);
     try {
-      const response = await send(id, true, signal);
-      if (response.ok && !signal.aborted) {
+      const response = await send(id, true, request.signal);
+      if (response.ok && !request.signal.aborted) {
         const reply = (await response.json()) as { intervalSec?: unknown };
         if (typeof reply.intervalSec === 'number' && Number.isFinite(reply.intervalSec)) {
           intervalSec = reply.intervalSec;
@@ -80,6 +87,9 @@ export function startLivePresence(): () => void {
       }
     } catch {
       // Retry at the next interval while the same session is active.
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', abortRequest);
     }
     if (signal.aborted || !usePresenceSettings.getState().enabled) return;
     const base = Math.min(Math.max(intervalSec, MIN_INTERVAL_SEC), MAX_INTERVAL_SEC) * 1000;
