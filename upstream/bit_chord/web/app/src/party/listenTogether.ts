@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { config } from '@/config';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { ServerClock } from './clock';
-import { applyCurrentMembershipFailure } from './membershipFailure';
+import { applyCurrentMembershipFailure, requestMembershipStatus } from './membershipFailure';
 import { MembershipAttemptGate } from './membershipAttempt';
 import { cleanCode, CODE_LENGTH, sanitizeServerUrl, selectPartyServer } from './invite';
 import {
@@ -509,7 +509,7 @@ async function checkMembership(): Promise<void> {
     checkedServer === server && code === useParty.getState().code;
   try {
     await applyCurrentMembershipFailure(
-      () => fetch(`${checkedServer}/api/parties/${code}`, { headers: { Authorization: `Bearer ${checkedToken}` } }),
+      () => requestMembershipStatus(`${checkedServer}/api/parties/${code}`, checkedToken),
       isCurrent,
       errorOf,
       (why) => {
