@@ -24,7 +24,7 @@ data class PlaybackSleepTimerState(
 
 /**
  * Owns the sleep-timer policy shared by platform playback adapters.
- * Timekeeping and pausing stay injectable so this remains common code.
+ * The elapsed-time clock and pausing stay injectable so this remains common code.
  */
 class PlaybackSleepTimer(
     private val scope: CoroutineScope,
@@ -56,9 +56,10 @@ class PlaybackSleepTimer(
             }
 
             val durationMs = minutes.toLong() * MILLIS_PER_MINUTE
-            mutableState.value = PlaybackSleepTimerState(triggerTimeMs = nowMillis() + durationMs)
+            val triggerTimeMs = nowMillis() + durationMs
+            mutableState.value = PlaybackSleepTimerState(triggerTimeMs = triggerTimeMs)
             timerJob = scope.launch {
-                delay(durationMs)
+                delay((triggerTimeMs - nowMillis()).coerceAtLeast(0L))
                 val shouldPause = synchronized(lock) {
                     if (generation != timerGeneration) {
                         false
