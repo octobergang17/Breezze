@@ -48,9 +48,6 @@ const HIDE_FOOTER = '.lyrics-footer { visibility: hidden !important; pointer-eve
 const HIDE_HEADER =
   '.lyrics-header { visibility: hidden !important; pointer-events: none !important; }';
 
-/** The phone's lyric typeface (@font-face in styles/global.css), then the app's. */
-const LYRIC_FONT = "'BitChord SF Pro Display', 'DM Sans', system-ui, sans-serif";
-
 let lyricFont: Promise<void> | null = null;
 let lyricFontLoaded = false;
 let sharedLyricSheet: CSSStyleSheet | null = null;
@@ -74,7 +71,7 @@ function getLyricSheet(): CSSStyleSheet {
  */
 export function preloadLyricFont(): Promise<void> {
   lyricFont ??= Promise.race([
-    Promise.all([document.fonts.load(`700 28px ${LYRIC_FONT}`), document.fonts.load(`400 28px ${LYRIC_FONT}`)]),
+    Promise.all([document.fonts.load('700 28px "DM Sans"'), document.fonts.load('400 28px "DM Sans"')]),
     new Promise((resolve) => setTimeout(resolve, 1500)),
   ])
     .catch(() => undefined)
@@ -216,7 +213,7 @@ function LyricsView({
     el.autoScroll = true;
     el.noBlur = noBlur;
     el.highlightColor = isLightPanel ? '#222225' : '#ffffff';
-    el.fontFamily = LYRIC_FONT;
+    el.fontFamily = 'var(--font-family)';
     el.className = 'block min-h-0 flex-1 overflow-hidden';
     el.toggleAttribute('data-full', full);
     el.toggleAttribute('data-light', isLightPanel);

@@ -44,3 +44,16 @@ Convx was originally built on an open-source GPL-3.0 music player and has since 
 completely. It remains licensed under the GNU General Public License v3.0 (see LICENSE).
 
 Breezze migration: Convx revision 00377fe3b6ff63dfaa8abb385c6035eb137a596f; original source and notices preserved. BitChord TrackAnalysisState.kt (revision 06b658585891248bb7dafa117000b22540a96673) is compiled in the native app and referenced by Convx settings aliases. Breezze brand assets in public/brand. Original Breezze MIT terms retained in LICENSES/MIT.txt. No recording rights or upstream service credentials transferred. Full settings and device acceptance pending.
+
+## DM Sans typography
+
+Copyright 2014 The DM Sans Project Authors. Breezze bundles the original DM Sans
+Regular, Medium, SemiBold, and Bold fonts from googlefonts/dm-fonts revision
+4412393b7d2de9fe7a92064c2dce9b5af5d7fd26 under the SIL Open Font License 1.1.
+The web client bundles unmodified normal and italic DM Sans variable WOFF2
+fonts from the same revision. The license accompanies the fonts in the Android
+assets, shared native Compose resources, and web /licenses/dm-sans.txt.
+
+Android also includes Google Sans Flex (OFL 1.1, version 3.007), Outfit,
+Plus Jakarta Sans, and BBH Bartle. The corresponding SIL Open Font Licenses and
+Google Sans Flex trademark notice are included in app/src/main/assets/licenses.

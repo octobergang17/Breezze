@@ -52,13 +52,15 @@ val SelectedFontKey = stringPreferencesKey("selected_font")
 
 enum class AppFont(val value: String) {
     SYSTEM("system"),
-    GOOGLE_SANS("google_sans"),
     SANS_FLEX("sans_flex"),
     OUTFIT("outfit"),
     PLUS_JAKARTA_SANS("plus_jakarta_sans");
 
     companion object {
-        fun fromValue(value: String): AppFont = entries.find { it.value == value } ?: SYSTEM
+        fun fromValue(value: String): AppFont = when (value) {
+            "google_sans" -> SANS_FLEX
+            else -> entries.find { it.value == value } ?: SYSTEM
+        }
     }
 }
 

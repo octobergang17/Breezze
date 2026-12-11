@@ -95,7 +95,16 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
 
-          downloads = Path("upstream/bit_chord/web/app/dist/downloads")
+          app = Path("upstream/bit_chord/web/app")
+          dist = app / "dist"
+          assert not any(dist.rglob("sf-pro-*.woff2"))
+          assert (dist / "licenses/dm-sans.txt").read_bytes() == Path("app/src/main/assets/licenses/ofl_dm_sans.txt").read_bytes()
+          offline_shell = (dist / "offline-shell.js").read_text()
+          font_assets = {asset.read_bytes(): asset for asset in (dist / "assets").glob("dm-sans-*.woff2")}
+          for name in ("dm-sans-variable.woff2", "dm-sans-variable-italic.woff2"):
+              asset = font_assets[(app / "src/assets/fonts" / name).read_bytes()]
+              assert f"/{asset.relative_to(dist).as_posix()}" in offline_shell
+          downloads = dist / "downloads"
           catalog = json.loads((downloads / "extension.json").read_text())
           assert set(catalog["files"]) == {"chrome", "firefox"}
           for browser, filename in catalog["files"].items():

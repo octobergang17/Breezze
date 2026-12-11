@@ -12,6 +12,22 @@
 @import 'tailwindcss/utilities.css' layer(utilities);
 @import './tokens.css' layer(base);
 
+@font-face {
+  font-family: 'DM Sans';
+  src: url('../assets/fonts/dm-sans-variable.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DM Sans';
+  src: url('../assets/fonts/dm-sans-variable-italic.woff2') format('woff2');
+  font-style: italic;
+  font-weight: 100 1000;
+  font-display: swap;
+}
+
 /* Tailwind's hover: is (hover: hover)-gated; the design's hovers aren't. */
 @custom-variant hover (&:hover);
 
@@ -503,29 +519,6 @@
     right: 0;
     border-top: 0.5px solid var(--labelDivider);
   }
-}
-
-/*
- * The phone's lyric typeface (SF Pro Display, app/src/main/res/font), cut to
- * Latin, Greek and Cyrillic. Other scripts fall through to DM Sans and the
- * system fonts. Its own family name, so a copy installed on a Mac can't stand in.
- */
-@font-face {
-  font-family: 'BitChord SF Pro Display';
-  src: url('../assets/fonts/sf-pro-display-regular.woff2') format('woff2');
-  font-weight: 400;
-  font-display: block;
-  unicode-range: U+0000-024F, U+0259, U+02B0-036F, U+0370-03FF, U+0400-052F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF,
-    U+2100-214F, U+2190-21FF, U+2212, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: 'BitChord SF Pro Display';
-  src: url('../assets/fonts/sf-pro-display-bold.woff2') format('woff2');
-  font-weight: 700;
-  font-display: block;
-  unicode-range: U+0000-024F, U+0259, U+02B0-036F, U+0370-03FF, U+0400-052F, U+1E00-1EFF, U+2000-206F, U+20A0-20CF,
-    U+2100-214F, U+2190-21FF, U+2212, U+FEFF, U+FFFD;
 }
 
 @layer base {

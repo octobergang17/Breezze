@@ -256,7 +256,7 @@
     <string name="slim">Mince</string>
     <string name="waveform">Forme d\'onde</string>
     <string name="brand_font">Police d\'affichage</string>
-    <string name="brand_font_desc">Utiliser Chillax pour le nom Breezze et le titre de la page d\'artiste</string>
+    <string name="brand_font_desc">Utiliser DM Sans pour les titres d’artiste affichés en texte</string>
     <string name="custom_font">Police personnalisée</string>
     <string name="custom_font_none">Appuyez pour installer une police .ttf ou .otf, appliquée à toute l\'application</string>
     <string name="custom_font_set">Police personnalisée installée — appuyez pour remplacer</string>
