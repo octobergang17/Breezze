@@ -51,6 +51,48 @@ class CatalogStateHolderTest {
     }
 
     @Test
+    fun rapidPaginationCallbacksClaimOneCursorBeforeDispatch() = runTest {
+        val repository = FakeCatalogRepository().apply {
+            homePages[null] = CatalogResult.Success(page("home", "cursor-1", track("one")))
+            homePages["cursor-1"] = CatalogResult.Success(page("home", null, track("two")))
+        }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val holder = CatalogStateHolder(repository, dispatcher, dispatcher)
+        holder.loadHome()
+        advanceUntilIdle()
+
+        holder.loadMore()
+        assertTrue(holder.state.value.isLoadingMore)
+        repeat(4) { holder.loadMore() }
+        advanceUntilIdle()
+
+        assertEquals(listOf(null, "cursor-1"), repository.homeRequests)
+        assertEquals(listOf("one", "two"), holder.state.value.visibleEntries().map { it.id.value })
+        assertFalse(holder.state.value.isLoadingMore)
+        holder.close()
+    }
+
+    @Test
+    fun backAtRootDoesNotCancelPendingPagination() = runTest {
+        val repository = FakeCatalogRepository().apply {
+            homePages[null] = CatalogResult.Success(page("home", "cursor-1", track("one")))
+            homePages["cursor-1"] = CatalogResult.Success(page("home", null, track("two")))
+        }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val holder = CatalogStateHolder(repository, dispatcher, dispatcher)
+        holder.loadHome()
+        advanceUntilIdle()
+        holder.loadMore()
+        holder.goBack()
+        advanceUntilIdle()
+
+        assertEquals(listOf("one", "two"), holder.state.value.visibleEntries().map { it.id.value })
+        assertFalse(holder.state.value.isLoadingMore)
+        assertNull(holder.state.value.continuationToken)
+        holder.close()
+    }
+
+    @Test
     fun repeatedContinuationTokenStopsAutomaticPagination() = runTest {
         val repository = FakeCatalogRepository().apply {
             homePages[null] = CatalogResult.Success(page("home", "cursor-1", track("one")))
@@ -238,6 +280,7 @@ class CatalogStateHolderTest {
 
     private class FakeCatalogRepository : MusicCatalogRepository {
         val homePages = mutableMapOf<String?, CatalogResult<CatalogHomePage>>()
+        val homeRequests = mutableListOf<String?>()
         val searchQueries = mutableListOf<String>()
         val searchFilters = mutableListOf<CatalogSearchFilter>()
         var explorePage: CatalogResult<CatalogHomePage> = failure()
@@ -248,8 +291,10 @@ class CatalogStateHolderTest {
         val libraryRequests = mutableListOf<CatalogLibraryCollection>()
         val relatedSeeds = mutableListOf<CatalogId>()
 
-        override suspend fun home(continuationToken: String?) =
-            homePages[continuationToken] ?: failure()
+        override suspend fun home(continuationToken: String?): CatalogResult<CatalogHomePage> {
+            homeRequests += continuationToken
+            return homePages[continuationToken] ?: failure()
+        }
 
         override suspend fun explore() = explorePage
 

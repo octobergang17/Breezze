@@ -81,6 +81,7 @@ class CatalogStateHolder(
     fun clear(title: String) {
         cancelRequests()
         navigationStack.clear()
+        homeRoot = null
         continuationLoader = null
         continuationPageIndex = 0
         mutableState.value = CatalogScreenState(pageTitle = title)
@@ -173,7 +174,7 @@ class CatalogStateHolder(
             homeRoot?.let { previous ->
                 continuationLoader = previous.continuationLoader
                 continuationPageIndex = previous.continuationPageIndex
-                mutableState.value = previous.state
+                mutableState.value = previous.state.copy(isLoading = false, isLoadingMore = false)
             } ?: loadHome()
             return
         }
@@ -308,8 +309,10 @@ class CatalogStateHolder(
         if (current.isLoading || current.isLoadingMore) return
 
         continuationRequest?.cancel()
+        // Claim the cursor before dispatching so rapid scroll callbacks cannot
+        // cancel and reissue the same continuation, or overwrite newer shelves.
+        mutableState.value = current.copy(isLoadingMore = true, continuationError = null)
         continuationRequest = scope.launch {
-            mutableState.value = current.copy(isLoadingMore = true, continuationError = null)
             when (val result = onWorkDispatcher { loadContinuation(token) }) {
                 is CatalogResult.Success -> {
                     if (result.value.continuationToken == token) {
@@ -427,8 +430,8 @@ class CatalogStateHolder(
     }
 
     fun goBack() {
-        cancelRequests()
         val previous = navigationStack.removeLastOrNull() ?: return
+        cancelRequests()
         continuationLoader = previous.continuationLoader
         continuationPageIndex = previous.continuationPageIndex
         mutableState.value = previous.state.copy(
