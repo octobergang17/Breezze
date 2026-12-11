@@ -41,6 +41,13 @@ android {
         versionName = appVersionName
         buildConfigField("Boolean", "GITHUB_UPDATER_ENABLED", (project.findProperty("githubUpdater") == "true").toString())
 
+        // Public endpoints for Breezze-operated services. Empty builds allow self-hosted servers.
+        listOf("BREEZZE_PARTY_SERVER_URL", "BREEZZE_LISTEN_TOGETHER_SERVER_URL").forEach { name ->
+            val url = (localProperties.getProperty(name) ?: providers.environmentVariable(name).orNull).orEmpty().trim()
+            require(url.none { it.isISOControl() || it == '"' || it == '\\' }) { "Invalid $name" }
+            buildConfigField("String", name, "\"$url\"")
+        }
+
         testInstrumentationRunner = providers.gradleProperty("convxTestRunner")
             .orElse("androidx.test.runner.AndroidJUnitRunner").get()
         vectorDrawables.useSupportLibrary = true

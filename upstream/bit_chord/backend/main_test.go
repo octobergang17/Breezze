@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -231,6 +233,90 @@ func TestWebSocketFlow(t *testing.T) {
 	}
 }
 
+func TestReplacementSocketKeepsMemberConnected(t *testing.T) {
+	p, err := store.Create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Lock()
+	member, err := p.Join("socket-user", "socket-device", "Listener", nil, "")
+	p.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var requests atomic.Int32
+	firstFinished := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ws/parties/{code}", func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			defer close(firstFinished)
+		}
+		handleWebSocket(w, r)
+	})
+	mux.HandleFunc("POST /api/parties/{code}/leave", handleLeaveParty)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	headers := http.Header{"Authorization": {"Bearer " + member.Token}}
+	dial := func() *websocket.Conn {
+		t.Helper()
+		url := strings.Replace(server.URL, "http://", "ws://", 1) + "/ws/parties/" + p.Code
+		conn, _, err := websocket.DefaultDialer.Dial(url, headers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		var welcome struct {
+			Type string `json:"type"`
+		}
+		for welcome.Type != protocol.FrameWelcome {
+			if err := conn.ReadJSON(&welcome); err != nil {
+				t.Fatalf("expected a welcome frame: %v", err)
+			}
+		}
+		return conn
+	}
+	dial()
+	replacement := dial()
+
+	select {
+	case <-firstFinished:
+	case <-time.After(3 * time.Second):
+		t.Fatal("old socket handler did not finish")
+	}
+
+	p.Lock()
+	connected := member.Connected
+	p.Unlock()
+	if !connected {
+		t.Fatal("ending a superseded socket marked the replacement offline")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, server.URL+"/api/parties/"+p.Code+"/leave", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header = headers
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("leave returned status %d", response.StatusCode)
+	}
+	for {
+		_, _, err := replacement.ReadMessage()
+		if err != nil {
+			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+				t.Fatal("leaving did not close the active socket")
+			}
+			break
+		}
+	}
+}
+
 func TestCreateRateLimiter(t *testing.T) {
 	limiter := newIPRateLimiter(time.Minute, 2, 100)
 	if !limiter.Allow("203.0.113.10") || !limiter.Allow("203.0.113.10") {
@@ -389,6 +475,46 @@ func TestPresenceRateLimit(t *testing.T) {
 	}
 }
 
+func TestSessionPresence(t *testing.T) {
+	presenceTracker = presence.NewTracker(6*time.Minute, 1000)
+	presenceLimiter = newIPRateLimiter(time.Minute, 100, 100)
+	ts := setupTestServer()
+	defer ts.Close()
+
+	const origin = "https://web.example.test"
+	prev := config.AllowedOrigins
+	config.AllowedOrigins = []string{origin}
+	defer func() { config.AllowedOrigins = prev }()
+	post := func(sessionID string, open bool, status int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"id":"5a6b7c8d-1e2f-4a3b-9c4d-0e1f2a3b4c5d","platform":"browser","open":%t,"sessionId":%q}`, open, sessionID)
+		res := postPresence(t, ts, body, origin)
+		defer res.Body.Close()
+		if res.StatusCode != status {
+			t.Fatalf("presence returned %d, want %d", res.StatusCode, status)
+		}
+	}
+
+	const first = "167c8efa-1918-4c88-b2db-6010894700a7"
+	const second = "25a8c3c8-876c-4dc6-9058-a4e35e19a9d0"
+	post(first, true, http.StatusOK)
+	post(second, true, http.StatusOK)
+	post(first, false, http.StatusOK)
+	post("", false, http.StatusUnprocessableEntity)
+	post("00000000-0000-0000-0000-000000000000", false, http.StatusUnprocessableEntity)
+	presenceTracker.Sweep(clock.NowMs())
+	if got := liveStats(t, ts); got.Online != 1 || got.Browser != 1 {
+		t.Fatalf("one browser session is still open, got %+v", got)
+	}
+
+	post(second, false, http.StatusOK)
+	post(first, true, http.StatusOK)
+	presenceTracker.Sweep(clock.NowMs())
+	if got := liveStats(t, ts); got.Online != 0 {
+		t.Fatalf("a delayed request should not restore a closed browser session, got %+v", got)
+	}
+}
+
 func TestLiveBadge(t *testing.T) {
 	presenceTracker = presence.NewTracker(6*time.Minute, 1000)
 	presenceLimiter = newIPRateLimiter(time.Minute, 100, 100)
@@ -507,9 +633,12 @@ func TestInviteLanding(t *testing.T) {
 	if !strings.Contains(content, "<title>Breezze Listen Together - Party "+code+"</title>") {
 		t.Error("Expected the invite page to display Breezze branding")
 	}
-	expectedDeepLinkPrefix := "bitchord://party/" + code
+	expectedDeepLinkPrefix := "breezze://party/" + code
 	if !strings.Contains(content, expectedDeepLinkPrefix) {
 		t.Errorf("Expected HTML content to contain deep link %s", expectedDeepLinkPrefix)
+	}
+	if !strings.Contains(content, "#Intent;scheme=breezze;end") {
+		t.Error("Expected the Android intent to use the Breezze scheme")
 	}
 	if !strings.Contains(content, code) {
 		t.Errorf("Expected HTML content to contain party code %s", code)

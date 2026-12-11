@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ServerClock } from './clock';
-import { cleanCode, inviteUrl, parseInvite } from './invite';
+import { cleanCode, inviteUrl, parseInvite, sanitizeServerUrl, selectPartyServer } from './invite';
 import { EMPTY_PLAYBACK, type PartyMember, type PartyQueue, type PartyTrack } from './models';
 import { autoplaySupplierId, detectSingleMove, partyQueueIndexOf, partyUpcomingAfter } from './queueReading';
 
@@ -115,6 +115,7 @@ describe('invites', () => {
   it('reads both link shapes and normalises the code', () => {
     expect(parseInvite('https://bitchord.kushagrasingh.in/invite/ab12cd')).toEqual({ code: 'AB12CD', serverUrl: null });
     expect(parseInvite('bitchord://party/AB12CD?server=jam.example.com')).toEqual({ code: 'AB12CD', serverUrl: 'https://jam.example.com' });
+    expect(parseInvite('breezze://party/AB12CD?server=jam.example.com')).toEqual({ code: 'AB12CD', serverUrl: 'https://jam.example.com' });
     expect(parseInvite('https://example.com/nope')).toBeNull();
     expect(cleanCode(' ab-12 cd ')).toBe('AB12CD');
   });
@@ -135,5 +136,33 @@ describe('invites', () => {
     expect(inviteUrl('AB12CD', null, 'https://user:secret@breezze.example')).toBeNull();
     expect(inviteUrl('AB12CD', 'user:secret@jam.example.com', 'https://breezze.example')).toBeNull();
     expect(inviteUrl('AB12CD', 'ftp://user:secret@jam.example.com', 'https://breezze.example')).toBeNull();
+  });
+});
+
+describe('party server validation', () => {
+  it.each([
+    'ftp://jam.example.com', 'https://user:secret@jam.example.com',
+    'https://jam.example.com?token=private', 'https://jam.example.com#fragment',
+    '//jam.example.com', 'https://jam.example.com\\other',
+    'https://jam.example.com/a b', 'https://', '', 'https://jam.example.com:0',
+    'http://jam.example.com', 'https://api.bitchord.kushagrasingh.in.',
+    'https://convx-sync.cosmictaser-dev.workers.dev',
+  ])('rejects invalid server %s without falling back', (server) => {
+    expect(sanitizeServerUrl(server)).toBeNull();
+    expect(selectPartyServer(server, 'https://default.example')).toBeNull();
+    expect(inviteUrl('AB12CD', server, 'https://breezze.example')).toBeNull();
+    expect(parseInvite('https://breezze.example/invite/AB12CD?server=' + encodeURIComponent(server))).toBeNull();
+  });
+
+  it('normalizes valid endpoints and permits explicitly configured local servers', () => {
+    expect(sanitizeServerUrl(' JAM.example.com:8443/party/ ')).toBe('https://jam.example.com:8443/party');
+    expect(sanitizeServerUrl('http://localhost:8080/')).toBe('http://localhost:8080');
+    expect(selectPartyServer(null, 'https://default.example')).toBe('https://default.example');
+    expect(selectPartyServer(undefined, '')).toBeNull();
+  });
+
+  it('rejects ambiguous server parameters and credential-bearing invite links', () => {
+    expect(parseInvite('https://breezze.example/invite/AB12CD?server=one.example&server=two.example')).toBeNull();
+    expect(parseInvite('https://user:secret@breezze.example/invite/AB12CD')).toBeNull();
   });
 });
