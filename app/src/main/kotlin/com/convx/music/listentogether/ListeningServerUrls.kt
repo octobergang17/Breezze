@@ -33,7 +33,7 @@ internal object ListeningServerUrls {
         val host = uri.host?.trimEnd('.')?.lowercase() ?: return null
         val scheme = uri.scheme?.lowercase() ?: return null
         val allowedScheme = scheme == secureScheme || (scheme == localScheme && host in loopbackHosts)
-        if (!allowedScheme || host in upstreamHosts || uri.port > 65_535 ||
+        if (!allowedScheme || host in upstreamHosts || uri.port == 0 || uri.port > 65_535 ||
             uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null
         ) return null
         return scheme + "://" + uri.rawAuthority.lowercase() + uri.rawPath

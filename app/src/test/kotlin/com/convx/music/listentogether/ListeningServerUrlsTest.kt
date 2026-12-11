@@ -37,6 +37,7 @@ class ListeningServerUrlsTest {
         assertNull(ListeningServerUrls.party("https://party.example#other"))
         assertNull(ListeningServerUrls.party("https:///malformed"))
         assertNull(ListeningServerUrls.party("https://party.example:65536"))
+        assertNull(ListeningServerUrls.room("wss://room.example:0"))
     }
 
     @Test

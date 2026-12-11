@@ -419,6 +419,8 @@ class ListenTogetherClient(
     }
 
     private val client = OkHttpClient.Builder()
+        // Resume tokens belong to the confirmed endpoint, including during a socket upgrade.
+        .followRedirects(false)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
