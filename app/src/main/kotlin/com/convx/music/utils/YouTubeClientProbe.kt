@@ -4,6 +4,8 @@
  */
 package com.convx.music.utils
 
+import com.music.innertube.isYouTubePlaybackAuthorizationDenied
+
 import com.music.innertube.YouTube
 import com.music.innertube.models.YouTubeClient
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +60,13 @@ object YouTubeClientProbe {
         clients: List<YouTubeClient>,
         isLoggedIn: Boolean,
     ): List<Result> = withContext(Dispatchers.IO) {
-        clients.map { client -> probe(videoId, client, isLoggedIn) }
+        buildList {
+            for (client in clients) {
+                val result = probe(videoId, client, isLoggedIn)
+                add(result)
+                if (result.outcome == Outcome.REFUSED) break
+            }
+        }
     }
 
     private suspend fun probe(
@@ -96,15 +104,15 @@ object YouTubeClientProbe {
                                 // probe deliberately does not solve ciphers: it is measuring
                                 // which fingerprints YouTube still serves directly.
                                 url == null -> Outcome.NO_FORMAT
-                                urlIsServing(url) -> Outcome.PLAYABLE
-                                else -> Outcome.DEAD_URL
+                                else -> measureStreamStatus(url)
                             }
                         }
                     }
                 } ?: run { outcome = Outcome.ERROR; reason = "timed out" }
             }.onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 outcome = Outcome.ERROR
-                reason = error.message?.take(120)
+                reason = error.javaClass.simpleName
             }
         }
 
@@ -116,7 +124,7 @@ object YouTubeClientProbe {
      * fingerprint usually looks like, and it is invisible unless the URL is actually
      * fetched. Range-limited to one byte so this costs nothing.
      */
-    private fun urlIsServing(url: String): Boolean = runCatching {
+    private fun measureStreamStatus(url: String): Outcome = runCatching {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             setRequestProperty("Range", "bytes=0-0")
@@ -124,11 +132,16 @@ object YouTubeClientProbe {
             readTimeout = URL_CHECK_TIMEOUT_MILLIS
         }
         try {
-            connection.responseCode in 200..299
+            val statusCode = connection.responseCode
+            when {
+                isYouTubePlaybackAuthorizationDenied(statusCode) -> Outcome.REFUSED
+                statusCode in 200..299 -> Outcome.PLAYABLE
+                else -> Outcome.DEAD_URL
+            }
         } finally {
             connection.disconnect()
         }
-    }.getOrDefault(false)
+    }.getOrDefault(Outcome.DEAD_URL)
 
     /** Render a run as something a user can paste into a bug report. */
     fun format(videoId: String, results: List<Result>): String = buildString {

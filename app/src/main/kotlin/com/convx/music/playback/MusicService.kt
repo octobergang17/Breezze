@@ -225,6 +225,7 @@ import com.convx.music.utils.NetworkConnectivityObserver
 import com.convx.music.utils.ScrobbleManager
 import com.convx.music.utils.SyncUtils
 import com.convx.music.utils.YTPlayerUtils
+import com.music.innertube.YouTubePlaybackDenied
 import com.convx.music.constants.StopMusicOnTaskClearKey
 import com.convx.music.utils.dataStore
 import com.convx.music.utils.get
@@ -3603,6 +3604,9 @@ class MusicService :
 
         private fun playbackResolutionException(cause: Throwable): PlaybackException = when (cause) {
             is PlaybackException -> cause
+            is YouTubePlaybackDenied -> PlaybackException(
+                cause.message, cause, PlaybackException.ERROR_CODE_REMOTE_ERROR,
+            )
             is java.net.ConnectException, is java.net.UnknownHostException -> PlaybackException(
                 getString(R.string.error_no_internet),
                 cause,
