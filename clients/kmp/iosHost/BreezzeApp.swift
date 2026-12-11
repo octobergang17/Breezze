@@ -115,25 +115,56 @@ private struct SafeAreaProbe: UIViewRepresentable {
     func updateUIView(_ view: ProbeView, context: Context) {}
 
     final class ProbeView: UIView {
+        private let checkLandscape = ProcessInfo.processInfo.arguments.contains("--breezze-check-landscape")
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
             guard window != nil else { return }
-            // Sample after the first layout and the window's safe insets have settled.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-                self?.reportFrame()
+                self?.checkFrame()
             }
         }
 
-        private func reportFrame() {
-            guard let window else { return }
+        private func checkFrame() {
+            guard let window, let scene = window.windowScene else { return }
+            if checkLandscape {
+                window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeLeft)) { error in
+                    let code = (error as NSError).code
+                    Self.report("FAIL orientation=landscape rotationError=\(code)")
+                }
+            }
+            reportFrame(attemptsRemaining: 40)
+        }
+
+        private func reportFrame(attemptsRemaining: Int) {
+            guard let window, let scene = window.windowScene else { return }
             let content = convert(bounds, to: window)
             let insets = window.safeAreaInsets
             let safe = window.bounds.inset(by: insets)
-            let fits = !content.isEmpty && insets.top > 0 && insets.bottom > 0 &&
+            let orientation = scene.interfaceOrientation
+            let expectedOrientation = checkLandscape ? "landscape" : "portrait"
+            let orientationMatches = checkLandscape
+                ? orientation.isLandscape && window.bounds.width > window.bounds.height
+                : orientation.isPortrait && window.bounds.height > window.bounds.width
+            let hasInsets = checkLandscape
+                ? insets.left > 0 && insets.right > 0
+                : insets.top > 0 && insets.bottom > 0
+            let fits = orientationMatches && hasInsets && !content.isEmpty &&
                 safe.insetBy(dx: -1, dy: -1).contains(content)
+            if !fits && attemptsRemaining > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                    self?.reportFrame(attemptsRemaining: attemptsRemaining - 1)
+                }
+                return
+            }
             let result = fits ? "PASS" : "FAIL"
-            let report = "BREEZZE_SAFE_AREA \(result) content=\(content) safe=\(safe) insets=\(insets)\n"
-            FileHandle.standardOutput.write(Data(report.utf8))
+            Self.report("\(result) orientation=\(expectedOrientation) actualOrientation=\(orientation.rawValue) " +
+                "content=\(content) safe=\(safe) insets=\(insets)")
+        }
+
+        private static func report(_ result: String) {
+            FileHandle.standardOutput.write(Data("BREEZZE_SAFE_AREA \(result)\n".utf8))
         }
     }
 }

@@ -18,6 +18,15 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         UIBackgroundModes: [audio]
         UILaunchStoryboardName: LaunchScreen
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     postBuildScripts:
       - name: Sync Compose resources into Breezze.app
         basedOnDependencyAnalysis: false
