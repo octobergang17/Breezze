@@ -118,3 +118,50 @@ func TestTrackerCap(t *testing.T) {
 		t.Fatalf("got %+v, want a and c", got)
 	}
 }
+
+func TestSessionsShareInstallationWithoutSharingClose(t *testing.T) {
+	tr := NewTracker(6*time.Minute, 5)
+	install, oldTab, reloadedTab := [16]byte{1}, [16]byte{2}, [16]byte{3}
+	tr.UpdateSession(install, oldTab, Browser, true, 1)
+	tr.UpdateSession(install, reloadedTab, Browser, true, 2)
+	tr.Sweep(3)
+	if got := tr.Counts(); got.Online != 1 || got.Browser != 1 {
+		t.Fatalf("both open pages should count as one browser, got %+v", got)
+	}
+
+	tr.UpdateSession(install, oldTab, Browser, false, 4)
+	tr.Close(install) // A close from an older client only affects its legacy lease.
+	tr.Sweep(5)
+	if got := tr.Counts(); got.Browser != 1 {
+		t.Fatalf("a close from another session should leave the reloaded page online, got %+v", got)
+	}
+
+	tr.UpdateSession(install, reloadedTab, Browser, false, 6)
+	tr.UpdateSession(install, oldTab, Browser, true, 7) // Delayed until after its close.
+	tr.Sweep(8)
+	if got := tr.Counts(); got.Online != 0 {
+		t.Fatalf("a delayed heartbeat should not reopen the closed session, got %+v", got)
+	}
+}
+
+func TestSessionCloseBeforeOpenAndLeaseCap(t *testing.T) {
+	tr := NewTracker(6*time.Minute, 2)
+	install, session := [16]byte{1}, [16]byte{2}
+	other, otherSession := [16]byte{3}, [16]byte{4}
+	tr.UpdateSession(install, session, Browser, false, 1)
+	tr.UpdateSession(install, session, Browser, true, 2)
+	tr.UpdateSession(other, otherSession, Browser, true, 3)
+	tr.Ping([16]byte{5}, Android, 4)
+	tr.Sweep(5)
+	if got := tr.Counts(); got.Online != 1 || got.Browser != 1 {
+		t.Fatalf("close should suppress a late first heartbeat and still count against the cap, got %+v", got)
+	}
+
+	afterExpiry := 1 + closedLeaseWindow.Milliseconds() + 1
+	tr.Sweep(afterExpiry)
+	tr.Ping([16]byte{5}, Android, afterExpiry)
+	tr.Sweep(afterExpiry)
+	if got := tr.Counts(); got.Online != 2 || got.Browser != 1 || got.Android != 1 {
+		t.Fatalf("expired tombstones should release capacity, got %+v", got)
+	}
+}

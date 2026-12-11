@@ -302,15 +302,17 @@ func handleTime(w http.ResponseWriter, r *http.Request) {
 
 // handlePresence takes the open apps' heartbeat:
 // {"id": "<install uuid>", "platform": "android"|"pc"|"browser", "open": true|false}.
+// Web renderers may add a sessionId UUID to scope their updates to one open page.
 func handlePresence(w http.ResponseWriter, r *http.Request) {
 	if !presenceLimiter.Allow(clientIP(r)) {
 		jsonError(w, http.StatusTooManyRequests, "rate_limited", "Too many presence pings from this address.")
 		return
 	}
 	var body struct {
-		ID       string `json:"id"`
-		Platform string `json:"platform"`
-		Open     *bool  `json:"open"`
+		ID        string  `json:"id"`
+		Platform  string  `json:"platform"`
+		Open      *bool   `json:"open"`
+		SessionID *string `json:"sessionId"`
 	}
 	if !decodeJSONBody(w, r, &body) {
 		return
@@ -337,7 +339,14 @@ func handlePresence(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusForbidden, "origin_not_allowed", "Presence is only accepted from the apps and the web player.")
 		return
 	}
-	if *body.Open {
+	if body.SessionID != nil {
+		sessionID, ok := presence.ParseID(*body.SessionID)
+		if !ok || sessionID == ([16]byte{}) {
+			jsonError(w, http.StatusUnprocessableEntity, "invalid_session_id", "sessionId must be a non-zero UUID.")
+			return
+		}
+		presenceTracker.UpdateSession(id, sessionID, platform, *body.Open, clock.NowMs())
+	} else if *body.Open {
 		presenceTracker.Ping(id, platform, clock.NowMs())
 	} else {
 		presenceTracker.Close(id)
@@ -1310,8 +1319,8 @@ func membersFrame(p *party.Party) map[string]interface{} {
 
 // Background Heartbeat Ticker
 
-// startPresenceSweeper refreshes the live counts. A pass over 10k installs is
-// well under a millisecond, and stats reads never wait on it.
+// startPresenceSweeper refreshes the live counts. Stats reads reuse the last
+// published counts while a sweep is in progress.
 func startPresenceSweeper() {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
