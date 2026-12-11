@@ -131,6 +131,15 @@ with sync_playwright() as p:
     expect(launch_page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
     expect(launch).to_have_count(0)
     assert launch_page.evaluate("window.breezzeLaunchFade") == {"duration": 160, "appMounted": True}
+    manifest = launch_context.new_cdp_session(launch_page).send("Page.getAppManifest")
+    assert not manifest["errors"], manifest["errors"]
+    identity = json.loads(manifest["data"])
+    assert identity["id"] == identity["start_url"] == identity["scope"] == "/"
+    assert identity["name"] == identity["short_name"] == "Breezze"
+    assert identity["display"] == "standalone"
+    assert identity["background_color"] == identity["theme_color"] == "#000000"
+    icon = launch_page.request.get(BASE + identity["icons"][0]["src"])
+    assert icon.ok and icon.body() == (Path(__file__).resolve().parents[1] / "public/brand/breezze-app-icon-1024.png").read_bytes()
 
     launch_page.emulate_media(reduced_motion="reduce")
     launch_page.goto(BASE + "/settings", wait_until="commit")
@@ -234,6 +243,8 @@ with sync_playwright() as p:
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60000)
     assert page.evaluate("async () => (await caches.match('/breezze-symbol-white.svg'))?.ok")
+    assert page.evaluate("async () => (await caches.match('/manifest.webmanifest'))?.ok")
+    assert page.evaluate("async () => (await caches.match('/breezze-app-icon.png'))?.ok")
     context.set_offline(True)
     page.goto(BASE, wait_until="domcontentloaded")
     expect(page).to_have_url(BASE + "/offline")
