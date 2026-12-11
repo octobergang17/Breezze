@@ -13,6 +13,12 @@ jobs:
   bit-backend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      redis:
+        image: redis:8.2-alpine
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 10
+        ports:
+          - 6379/tcp
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
@@ -20,6 +26,8 @@ jobs:
           go-version-file: upstream/bit_chord/backend/go.mod
           cache-dependency-path: upstream/bit_chord/backend/go.sum
       - working-directory: upstream/bit_chord/backend
+        env:
+          BREEZZE_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}
         run: go test ./...
   bit-web-settings:
     runs-on: ubuntu-24.04
