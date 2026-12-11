@@ -29,6 +29,17 @@ internal class DesktopOfflineAudio(
         require(mime(name) != null) { "Unsupported audio format" }
         val expectedSize = Files.size(path)
         require(expectedSize > 0L) { "Audio file is empty" }
+        // Identical content with the same display filename is the same local import.
+        // Compare bytes, not just size/name, and do this before checking free space:
+        // reusing an existing copy does not allocate additional media storage.
+        val existing = records(base).firstOrNull { (_, file) ->
+            file.fileName.toString() == name && Files.size(file) == expectedSize &&
+                Files.mismatch(path, file) == -1L
+        }
+        if (existing != null) {
+            require(Files.size(path) == expectedSize) { "Audio file changed during import" }
+            return@synchronized track(existing.first, name)
+        }
         require(expectedSize <= usableBytes(base)) { "Not enough free device storage" }
         val id = UUID.randomUUID().toString()
         val temporary = Files.createTempDirectory(base, ".import-")

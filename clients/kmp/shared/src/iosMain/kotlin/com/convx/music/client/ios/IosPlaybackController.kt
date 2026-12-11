@@ -30,6 +30,7 @@ import com.convx.music.playback.shouldPauseOnToggle
 import com.convx.music.playback.smart.TransitionStyle
 import com.convx.music.client.ios.avplayercompat.convx_av_player_current_time_seconds
 import com.convx.music.client.ios.avplayercompat.convx_av_player_duration_seconds
+import com.convx.music.client.ios.avplayercompat.convx_av_player_has_video
 import com.convx.music.client.ios.avplayercompat.convx_av_player_item_status
 import com.convx.music.client.ios.avplayercompat.convx_av_player_pause
 import com.convx.music.client.ios.avplayercompat.convx_av_player_play
@@ -83,6 +84,8 @@ internal class IosPlaybackController(
     private var standbyPlayer = secondaryPlayer
     private val _playbackSnapshot = MutableStateFlow(PlaybackSnapshot.EMPTY)
     override val playbackSnapshot: StateFlow<PlaybackSnapshot> = _playbackSnapshot.asStateFlow()
+    private val mutableVideoPlayer = MutableStateFlow<AVPlayer?>(null)
+    val videoPlayer: StateFlow<AVPlayer?> = mutableVideoPlayer.asStateFlow()
     override val sleepTimer = PlaybackSleepTimer(
         scope = scope,
         nowMillis = { Clock.System.now().toEpochMilliseconds() },
@@ -412,6 +415,7 @@ internal class IosPlaybackController(
     override fun release() {
         if (released) return
         released = true
+        mutableVideoPlayer.value = null
         val finalCheckpoint = currentCheckpoint()
         resolveJob?.cancel()
         startupTimeoutJob?.cancel()
@@ -554,6 +558,9 @@ internal class IosPlaybackController(
         ) ?: return null
         if (incomingIndex == currentIndex) return null
         val incoming = queue.getOrNull(incomingIndex) ?: return null
+        if (outgoing.providerId == IosOfflineAudio.VIDEO_PROVIDER_ID || incoming.providerId == IosOfflineAudio.VIDEO_PROVIDER_ID) {
+            return null
+        }
         val outgoingIdentity = outgoing.analysisIdentity
         val incomingIdentity = incoming.analysisIdentity
         trackAnalysisCache.preload(outgoingIdentity)
@@ -694,6 +701,10 @@ internal class IosPlaybackController(
 
     private fun publish() {
         val track = currentRequest
+        mutableVideoPlayer.value = activePlayer.takeIf {
+            !released && track?.providerId == IosOfflineAudio.VIDEO_PROVIDER_ID &&
+                activeStream != null && convx_av_player_has_video(it) != 0
+        }
         _playbackSnapshot.value = if (track == null) PlaybackSnapshot.EMPTY else PlaybackSnapshot(
             track = PlaybackTrackSnapshot(
                 id = track.id,

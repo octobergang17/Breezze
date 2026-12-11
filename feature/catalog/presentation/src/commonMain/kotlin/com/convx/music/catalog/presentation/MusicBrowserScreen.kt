@@ -166,7 +166,7 @@ fun MusicBrowserScreen(
                 }
             }
             if (!pageState.canGoBack && onOfflineRequested != null) {
-                IosText("Offline audio", color = IosTheme.colors.accent,
+                IosText("Offline media", color = IosTheme.colors.accent,
                     modifier = Modifier.clickable(onClick = onOfflineRequested).padding(vertical = 4.dp))
             }
             if (portableStore != null && portableRepository != null && !pageState.canGoBack) {
