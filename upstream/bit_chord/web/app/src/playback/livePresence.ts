@@ -49,8 +49,16 @@ type PresenceSession = { identity?: PresenceIdentity; controller: AbortControlle
 
 let fallbackId: string | undefined;
 
+function validInstallId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+    && value !== '00000000-0000-0000-0000-000000000000';
+}
+
 function readLegacyId(): string | null {
-  try { return localStorage.getItem(ID_KEY); } catch { return null; }
+  try {
+    const value = localStorage.getItem(ID_KEY);
+    return validInstallId(value) ? value : null;
+  } catch { return null; }
 }
 
 async function sharedInstallId(signal: AbortSignal): Promise<string> {
@@ -69,7 +77,7 @@ async function sharedInstallId(signal: AbortSignal): Promise<string> {
     try {
       const stored: unknown = await transaction.store.get(ID_KEY);
       signal.throwIfAborted();
-      let id = typeof stored === 'string' ? stored : '';
+      let id = validInstallId(stored) ? stored : '';
       if (!id) {
         id = readLegacyId() || crypto.randomUUID();
         await transaction.store.put(id, ID_KEY);
@@ -92,7 +100,7 @@ function fallbackInstallId(): string {
     if (held) return held;
     fresh = fallbackId ?? crypto.randomUUID();
     localStorage.setItem(ID_KEY, fresh);
-    return localStorage.getItem(ID_KEY) || fresh;
+    return readLegacyId() || fresh;
   } catch {
     return fallbackId ??= fresh ?? crypto.randomUUID();
   }
@@ -258,7 +266,7 @@ export function startLivePresence(): () => void {
     if (event.key === ID_KEY && session?.identity && !session.sharedId) {
       let storedId: string | null;
       try { storedId = storage.getItem(ID_KEY); } catch { return; }
-      if (storedId && session.identity.id !== storedId) {
+      if (validInstallId(storedId) && session.identity.id !== storedId) {
         stop();
         synchronize();
       }
