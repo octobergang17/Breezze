@@ -98,7 +98,7 @@ export default function AccountSettingsPage() {
           {config.partyServerUrl && (
             <Toggle
               label="Share anonymous online presence"
-              detail="Send a random installation ID and platform to the configured service for aggregate listener counts. No tracks are sent."
+              detail="Send a random installation ID and platform for aggregate listener counts across open Breezze tabs in this browser. No tracks are sent."
               icon={<Users size={18} />}
               checked={presenceEnabled}
               onChange={setPresenceEnabled}

@@ -10,6 +10,66 @@ from urllib.error import URLError
 from playwright.sync_api import sync_playwright, expect
 
 BASE = os.environ.get("BREEZZE_TEST_WEB_ORIGIN", "http://127.0.0.1:4173").rstrip("/")
+PRESENCE = os.environ.get("BREEZZE_TEST_PRESENCE_URL", "http://127.0.0.1:8787/api/presence")
+
+
+def check_presence_consent(browser):
+    context = browser.new_context(service_workers="block")
+    try:
+        requests = []
+        options = {
+            "access-control-allow-origin": BASE,
+            "access-control-allow-methods": "POST",
+            "access-control-allow-headers": "content-type",
+        }
+
+        def presence_response(route):
+            if route.request.method == "OPTIONS":
+                route.fulfill(status=204, headers=options)
+            else:
+                requests.append(route.request.post_data_json)
+                route.fulfill(json={"intervalSec": 300}, headers=options)
+
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
+        context.route(PRESENCE, presence_response)
+        first = context.new_page()
+        second = context.new_page()
+        for page in (first, second):
+            page.goto(BASE + "/settings/account", wait_until="domcontentloaded")
+
+        def consent(page):
+            return page.get_by_role("checkbox", name="Share anonymous online presence", exact=False)
+
+        def presence_open(response):
+            return response.url == PRESENCE and response.request.method == "POST" and response.request.post_data_json["open"]
+
+        def presence_closed(response):
+            return response.url == PRESENCE and response.request.method == "POST" and not response.request.post_data_json["open"]
+
+        expect(consent(first)).not_to_be_checked()
+        expect(consent(second)).not_to_be_checked()
+        assert not requests
+        assert first.evaluate("localStorage.getItem('breezze:presence-id')") is None
+
+        with first.expect_response(presence_open, timeout=10000):
+            consent(first).press("Space")
+        expect(consent(second)).to_be_checked()
+        with second.expect_response(presence_open, timeout=10000) as opened:
+            second.reload(wait_until="domcontentloaded")
+        expect(consent(second)).to_be_checked()
+        payload = opened.value.request.post_data_json
+        assert payload == {"id": requests[0]["id"], "platform": "browser", "open": True}
+
+        with first.expect_response(presence_closed, timeout=10000), second.expect_response(presence_closed, timeout=10000):
+            consent(second).press("Space")
+        expect(consent(first)).not_to_be_checked()
+        first.reload(wait_until="domcontentloaded")
+        expect(consent(first)).not_to_be_checked()
+        assert requests[-1] == {"id": payload["id"], "platform": "browser", "open": False}
+    finally:
+        context.close()
+
+
 for attempt in range(60):
     try:
         with urlopen(BASE, timeout=2) as response:
@@ -22,6 +82,8 @@ else:
 
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
+    check_presence_consent(browser)
+    print("Chromium: Breezze presence is opt-in, persists, and revokes across tabs")
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     # Settings are local; no credentials, third-party calls, or licensed streams are needed.
     context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
