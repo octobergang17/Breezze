@@ -36,6 +36,15 @@ RETIRED_BRAND_ALIASES = {
     *(f"app_icons/icon-1024({variant}).png" for variant in (2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20)),
 }
 
+# Playback adapters that lack a supported entitlement path, and their dedicated UI and test.
+# Source and attribution remain available at BASELINE.
+RETIRED_PROVIDER_SOURCES = {
+    "app/src/main/kotlin/com/convx/music/ui/screens/settings/JioSettings.kt",
+    "app/src/main/kotlin/com/convx/music/utils/tidal/TidalService.kt",
+    "app/src/test/java/com/convx/music/utils/tidal/TidalServiceTest.kt",
+    "integrations/src/main/kotlin/com/music/jiosaavn/SaavnService.kt",
+}
+
 def blobs(ref):
     result = {}
     data = subprocess.check_output(["git", "ls-tree", "-r", "-z", ref])
@@ -73,6 +82,7 @@ def main():
                 is_duplicate = after.get(retired_drawables.get(target)) == value
                 if prefix == "upstream/convx/" and (
                     is_example or is_empty_asset or is_duplicate or target in RETIRED_BRAND_ALIASES
+                    or target in RETIRED_PROVIDER_SOURCES
                 ):
                     retired.append(target)
                 else:
@@ -82,12 +92,16 @@ def main():
         print(f"{prefix}: {len(original) - len(missing) - len(modified) - len(retired)} unchanged, "
               f"{len(modified)} adapted, {len(retired)} retired, {len(missing)} missing")
         for path in retired:
-            print(f"RETIRED ASSET {path}")
+            kind = "SOURCE" if path in RETIRED_PROVIDER_SOURCES else "ASSET"
+            print(f"RETIRED {kind} {path}")
         for path in modified:
             print(f"ADAPTED {path}")
         for path in missing:
             print(f"MISSING {path}")
         failed |= bool(missing)
+    for path in sorted(RETIRED_PROVIDER_SOURCES.intersection(after)):
+        print(f"RETIRED PROVIDER SOURCE PRESENT {path}")
+        failed = True
     # The original BitChord models must remain byte-identical at the active source paths.
     pairs = [
         ("upstream/bit_chord/shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/settings/PlayerEnums.kt",

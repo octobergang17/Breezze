@@ -15,10 +15,8 @@ import com.music.innertube.models.YouTubeClient.Companion.IPADOS
 import com.music.innertube.models.YouTubeClient.Companion.IOS
 import com.music.innertube.models.YouTubeClient.Companion.MOBILE
 import com.music.innertube.models.YouTubeClient.Companion.TVHTML5
-import com.music.innertube.models.YouTubeClient.Companion.TVHTML5_SIMPLY_EMBEDDED_PLAYER
 import com.music.innertube.models.YouTubeClient.Companion.VISIONOS
 import com.music.innertube.models.YouTubeClient.Companion.WEB
-import com.music.innertube.models.YouTubeClient.Companion.WEB_CREATOR
 import com.music.innertube.models.YouTubeClient.Companion.WEB_REMIX
 import com.music.innertube.models.response.PlayerResponse
 import kotlinx.coroutines.CancellationException
@@ -77,6 +75,7 @@ class InnertubeAudioStreamResolver(
                 val alternative = resolveDirect(song.id, candidateDurationMs, quality)
                 if (alternative.isSuccess) return alternative
                 val error = alternative.exceptionOrNull()
+                if (error is YouTubePlaybackDenied) return alternative
                 if (error is CancellationException) throw error
             }
         } catch (cancellation: CancellationException) {
@@ -96,16 +95,13 @@ class InnertubeAudioStreamResolver(
                 ANDROID_VR_1_61_48,
                 ANDROID_VR_1_65_10,
                 WEB_REMIX,
-                TVHTML5_SIMPLY_EMBEDDED_PLAYER,
                 TVHTML5,
                 ANDROID_CREATOR,
                 IPADOS,
                 ANDROID_VR_NO_AUTH,
                 MOBILE,
                 WEB,
-                WEB_CREATOR,
             )
-            val unresolvedPlayers = mutableListOf<UnresolvedPlayer>()
             var progressiveFallback: PlaybackAudioStream? = null
             var shorterPreviewFound = false
             var webPoTokenAttempted = false
@@ -151,23 +147,17 @@ class InnertubeAudioStreamResolver(
                 if (playerResult.isFailure) {
                     val error = playerResult.exceptionOrNull()
                     if (error is CancellationException) throw error
+                    if (error is YouTubePlaybackDenied) throw error
                     continue
                 }
 
                 val player = playerResult.getOrThrow()
-                if (player.playabilityStatus.status != "OK") continue
+                requireYouTubePlaybackAuthorization(player.playabilityStatus.status)
                 val candidateDurationMs = player.trackDurationMs(durationMs)
                 val expectedDurationMs = durationMs?.takeIf { it > 0L } ?: candidateDurationMs
                 val streamingDataPoToken = if (client.useWebPoTokens) webPoTokens?.streamingData else null
                 val candidates = player.audioCandidates(trackId, candidateDurationMs, streamingDataPoToken = streamingDataPoToken)
                     .filter { quality.allowsCatalogBitrate(it.stream.bitrate) }
-                if (candidates.isEmpty()) {
-                    if (player.hasAudioFormats()) {
-                        unresolvedPlayers += UnresolvedPlayer(player, candidateDurationMs, streamingDataPoToken)
-                    }
-                    continue
-                }
-
                 for (candidate in candidates) {
                     if (!candidate.matchesTrackDuration(expectedDurationMs)) {
                         shorterPreviewFound = true
@@ -176,27 +166,8 @@ class InnertubeAudioStreamResolver(
                     when (repository.probeAudioStream(candidate.stream.url, candidate.contentLength)) {
                         AudioStreamProbeResult.RANGE_READABLE -> return Result.success(candidate.stream)
                         AudioStreamProbeResult.PROGRESSIVE_READABLE -> if (progressiveFallback == null) progressiveFallback = candidate.stream
+                        AudioStreamProbeResult.AUTHORIZATION_DENIED -> throw YouTubePlaybackDenied()
                         AudioStreamProbeResult.REFUSED, AudioStreamProbeResult.UNAVAILABLE -> Unit
-                    }
-                }
-                unresolvedPlayers += UnresolvedPlayer(player, candidateDurationMs, streamingDataPoToken)
-            }
-
-            if (unresolvedPlayers.isNotEmpty()) {
-                val newPipeStreams = PlatformStreamResolver.newPipePlayer(trackId).toMap()
-                for ((player, candidateDurationMs, streamingDataPoToken) in unresolvedPlayers) {
-                    val expectedDurationMs = durationMs?.takeIf { it > 0L } ?: candidateDurationMs
-                    for (candidate in player.audioCandidates(trackId, candidateDurationMs, newPipeStreams, streamingDataPoToken)
-                        .filter { quality.allowsCatalogBitrate(it.stream.bitrate) }) {
-                        if (!candidate.matchesTrackDuration(expectedDurationMs)) {
-                            shorterPreviewFound = true
-                            continue
-                        }
-                        when (repository.probeAudioStream(candidate.stream.url, candidate.contentLength)) {
-                            AudioStreamProbeResult.RANGE_READABLE -> return Result.success(candidate.stream)
-                            AudioStreamProbeResult.PROGRESSIVE_READABLE -> if (progressiveFallback == null) progressiveFallback = candidate.stream
-                            AudioStreamProbeResult.REFUSED, AudioStreamProbeResult.UNAVAILABLE -> Unit
-                        }
                     }
                 }
             }
@@ -222,7 +193,6 @@ class InnertubeAudioStreamResolver(
     private suspend fun PlayerResponse.audioCandidates(
         videoId: String,
         durationMs: Long?,
-        newPipeStreams: Map<Int, String> = emptyMap(),
         streamingDataPoToken: String? = null,
     ): List<AudioCandidate> {
         val data = streamingData ?: return emptyList()
@@ -242,7 +212,6 @@ class InnertubeAudioStreamResolver(
             val urls = buildList {
                 directUrl?.let(::add)
                 platformUrl?.let(::add)
-                newPipeStreams[format.itag]?.let(::add)
             }.distinct()
             val reportedDurationMs = format.approxDurationMs?.toLongOrNull()?.takeIf { it > 0L }
             for (candidateUrl in urls) {
@@ -270,10 +239,6 @@ class InnertubeAudioStreamResolver(
         )
     }
 
-    private fun PlayerResponse.hasAudioFormats(): Boolean = streamingData?.let { data ->
-        (data.adaptiveFormats + data.formats.orEmpty()).any { it.isAudio }
-    } == true
-
     private fun PlayerResponse.trackDurationMs(fallbackDurationMs: Long?): Long? =
         fallbackDurationMs?.takeIf { it > 0L }
             ?: videoDetails?.lengthSeconds?.toLongOrNull()?.takeIf { it > 0L }?.times(1_000L)
@@ -296,12 +261,6 @@ class InnertubeAudioStreamResolver(
             return length * BITS_PER_BYTE * MILLIS_PER_SECOND / bitrate
         }
     }
-
-    private data class UnresolvedPlayer(
-        val player: PlayerResponse,
-        val durationMs: Long?,
-        val streamingDataPoToken: String?,
-    )
 
     private fun String.withStreamingDataPoToken(token: String): String =
         if (contains("pot=")) this else "$this${if ('?' in this) '&' else '?'}pot=$token"

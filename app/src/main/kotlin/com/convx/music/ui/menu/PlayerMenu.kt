@@ -104,7 +104,6 @@ import com.convx.music.ui.component.IosMenuGroup
 import com.convx.music.ui.component.IosMenuItemData
 import com.convx.music.ui.component.NewAction
 import com.convx.music.ui.component.NewActionGrid
-import com.convx.music.constants.EnableSaavnStreamingKey
 import com.convx.music.utils.rememberPreference
 import com.convx.music.ui.player.menuLabel
 import com.convx.music.ui.player.rememberSleepTimerState
@@ -136,7 +135,6 @@ fun PlayerMenu(
     if (showAudioDevices) AudioDeviceMenu(onDismiss = { showAudioDevices = false })
     val librarySong by database.song(mediaMetadata.id).collectAsState(initial = null)
     val coroutineScope = rememberCoroutineScope()
-    val (saavnEnabled) = rememberPreference(EnableSaavnStreamingKey, defaultValue = false)
 
     val download by LocalDownloadUtil.current.get().getDownload(mediaMetadata.id)
         .collectAsState(initial = null)
@@ -300,14 +298,6 @@ fun PlayerMenu(
                     add(
                         IosMenuItemData(
                             title = { Text(text = stringResource(R.string.retry_stream)) },
-                            description = {
-                                Text(
-                                    text = if (saavnEnabled)
-                                        stringResource(R.string.retry_stream_desc_saavn)
-                                    else
-                                        stringResource(R.string.retry_stream_desc_yt)
-                                )
-                            },
                             icon = {
                                 SymbolIcon(symbol = sf("arrow.counterclockwise"), contentDescription = null, size = 24.dp)
                             },
