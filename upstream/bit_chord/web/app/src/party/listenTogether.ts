@@ -135,7 +135,7 @@ function resolvePartyServer(explicit?: string | null): string {
   const custom = partySettings().customServer;
   const fallback = typeof custom === 'string' ? custom.trim() || DEFAULT_SERVER : '';
   const base = selectPartyServer(explicit, fallback);
-  if (!base) throw new PartyError('bad_server', 'Enter a valid HTTP or HTTPS party server without credentials, query parameters or fragments.');
+  if (!base) throw new PartyError('bad_server', 'Enter a valid HTTPS party server without credentials, query parameters or fragments.');
   return base;
 }
 
@@ -190,7 +190,9 @@ async function errorOf(response: Response): Promise<PartyError> {
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000), credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json', ...init.headers } });
+    const timeout = AbortSignal.timeout(20_000);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    response = await fetch(url, { ...init, signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json', ...init.headers } });
   } catch {
     throw new PartyError('unreachable', UNREACHABLE);
   }
@@ -287,13 +289,13 @@ export async function joinParty(rawCode: string, serverUrl?: string | null): Pro
   });
 }
 
-export async function previewParty(rawCode: string, serverUrl?: string | null): Promise<PartyPreview> {
+export async function previewParty(rawCode: string, serverUrl?: string | null, signal?: AbortSignal): Promise<PartyPreview> {
   const code = cleanCode(rawCode);
   if (!code) throw new PartyError('bad_code', `A party code is ${CODE_LENGTH} letters or digits.`);
   refuseIfRecentlyKicked(code);
   const base = resolvePartyServer(serverUrl);
   try {
-    return await request<PartyPreview>(`${base}/api/parties/${code}/preview`);
+    return await request<PartyPreview>(`${base}/api/parties/${code}/preview`, { signal });
   } catch (error) {
     // A server that predates /preview answers its router's plain-text 404: still joinable.
     if (error instanceof PartyError && error.code === 'http_404') {

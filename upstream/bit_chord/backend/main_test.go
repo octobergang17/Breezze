@@ -593,9 +593,12 @@ func TestInviteLanding(t *testing.T) {
 	if !strings.Contains(content, "<title>Breezze Listen Together - Party "+code+"</title>") {
 		t.Error("Expected the invite page to display Breezze branding")
 	}
-	expectedDeepLinkPrefix := "bitchord://party/" + code
+	expectedDeepLinkPrefix := "breezze://party/" + code
 	if !strings.Contains(content, expectedDeepLinkPrefix) {
 		t.Errorf("Expected HTML content to contain deep link %s", expectedDeepLinkPrefix)
+	}
+	if !strings.Contains(content, "#Intent;scheme=breezze;end") {
+		t.Error("Expected the Android intent to use the Breezze scheme")
 	}
 	if !strings.Contains(content, code) {
 		t.Errorf("Expected HTML content to contain party code %s", code)
