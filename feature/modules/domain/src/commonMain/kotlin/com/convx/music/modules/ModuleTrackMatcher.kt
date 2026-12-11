@@ -8,14 +8,30 @@ import kotlin.math.abs
  * RecordingSubstitution: require corroborating artist and runtime evidence.
  * Keep this common implementation authoritative for Android, iOS and desktop.
  */
-internal fun ModuleSearchResult.matches(request: PlaybackRequestTrack): Boolean {
-    val title = normalizedIdentity(request.title)
-    if (id.isBlank() || title.isEmpty() || normalizedIdentity(this.title) != title) return false
-    val wantedArtists = request.artists.flatMap(::artistIdentities).toSet()
-    val candidateArtists = artistIdentities(artist).toSet()
+internal fun ModuleSearchResult.matches(request: PlaybackRequestTrack): Boolean =
+    id.isNotBlank() && matchesRecordingIdentity(
+        request.title, request.artists, request.durationMs,
+        title, listOf(artist), duration,
+    )
+
+/** Shared conservative substitution gate for native and module provider candidates.
+ * A metadata match is not an entitlement or proof of identical mastering.
+ */
+fun matchesRecordingIdentity(
+    wantedTitle: String,
+    wantedArtistNames: List<String>,
+    wantedDurationMs: Long?,
+    candidateTitle: String,
+    candidateArtistNames: List<String>,
+    candidateDurationSeconds: Int?,
+): Boolean {
+    val title = normalizedIdentity(wantedTitle)
+    if (title.isEmpty() || normalizedIdentity(candidateTitle) != title) return false
+    val wantedArtists = wantedArtistNames.flatMap(::artistIdentities).toSet()
+    val candidateArtists = candidateArtistNames.flatMap(::artistIdentities).toSet()
     if (wantedArtists.isEmpty() || wantedArtists.intersect(candidateArtists).isEmpty()) return false
-    val expectedMillis = request.durationMs?.takeIf { it > 0 } ?: return false
-    if (duration <= 0) return false
+    val expectedMillis = wantedDurationMs?.takeIf { it > 0 } ?: return false
+    val duration = candidateDurationSeconds?.takeIf { it > 0 } ?: return false
     return abs(duration.toLong() * 1_000L - expectedMillis) <= 5_000L
 }
 
