@@ -9,9 +9,11 @@ import com.convx.music.account.SecureSessionStore
 import com.music.innertube.InnertubeRepository
 import com.music.innertube.YouTubeRepository
 import com.music.innertube.models.AccountInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class InnertubeMusicAccountRepositoryTest {
@@ -72,6 +74,52 @@ class InnertubeMusicAccountRepositoryTest {
     }
 
     @Test
+    fun restoreRejectsAProviderResponseForADifferentChannel() = runBlocking {
+        val innertube = FakeInnertubeRepository(
+            accountInfoResult = Result.success(AccountInfo("Other", "user@example.com", null, null, "channel-2")),
+        )
+        val store = FakeSecureSessionStore(VALID_STORED_SESSION)
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+        assertEquals(MusicAccountResult.Failure(MusicAccountError.InvalidCredentials), repository.restore())
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+        assertNull(innertube.dataSyncId)
+        assertNull(store.value)
+    }
+
+    @Test
+    fun restoreRejectsAProviderResponseForADifferentEmail() = runBlocking {
+        val innertube = FakeInnertubeRepository(
+            accountInfoResult = Result.success(AccountInfo("Other", "other@example.com", null, null, "channel-1")),
+        )
+        val store = FakeSecureSessionStore(VALID_STORED_SESSION)
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+        assertEquals(MusicAccountResult.Failure(MusicAccountError.InvalidCredentials), repository.restore())
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+        assertNull(store.value)
+    }
+
+    @Test
+    fun cancelledSecureDeletionCannotLeaveRejectedProviderCredentialsActive() = runBlocking {
+        val innertube = FakeInnertubeRepository(
+            accountInfoResult = Result.success(AccountInfo("Other", "other@example.com", null, null, "channel-2")),
+        )
+        val store = FakeSecureSessionStore(VALID_STORED_SESSION).apply { cancelClear = true }
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+
+        assertFailsWith<CancellationException> { repository.restore() }
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+        assertNull(innertube.visitorData)
+        assertNull(innertube.dataSyncId)
+        assertEquals(VALID_STORED_SESSION, store.value)
+        repository.cancelSignIn()
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+    }
+
+    @Test
     fun failedRemoteValidationClearsRuntimeCredentialsButKeepsStoredSessionForRetry() = runBlocking {
         val innertube = FakeInnertubeRepository(
             accountInfoResult = Result.failure(IllegalStateException("Service unavailable")),
@@ -119,16 +167,81 @@ class InnertubeMusicAccountRepositoryTest {
         assertEquals(true, store.value?.contains("\"dataSyncId\":\"channel-2\""))
     }
 
+    @Test
+    fun restoringAnEmptyStoreInvalidatesPendingChannelChoices() = runBlocking {
+        val channels = listOf(
+            AccountInfo("Personal", null, "@personal", null, "channel-1"),
+            AccountInfo("Family", null, "@family", null, "channel-2"),
+        )
+        val innertube = FakeInnertubeRepository(accountChannelsResult = Result.success(channels))
+        val store = FakeSecureSessionStore(null)
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+        assertEquals(MusicAccountResult.Success(MusicSignInResult.ChooseChannel(channels.map { it.toMusicAccount() })),
+            repository.completeWebSignIn("SID=session-cookie", "visitor-data", null))
+        assertEquals(MusicAccountResult.Success(Unit), repository.restore())
+        assertEquals(MusicAccountResult.Failure(MusicAccountError.InvalidCredentials), repository.selectChannel("channel-2"))
+        repository.cancelSignIn()
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+        assertNull(innertube.visitorData)
+        assertNull(innertube.dataSyncId)
+        assertNull(store.value)
+    }
+
+    @Test
+    fun restoringACorruptStoreInvalidatesPendingChannelChoices() = runBlocking {
+        val channels = listOf(
+            AccountInfo("Personal", null, "@personal", null, "channel-1"),
+            AccountInfo("Family", null, "@family", null, "channel-2"),
+        )
+        val innertube = FakeInnertubeRepository(accountChannelsResult = Result.success(channels))
+        val store = FakeSecureSessionStore("invalid-json")
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+        repository.completeWebSignIn("SID=session-cookie", "visitor-data", null)
+        assertEquals(MusicAccountResult.Failure(MusicAccountError.InvalidCredentials), repository.restore())
+        assertEquals(MusicAccountResult.Failure(MusicAccountError.InvalidCredentials), repository.selectChannel("channel-2"))
+        repository.cancelSignIn()
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+        assertNull(store.value)
+    }
+
+    @Test
+    fun inaccessibleStoreCannotLeaveThePendingIdentityActive() = runBlocking {
+        val channels = listOf(
+            AccountInfo("Personal", null, "@personal", null, "channel-1"),
+            AccountInfo("Family", null, "@family", null, "channel-2"),
+        )
+        val innertube = FakeInnertubeRepository(accountChannelsResult = Result.success(channels))
+        val store = FakeSecureSessionStore(null)
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+        repository.completeWebSignIn("SID=session-cookie", "visitor-data", null)
+        store.failRead = true
+        assertEquals(MusicAccountResult.Failure(MusicAccountError.StorageUnavailable), repository.restore())
+        assertEquals(MusicAccountResult.Failure(MusicAccountError.InvalidCredentials), repository.selectChannel("channel-2"))
+        repository.cancelSignIn()
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+        assertNull(innertube.visitorData)
+        assertNull(innertube.dataSyncId)
+    }
+
     private class FakeSecureSessionStore(
         var value: String?,
     ) : SecureSessionStore {
-        override suspend fun read(): String? = value
+        var failRead = false
+        var cancelClear = false
+        override suspend fun read(): String? {
+            if (failRead) error("Store unavailable")
+            return value
+        }
 
         override suspend fun write(value: String) {
             this.value = value
         }
 
         override suspend fun clear() {
+            if (cancelClear) throw CancellationException("Secure deletion cancelled")
             value = null
         }
     }
