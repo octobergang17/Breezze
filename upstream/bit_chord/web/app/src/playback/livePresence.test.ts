@@ -15,10 +15,10 @@ describe('Breezze optional live presence', () => {
   afterEach(() => {
     stopPresence?.();
     stopPresence = undefined;
-    usePresenceSettings.setState({ enabled: false });
-    localStorage.clear();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    usePresenceSettings.getState().setEnabled(false);
+    localStorage.clear();
   });
 
   it('waits for an explicit opt-in before contacting the service or creating an ID', () => {
@@ -117,5 +117,63 @@ describe('Breezze optional live presence', () => {
     window.dispatchEvent(new Event('pageshow'));
     await vi.advanceTimersByTimeAsync(3_600_000);
     expect(fetch.mock.calls.map((call) => JSON.parse(call[1].body).open)).toEqual([true, false, true, false]);
+  });
+
+  it('does not initialize or send a close when consent is revoked while waiting for the installation lock', () => {
+    let begin!: () => void;
+    const request = vi.fn((_name: string, _options: LockOptions, acquired: () => void) => {
+      begin = acquired;
+      return Promise.resolve();
+    });
+    vi.stubGlobal('navigator', { locks: { request } });
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    stopPresence = startLivePresence();
+
+    usePresenceSettings.getState().setEnabled(true);
+    const signal = request.mock.calls[0]![1].signal;
+    expect(request.mock.calls[0]![0]).toBe(ID_KEY);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(localStorage.getItem(ID_KEY)).toBeNull();
+    // The write in another tab can precede its storage event in this document.
+    localStorage.setItem(ENABLED_KEY, '0');
+    begin();
+    expect(signal?.aborted).toBe(true);
+    expect(usePresenceSettings.getState().enabled).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(localStorage.getItem(ID_KEY)).toBeNull();
+  });
+
+  it('recovers from denied Web Locks and preserves its installation ID', async () => {
+    const request = vi.fn().mockRejectedValue(new DOMException('Lock unavailable', 'NotAllowedError'));
+    vi.stubGlobal('navigator', { locks: { request } });
+    const fetch = vi.fn().mockImplementation(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    stopPresence = startLivePresence();
+    usePresenceSettings.getState().setEnabled(true);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const id = localStorage.getItem(ID_KEY);
+    expect(id).toBeTruthy();
+    usePresenceSettings.getState().setEnabled(false);
+    expect(fetch.mock.calls.map((call) => JSON.parse(call[1].body))).toEqual([
+      { id, platform: 'browser', open: true }, { id, platform: 'browser', open: false },
+    ]);
+  });
+
+  it('keeps consent and an installation ID for this document when storage is blocked', () => {
+    const unavailable = () => { throw new DOMException('Storage unavailable', 'SecurityError'); };
+    vi.stubGlobal('localStorage', { getItem: unavailable, setItem: unavailable });
+    const fetch = vi.fn().mockImplementation(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+    stopPresence = startLivePresence();
+    expect(fetch).not.toHaveBeenCalled();
+
+    usePresenceSettings.getState().setEnabled(true);
+    window.dispatchEvent(new Event('pagehide'));
+    window.dispatchEvent(new Event('pageshow'));
+    usePresenceSettings.getState().setEnabled(false);
+    const messages = fetch.mock.calls.map((call) => JSON.parse(call[1].body));
+    expect(messages.map((message) => message.open)).toEqual([true, false, true, false]);
+    expect(new Set(messages.map((message) => message.id))).toEqual(new Set([messages[0].id]));
   });
 });

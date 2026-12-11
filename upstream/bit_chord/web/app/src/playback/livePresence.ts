@@ -16,15 +16,22 @@ import { create } from 'zustand';
 const ID_KEY = 'breezze:presence-id';
 const ENABLED_KEY = 'breezze:presence-enabled';
 
-function readEnabled(): boolean {
-  try { return localStorage.getItem(ENABLED_KEY) === '1'; } catch { return false; }
+function readEnabled(): boolean | undefined {
+  try { return localStorage.getItem(ENABLED_KEY) === '1'; } catch { return undefined; }
 }
+
+let sessionOnlyConsent = false;
 
 /** Optional aggregate presence, independent of playback and party membership. */
 export const usePresenceSettings = create<{ enabled: boolean; setEnabled: (enabled: boolean) => void }>()((set) => ({
-  enabled: readEnabled(),
+  enabled: readEnabled() ?? false,
   setEnabled: (enabled) => {
-    try { localStorage.setItem(ENABLED_KEY, enabled ? '1' : '0'); } catch { /* session-only preference */ }
+    try {
+      localStorage.setItem(ENABLED_KEY, enabled ? '1' : '0');
+      sessionOnlyConsent = false;
+    } catch {
+      sessionOnlyConsent = true;
+    }
     set({ enabled });
   },
 }));
@@ -34,16 +41,18 @@ const MAX_INTERVAL_SEC = 3600;
 const REQUEST_TIMEOUT_MS = 15_000;
 type PresenceSession = { id?: string; controller: AbortController };
 
+let fallbackId: string | undefined;
+
 function installId(): string {
+  let fresh: string | undefined;
   try {
     const held = localStorage.getItem(ID_KEY);
     if (held) return held;
-    const fresh = crypto.randomUUID();
+    fresh = fallbackId ?? crypto.randomUUID();
     localStorage.setItem(ID_KEY, fresh);
-    return fresh;
+    return localStorage.getItem(ID_KEY) || fresh;
   } catch {
-    // Storage blocked: an id per page load still counts this tab once.
-    return crypto.randomUUID();
+    return fallbackId ??= fresh ?? crypto.randomUUID();
   }
 }
 
@@ -116,16 +125,33 @@ export function startLivePresence(): () => void {
       session = active;
       const { signal } = active.controller;
       const begin = () => {
-        if (signal.aborted || !usePresenceSettings.getState().enabled) return;
+        if (signal.aborted || active.id) return;
+        // Another document can revoke consent while this tab is waiting for the lock.
+        const enabled = sessionOnlyConsent ? undefined : readEnabled();
+        if (enabled === false) {
+          usePresenceSettings.setState({ enabled });
+          return;
+        }
         active.id = installId();
         void loop(active.id, signal, DEFAULT_INTERVAL_SEC);
       };
-      // Concurrent first opt-ins must not race to assign the shared installation ID.
-      if (navigator.locks) {
-        void navigator.locks.request(ID_KEY, { signal }, begin).catch(() => begin());
-      } else {
-        begin();
-      }
+      // Only one document can create the initially missing shared installation ID.
+      try {
+        const locks = navigator.locks;
+        if (locks) {
+          void locks.request(ID_KEY, { signal }, begin).catch(begin);
+          return;
+        }
+      } catch { /* restricted browser context */ }
+      begin();
+    }
+  };
+  const refreshConsent = () => {
+    const enabled = sessionOnlyConsent ? undefined : readEnabled();
+    if (enabled !== undefined && enabled !== usePresenceSettings.getState().enabled) {
+      usePresenceSettings.setState({ enabled });
+    } else {
+      synchronize();
     }
   };
   const onPageHide = () => {
@@ -134,11 +160,24 @@ export function startLivePresence(): () => void {
   };
   const onPageShow = () => {
     pageOpen = true;
-    synchronize();
+    refreshConsent();
   };
   const onStorage = (event: StorageEvent) => {
-    if (event.storageArea === localStorage && (event.key === ENABLED_KEY || event.key === null)) {
-      usePresenceSettings.setState({ enabled: readEnabled() });
+    let storage: Storage;
+    try { storage = localStorage; } catch { return; }
+    if (event.storageArea !== storage) return;
+    if (event.key === ENABLED_KEY || event.key === null) {
+      sessionOnlyConsent = false;
+      refreshConsent();
+    }
+    // Tabs that could not acquire a lock converge on the ID currently in storage.
+    if (event.key === ID_KEY && session?.id) {
+      let storedId: string | null;
+      try { storedId = storage.getItem(ID_KEY); } catch { return; }
+      if (storedId && session.id !== storedId) {
+        stop();
+        synchronize();
+      }
     }
   };
 
@@ -147,7 +186,7 @@ export function startLivePresence(): () => void {
   window.addEventListener('storage', onStorage);
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('pageshow', onPageShow);
-  synchronize();
+  refreshConsent();
   return () => {
     unsubscribe();
     window.removeEventListener('storage', onStorage);
