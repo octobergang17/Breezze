@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import javafx.embed.swing.JFXPanel
-import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.MenuBar
 import java.awt.FileDialog
 import androidx.compose.ui.window.application
@@ -37,32 +35,13 @@ import com.music.innertube.innertubeDataModule
 import org.koin.compose.KoinApplication
 import org.koin.compose.koinInject
 import org.koin.dsl.module
-import java.awt.Color
 
 fun main() {
     val mediaStartup = DesktopMediaStartup()
     try {
-        application {
+        application(exitProcessOnExit = false) {
             var closeWindow by remember { mutableStateOf<() -> Unit>({ exitApplication() }) }
-            var windowVisible by remember { mutableStateOf(false) }
-            Window(
-                onCloseRequest = { closeWindow() },
-                title = "Breezze",
-                icon = painterResource("breezze-app-icon-1024.png"),
-                visible = windowVisible,
-            ) {
-                DisposableEffect(window) {
-                    window.background = Color.BLACK
-                    window.contentPane.background = Color.BLACK
-                    windowVisible = true
-                    onDispose {}
-                }
-                val startup = rememberDesktopStartup(mediaStartup)
-                val storage = startup.storage
-                if (storage == null) {
-                    DesktopLaunchScreen(failure = startup.failure, onRetry = startup.retry, onClose = closeWindow)
-                    return@Window
-                }
+            DesktopLaunchWindow(mediaStartup, onCloseRequest = { closeWindow() }) { storage ->
                 val directory = storage.directory
                 val offlineAudio = remember(directory) { DesktopOfflineAudio(directory.resolve("offline-audio")) }
                 val moduleEnvironment = remember(directory) { ModuleEnvironment(DesktopModuleStore(directory.resolve("modules.json"))) }
@@ -178,6 +157,21 @@ fun main() {
                         }
                         Menu("Sources") {
                             Item("Manage modules…", onClick = { showModules = true })
+                        }
+                        if (storage.systemAllowsMotion) {
+                            Menu("Appearance") {
+                                CheckboxItem("Reduce launch motion", currentSettings.reducedMotion, onCheckedChange = { enabled ->
+                                    uiScope.launch {
+                                        try {
+                                            preferences.updateSettings { it.copy(reducedMotion = enabled) }
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            offlineMessage = "Could not save the launch motion preference."
+                                        }
+                                    }
+                                })
+                            }
                         }
                         Menu("Playback") {
                             Item("Sleep timer…", onClick = { showSleepTimer = true })

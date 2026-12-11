@@ -1,5 +1,10 @@
 package com.breezze.desktop
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,7 +24,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.SwingWindow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -28,11 +35,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.FrameWindowScope
 import androidx.room.Room
 import androidx.room.useReaderConnection
 import com.convx.music.library.data.MusicLibraryDatabase
 import com.convx.music.library.data.buildMusicLibraryDatabase
 import com.convx.music.playback.data.PlaybackSettingsDatabase
+import com.convx.music.playback.data.RoomPlaybackSettingsRepository
 import com.convx.music.playback.data.buildPlaybackSettingsDatabase
 import javafx.application.Platform
 import kotlinx.coroutines.CancellationException
@@ -42,6 +51,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.awt.Color as AwtColor
+import java.awt.Toolkit
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
@@ -83,20 +94,20 @@ internal class DesktopMediaStartup {
     }
 }
 
-internal enum class DesktopStartupFailure(val message: String, val canRetry: Boolean) {
+private enum class DesktopStartupFailure(val message: String, val canRetry: Boolean) {
     Media("Close and reopen Breezze to retry starting the desktop audio engine.", false),
     MediaTimeout("The desktop audio engine is taking longer than expected.", true),
     Storage("Check that Breezze can read and write to its data folder, then try again.", true),
 }
 
-internal class DesktopStartupState(
+private class DesktopStartupState(
     val storage: DesktopStorage?,
     val failure: DesktopStartupFailure?,
     val retry: () -> Unit,
 )
 
 @Composable
-internal fun rememberDesktopStartup(mediaStartup: DesktopMediaStartup): DesktopStartupState {
+private fun rememberDesktopStartup(mediaStartup: DesktopMediaStartup): DesktopStartupState {
     var attempt by remember { mutableIntStateOf(0) }
     var storage by remember { mutableStateOf<DesktopStorage?>(null) }
     var failure by remember { mutableStateOf<DesktopStartupFailure?>(null) }
@@ -131,6 +142,8 @@ internal class DesktopStorage(
     val directory: Path,
     val library: MusicLibraryDatabase,
     val settings: PlaybackSettingsDatabase,
+    val systemAllowsMotion: Boolean,
+    val animateLaunchExit: Boolean,
 ) {
     fun close() {
         try {
@@ -155,8 +168,11 @@ private suspend fun openDesktopStorage(): DesktopStorage {
         val playback = buildPlaybackSettingsDatabase(Room.databaseBuilder<PlaybackSettingsDatabase>(directory.resolve("playback.db").toString()))
         settings = playback
         library.useReaderConnection { }
-        playback.useReaderConnection { }
-        return DesktopStorage(directory, library, playback)
+        val reducedMotion = RoomPlaybackSettingsRepository(playback.playbackSettingsDao()).getSettings().reducedMotion
+        // AWT exposes this operating-system preference on GTK desktops with XSettings.
+        // Unknown settings take the static path, including on macOS and Windows.
+        val systemAllowsMotion = Toolkit.getDefaultToolkit().getDesktopProperty("gnome.Gtk/EnableAnimations") == 1
+        return DesktopStorage(directory, library, playback, systemAllowsMotion, systemAllowsMotion && !reducedMotion)
     } catch (failure: Throwable) {
         try {
             settings?.close()
@@ -167,8 +183,39 @@ private suspend fun openDesktopStorage(): DesktopStorage {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun DesktopLaunchScreen(
+internal fun DesktopLaunchWindow(
+    mediaStartup: DesktopMediaStartup,
+    onCloseRequest: () -> Unit,
+    content: @Composable FrameWindowScope.(DesktopStorage) -> Unit,
+) {
+    SwingWindow(
+        onCloseRequest = onCloseRequest,
+        title = "Breezze",
+        icon = painterResource("breezze-app-icon-1024.png"),
+        init = { window ->
+            window.background = AwtColor.BLACK
+            window.contentPane.background = AwtColor.BLACK
+        },
+    ) {
+        val startup = rememberDesktopStartup(mediaStartup)
+        val storage = startup.storage
+        Box(Modifier.fillMaxSize()) {
+            if (storage != null) content(this@SwingWindow, storage)
+            AnimatedVisibility(
+                visible = storage == null,
+                enter = EnterTransition.None,
+                exit = if (storage?.animateLaunchExit == true) fadeOut(tween(160)) else ExitTransition.None,
+            ) {
+                DesktopLaunchScreen(startup.failure, startup.retry, onCloseRequest)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopLaunchScreen(
     failure: DesktopStartupFailure?,
     onRetry: () -> Unit,
     onClose: () -> Unit,
