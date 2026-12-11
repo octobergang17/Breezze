@@ -310,7 +310,7 @@ fun LibraryPlaylistsScreen(
     val headerContent = @Composable {
         TextButton(
             enabled = !importingPortable,
-            onClick = { importPortable.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+            onClick = { importPortable.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "text/csv")) },
         ) { Text(stringResource(R.string.breezze_playlist_import)) }
         Row(
             verticalAlignment = Alignment.CenterVertically,
