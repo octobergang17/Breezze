@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { config } from '@/config';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { ServerClock } from './clock';
+import { applyCurrentMembershipFailure } from './membershipFailure';
 import { cleanCode, CODE_LENGTH, sanitizeServerUrl } from './invite';
 import {
   EMPTY_PLAYBACK,
@@ -417,7 +418,7 @@ function connect(): void {
     socket = ws;
     let opened = false;
     ws.onopen = () => {
-      if (id !== loopId) return;
+      if (id !== loopId || socket !== ws) return;
       opened = true;
       failures = 0;
       backoff = 1000;
@@ -428,7 +429,7 @@ function connect(): void {
       timers.push(setInterval(report, REPORT_INTERVAL_MS) as unknown as ReturnType<typeof setTimeout>);
     };
     ws.onmessage = (event) => {
-      if (id === loopId) onFrame(String(event.data));
+      if (id === loopId && socket === ws) onFrame(String(event.data));
     };
     ws.onclose = () => {
       if (id !== loopId || socket !== ws) return;
@@ -456,13 +457,23 @@ function connect(): void {
 async function checkMembership(): Promise<void> {
   const { code } = useParty.getState();
   if (!code || !token || !server) return;
+  const checkedToken = token;
+  const checkedServer = server;
+  const checkedLoop = loopId;
+  const isCurrent = () => checkedLoop === loopId && checkedToken === token &&
+    checkedServer === server && code === useParty.getState().code;
   try {
-    const response = await fetch(`${server}/api/parties/${code}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (response.status === 401 || response.status === 404) {
-      const why = await errorOf(response);
-      await leaveParty();
-      useParty.setState({ error: why.status === 404 ? 'That party has ended.' : why.message });
-    }
+    await applyCurrentMembershipFailure(
+      () => fetch(`${checkedServer}/api/parties/${code}`, { headers: { Authorization: `Bearer ${checkedToken}` } }),
+      isCurrent,
+      errorOf,
+      (why) => {
+        // leaveParty clears local membership synchronously before releasing the remote slot.
+        // Publish the error before that asynchronous release can race with a new join.
+        void leaveParty();
+        useParty.setState({ error: why.status === 404 ? 'That party has ended.' : why.message });
+      },
+    );
   } catch {
     // Unreachable: keep trying.
   }
@@ -559,7 +570,8 @@ function onFrame(text: string): void {
     case 'bye': {
       if (frame.reason === 'kicked' && state.code) recordKick(state.code);
       const kicked = frame.reason === 'kicked';
-      void leaveParty().then(() => kicked && useParty.setState({ error: 'The host removed you from the party.' }));
+      void leaveParty();
+      if (kicked) useParty.setState({ error: 'The host removed you from the party.' });
       break;
     }
   }
