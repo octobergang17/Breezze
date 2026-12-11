@@ -141,6 +141,7 @@ import com.convx.music.models.MediaMetadata
 import com.convx.music.playback.PlaybackRepeatMode
 import com.convx.music.playback.PlaybackController
 import com.convx.music.playback.PlaybackQueueController
+import com.convx.music.playback.SleepTimerChoices
 import com.convx.music.ui.component.ActionPromptDialog
 import com.convx.music.ui.component.BottomSheet
 import com.convx.music.ui.component.BottomSheetState
@@ -174,7 +175,6 @@ import coil3.request.crossfade
 import com.convx.music.ui.utils.additiveChrome
 import coil3.size.Size as CoilSize
 import kotlinx.coroutines.coroutineScope
-import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @SuppressLint("UnrememberedMutableState")
@@ -300,7 +300,7 @@ fun Queue(
     var dismissJob: Job? by remember { mutableStateOf(null) }
 
     var showSleepTimerDialog by remember { mutableStateOf(false) }
-    var sleepTimerValue by remember { mutableFloatStateOf(30f) }
+    var sleepTimerValue by remember { mutableFloatStateOf(SleepTimerChoices.DEFAULT_MINUTES.toFloat()) }
     val sleepTimerEnabled = remember(
         playerConnection.service.sleepTimer.triggerTime,
         playerConnection.service.sleepTimer.pauseWhenSongEnd
@@ -679,6 +679,7 @@ fun Queue(
             }
 
             if (showSleepTimerDialog) {
+                val sleepTimerMinutes = SleepTimerChoices.normalize(sleepTimerValue)
                 ActionPromptDialog(
                     titleBar = {
                         Row(
@@ -696,21 +697,21 @@ fun Queue(
                     onDismiss = { showSleepTimerDialog = false },
                     onConfirm = {
                         showSleepTimerDialog = false
-                        playerConnection.service.sleepTimer.start(sleepTimerValue.roundToInt())
+                        playerConnection.service.sleepTimer.start(sleepTimerMinutes)
                     },
                     onCancel = {
                         showSleepTimerDialog = false
                     },
                     onReset = {
-                        sleepTimerValue = 30f // Default value
+                        sleepTimerValue = SleepTimerChoices.DEFAULT_MINUTES.toFloat()
                     },
                     content = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = pluralStringResource(
                                     R.plurals.minute,
-                                    sleepTimerValue.roundToInt(),
-                                    sleepTimerValue.roundToInt()
+                                    sleepTimerMinutes,
+                                    sleepTimerMinutes
                                 ),
                                 style = MaterialTheme.typography.bodyLarge,
                             )
@@ -718,10 +719,10 @@ fun Queue(
                             Spacer(Modifier.height(16.dp))
 
                             Slider(
-                                value = sleepTimerValue,
-                                onValueChange = { sleepTimerValue = it },
-                                valueRange = 5f..120f,
-                                steps = (120 - 5) / 5 - 1,
+                                value = SleepTimerChoices.fractionOf(sleepTimerMinutes),
+                                onValueChange = { sleepTimerValue = SleepTimerChoices.minutesAt(it).toFloat() },
+                                valueRange = 0f..1f,
+                                steps = SleepTimerChoices.MAX_MINUTES / SleepTimerChoices.STEP_MINUTES - 2,
                                 modifier = Modifier.fillMaxWidth()
                             )
 
