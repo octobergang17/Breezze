@@ -1,0 +1,209 @@
+package com.breezze.desktop
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.room.Room
+import androidx.room.useReaderConnection
+import com.convx.music.library.data.MusicLibraryDatabase
+import com.convx.music.library.data.buildMusicLibraryDatabase
+import com.convx.music.playback.data.PlaybackSettingsDatabase
+import com.convx.music.playback.data.buildPlaybackSettingsDatabase
+import javafx.application.Platform
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+
+internal class DesktopMediaStartup {
+    private val started = AtomicBoolean()
+    private val closing = AtomicBoolean()
+    private val ready = CompletableDeferred<Unit>()
+
+    suspend fun awaitReady(): Boolean {
+        if (started.compareAndSet(false, true)) {
+            thread(name = "Breezze JavaFX startup", isDaemon = true) {
+                try {
+                    Platform.startup {
+                        if (closing.get()) {
+                            Platform.exit()
+                        } else {
+                            Platform.setImplicitExit(false)
+                            ready.complete(Unit)
+                        }
+                    }
+                } catch (failure: Exception) {
+                    ready.completeExceptionally(failure)
+                } catch (failure: LinkageError) {
+                    ready.completeExceptionally(failure)
+                }
+            }
+        }
+        return withTimeoutOrNull(15_000) {
+            ready.await()
+            true
+        } ?: false
+    }
+
+    fun close() {
+        closing.set(true)
+        if (started.get()) Platform.exit()
+    }
+}
+
+internal enum class DesktopStartupFailure(val message: String, val canRetry: Boolean) {
+    Media("Close and reopen Breezze to retry starting the desktop audio engine.", false),
+    MediaTimeout("The desktop audio engine is taking longer than expected.", true),
+    Storage("Check that Breezze can read and write to its data folder, then try again.", true),
+}
+
+internal class DesktopStartupState(
+    val storage: DesktopStorage?,
+    val failure: DesktopStartupFailure?,
+    val retry: () -> Unit,
+)
+
+@Composable
+internal fun rememberDesktopStartup(mediaStartup: DesktopMediaStartup): DesktopStartupState {
+    var attempt by remember { mutableIntStateOf(0) }
+    var storage by remember { mutableStateOf<DesktopStorage?>(null) }
+    var failure by remember { mutableStateOf<DesktopStartupFailure?>(null) }
+    LaunchedEffect(mediaStartup, attempt) {
+        failure = null
+        var resources: DesktopStorage? = null
+        var stage = DesktopStartupFailure.Media
+        try {
+            if (!mediaStartup.awaitReady()) {
+                failure = DesktopStartupFailure.MediaTimeout
+                return@LaunchedEffect
+            }
+            stage = DesktopStartupFailure.Storage
+            storage = withContext(Dispatchers.IO) {
+                openDesktopStorage().also { resources = it }
+            }
+            awaitCancellation()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failure = stage
+        } catch (_: LinkageError) {
+            failure = stage
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { resources?.close() }
+        }
+    }
+    return DesktopStartupState(storage, failure, retry = { attempt++ })
+}
+
+internal class DesktopStorage(
+    val directory: Path,
+    val library: MusicLibraryDatabase,
+    val settings: PlaybackSettingsDatabase,
+) {
+    fun close() {
+        try {
+            settings.close()
+        } finally {
+            library.close()
+        }
+    }
+}
+
+private suspend fun openDesktopStorage(): DesktopStorage {
+    val home = System.getProperty("user.home")
+    val os = System.getProperty("os.name")
+    val directory = Files.createDirectories(when {
+        os.startsWith("Windows") -> Path.of(System.getenv("LOCALAPPDATA") ?: home, "Breezze")
+        os.startsWith("Mac") -> Path.of(home, "Library", "Application Support", "Breezze")
+        else -> Path.of(System.getenv("XDG_DATA_HOME") ?: Path.of(home, ".local", "share").toString(), "breezze")
+    })
+    val library = buildMusicLibraryDatabase(Room.databaseBuilder<MusicLibraryDatabase>(directory.resolve("library.db").toString()))
+    var settings: PlaybackSettingsDatabase? = null
+    try {
+        val playback = buildPlaybackSettingsDatabase(Room.databaseBuilder<PlaybackSettingsDatabase>(directory.resolve("playback.db").toString()))
+        settings = playback
+        library.useReaderConnection { }
+        playback.useReaderConnection { }
+        return DesktopStorage(directory, library, playback)
+    } catch (failure: Throwable) {
+        try {
+            settings?.close()
+        } finally {
+            library.close()
+        }
+        throw failure
+    }
+}
+
+@Composable
+internal fun DesktopLaunchScreen(
+    failure: DesktopStartupFailure?,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        if (failure == null) {
+            Image(
+                painter = painterResource("breezze-symbol-white.svg"),
+                contentDescription = "Breezze",
+                modifier = Modifier.size(88.dp),
+                contentScale = ContentScale.Fit,
+            )
+        } else {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BasicText(
+                    text = failure.message,
+                    style = TextStyle(color = Color.White, fontSize = 16.sp, textAlign = TextAlign.Center),
+                )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clickable(role = Role.Button, onClick = if (failure.canRetry) onRetry else onClose)
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(
+                        text = if (failure.canRetry) "Try again" else "Close Breezze",
+                        style = TextStyle(color = Color.White, fontSize = 16.sp),
+                    )
+                }
+            }
+        }
+    }
+}
