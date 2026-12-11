@@ -100,12 +100,14 @@ jobs:
           # Keep errors visible in Actions even if the emulator never starts.
           set -x
           command -v ffmpeg
+          emulator_bin="$ANDROID_HOME/emulator/emulator"
+          test -x "$emulator_bin"
           # Hosted runners do not always expose KVM. Keep the same APK and
           # visual assertion on a software-emulated device when unavailable.
           accel=off
           if [ -c /dev/kvm ]; then
             sudo chmod 666 /dev/kvm
-            if emulator -accel-check > "$diag/accel-check.txt" 2>&1; then
+            if "$emulator_bin" -accel-check > "$diag/accel-check.txt" 2>&1; then
               accel=on
             fi
             cat "$diag/accel-check.txt"
@@ -114,8 +116,8 @@ jobs:
           fi
           echo "Emulator acceleration: $accel"
           avdmanager create avd -n breezze-acceptance -k 'system-images;android-35;google_apis;x86_64' --force <<< no
-          emulator -version
-          emulator -avd breezze-acceptance -no-window -no-audio -no-boot-anim -no-snapshot -gpu software -feature -Vulkan -accel "$accel" > "$diag/emulator.log" 2>&1 &
+          "$emulator_bin" -version
+          "$emulator_bin" -avd breezze-acceptance -no-window -no-audio -no-boot-anim -no-snapshot -gpu software -feature -Vulkan -accel "$accel" > "$diag/emulator.log" 2>&1 &
           emulator_pid=$!
           trap 'tail -100 "$diag/emulator.log"; timeout 15 adb logcat -d > "$diag/logcat.txt" 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
           for ((attempt=0; attempt<180; attempt++)); do
