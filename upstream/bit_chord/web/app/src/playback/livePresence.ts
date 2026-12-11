@@ -1,10 +1,10 @@
 import { config } from '@/config';
 import { desktop } from '@/desktop';
+import { create } from 'zustand';
 
 /**
- * Tells the BitChord server this tab is open, so it can count the web player
- * beside the phone and PC apps (`GET /api/stats/live`), as the apps do
- * (Presence.kt). One small POST every few minutes while the tab is open; the
+ * Tells the configured Breezze service this tab is open for aggregate listener
+ * counts. One small POST every few minutes while the tab is open; the
  * server sets the interval in each reply. Closing the tab sends a
  * close so the count drops straight away; if that is lost, the server forgets
  * the tab a minute or two after its last ping.
@@ -13,11 +13,25 @@ import { desktop } from '@/desktop';
  * about the listener or what they play.
  */
 
-const ID_KEY = 'bitchord:presence-id';
+const ID_KEY = 'breezze:presence-id';
+const ENABLED_KEY = 'breezze:presence-enabled';
+
+function readEnabled(): boolean {
+  try { return localStorage.getItem(ENABLED_KEY) === '1'; } catch { return false; }
+}
+
+/** Optional aggregate presence, independent of playback and party membership. */
+export const usePresenceSettings = create<{ enabled: boolean; setEnabled: (enabled: boolean) => void }>()((set) => ({
+  enabled: readEnabled(),
+  setEnabled: (enabled) => {
+    try { localStorage.setItem(ENABLED_KEY, enabled ? '1' : '0'); } catch { /* session-only preference */ }
+    set({ enabled });
+  },
+}));
 const DEFAULT_INTERVAL_SEC = 300;
 const MIN_INTERVAL_SEC = 60;
 const MAX_INTERVAL_SEC = 3600;
-const CLOSE_DEBOUNCE_MS = 2_000;
+const REQUEST_TIMEOUT_MS = 15_000;
 
 function installId(): string {
   try {
@@ -36,66 +50,96 @@ export function startLivePresence(): () => void {
   const server = config.partyServerUrl.replace(/\/+$/, '');
   if (!server) return () => {};
   const endpoint = `${server}/api/presence`;
-  const id = installId();
   // The desktop app sends its requests without an Origin, as the phone does
   // (web/desktop/src/main.ts), and the server takes "browser" only with one.
   const platform = desktop ? 'pc' : 'browser';
-  let intervalSec = DEFAULT_INTERVAL_SEC;
-  let announced = false;
+  let session: { id: string; controller: AbortController } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  let pageOpen = true;
 
-  const send = async (open: boolean) => {
-    // Set before sending: a ping that times out may still have been counted, so it still needs a close.
-    announced = open;
+  const send = (id: string, open: boolean, signal?: AbortSignal) => fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, platform, open }),
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    redirect: 'error',
+    // Only the close needs to outlive the page.
+    keepalive: !open,
+    signal,
+  });
+
+  const loop = async (id: string, signal: AbortSignal, intervalSec: number) => {
+    if (signal.aborted || !usePresenceSettings.getState().enabled) return;
+    // Bound each request independently from the session so a hung network
+    // does not stop the heartbeat loop or leave work running after revocation.
+    const request = new AbortController();
+    const abortRequest = () => request.abort();
+    signal.addEventListener('abort', abortRequest, { once: true });
+    const timeout = setTimeout(abortRequest, REQUEST_TIMEOUT_MS);
     try {
-      // keepalive lets the close outlive the page.
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, platform, open }),
-        keepalive: true,
-      });
-      if (!response.ok) return;
-      const reply = (await response.json()) as { intervalSec?: unknown };
-      if (typeof reply.intervalSec === 'number') intervalSec = reply.intervalSec;
+      const response = await send(id, true, request.signal);
+      if (response.ok && !request.signal.aborted) {
+        const reply = (await response.json()) as { intervalSec?: unknown };
+        if (typeof reply.intervalSec === 'number' && Number.isFinite(reply.intervalSec)) {
+          intervalSec = reply.intervalSec;
+        }
+      }
     } catch {
-      // Offline or the server is down. The next ping is soon enough.
+      // Retry at the next interval while the same session is active.
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', abortRequest);
+    }
+    if (signal.aborted || !usePresenceSettings.getState().enabled) return;
+    const base = Math.min(Math.max(intervalSec, MIN_INTERVAL_SEC), MAX_INTERVAL_SEC) * 1000;
+    timer = setTimeout(() => void loop(id, signal, intervalSec), base + (Math.random() * 0.2 - 0.1) * base);
+  };
+
+  const stop = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!session) return;
+    const { id, controller } = session;
+    session = undefined;
+    controller.abort();
+    // The server may already have received an aborted heartbeat. Ask it to remove the ID.
+    void send(id, false).catch(() => { /* the server expires unreachable sessions */ });
+  };
+
+  const synchronize = () => {
+    if (!pageOpen || !usePresenceSettings.getState().enabled) {
+      stop();
+    } else if (!session) {
+      session = { id: installId(), controller: new AbortController() };
+      void loop(session.id, session.controller.signal, DEFAULT_INTERVAL_SEC);
+    }
+  };
+  const onPageHide = () => {
+    pageOpen = false;
+    stop();
+  };
+  const onPageShow = () => {
+    pageOpen = true;
+    synchronize();
+  };
+  const onStorage = (event: StorageEvent) => {
+    if (event.storageArea === localStorage && (event.key === ENABLED_KEY || event.key === null)) {
+      usePresenceSettings.setState({ enabled: readEnabled() });
     }
   };
 
-  const loop = async () => {
-    await send(true);
-    const base = Math.min(Math.max(intervalSec, MIN_INTERVAL_SEC), MAX_INTERVAL_SEC) * 1000;
-    // ±10%, so a release that opens many tabs at once spreads out.
-    timer = setTimeout(loop, base + (Math.random() * 0.2 - 0.1) * base);
-  };
-
-  const setOpen = (open: boolean) => {
-    clearTimeout(timer);
-    clearTimeout(closeTimer);
-    timer = closeTimer = undefined;
-    if (open) void loop();
-    // A tab switch flickering is not a close.
-    else if (announced) closeTimer = setTimeout(() => void send(false), CLOSE_DEBOUNCE_MS);
-  };
-
-  // Not tied to visibility: a background tab that is playing music is still listening.
-  const onPageHide = () => {
-    clearTimeout(timer);
-    clearTimeout(closeTimer);
-    if (announced) void send(false);
-  };
-  const onPageShow = () => {
-    if (!announced) setOpen(true);
-  };
-
-  setOpen(true);
+  // Subscribe directly so revocation takes effect synchronously without waiting for a React effect.
+  const unsubscribe = usePresenceSettings.subscribe(synchronize);
+  window.addEventListener('storage', onStorage);
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('pageshow', onPageShow);
+  synchronize();
   return () => {
+    unsubscribe();
+    window.removeEventListener('storage', onStorage);
     window.removeEventListener('pagehide', onPageHide);
     window.removeEventListener('pageshow', onPageShow);
-    onPageHide();
+    stop();
   };
 }

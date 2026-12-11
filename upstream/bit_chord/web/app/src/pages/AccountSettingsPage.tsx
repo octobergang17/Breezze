@@ -1,6 +1,6 @@
 import { SiDiscord, SiSpotify, SiYoutubemusic } from 'react-icons/si';
 import { MdOutlineExtension } from 'react-icons/md';
-import { History, Sparkles } from 'lucide-react';
+import { History, Sparkles, Users } from 'lucide-react';
 import { config } from '@/config';
 import { PageHeader } from '@/components/PageHeader';
 import { PrefetchLink } from '@/components/PrefetchLink';
@@ -8,6 +8,7 @@ import { useDiscord } from '@/extension/useDiscord';
 import { useExtension } from '@/extension/useExtension';
 import { useYtAuth } from '@/extension/useYtAuth';
 import { useHistorySettings } from '@/playback/historyReporting';
+import { usePresenceSettings } from '@/playback/livePresence';
 import { useYoutubePremium } from '@/playback/youtube/premium';
 import { useSignedIn } from '@/data/music/queries';
 import { Glyph, LinkRow } from './SettingsPage';
@@ -28,6 +29,8 @@ export default function AccountSettingsPage() {
   const extension = useExtension();
   const yt = useYtAuth();
   const discord = useDiscord();
+  const presenceEnabled = usePresenceSettings((s) => s.enabled);
+  const setPresenceEnabled = usePresenceSettings((s) => s.setEnabled);
   const shareHistory = useHistorySettings((s) => s.share);
   const setShareHistory = useHistorySettings((s) => s.setShare);
   const present = extension.state === 'present';
@@ -90,6 +93,15 @@ export default function AccountSettingsPage() {
               icon={<Sparkles size={18} />}
               checked={premiumAudio}
               onChange={setPremiumAudio}
+            />
+          )}
+          {config.partyServerUrl && (
+            <Toggle
+              label="Share anonymous online presence"
+              detail="Send a random installation ID and platform for aggregate listener counts across open Breezze tabs in this browser. No tracks are sent."
+              icon={<Users size={18} />}
+              checked={presenceEnabled}
+              onChange={setPresenceEnabled}
             />
           )}
           <CanvasToggle />
