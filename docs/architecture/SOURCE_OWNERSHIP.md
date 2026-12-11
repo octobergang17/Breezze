@@ -1,6 +1,6 @@
 # Breezze source ownership and replacement acceptance
 
-Convx is the actual application foundation (not a visual reference). Keep Breezze's name, original logo, neutral OLED defaults and Home artwork ambience. BitChord is the complementary source for settings and persistence, engines, authorized provider integrations and features missing in Convx. Preserve upstream licenses, notices and attribution. Do not enable upstream release, signing or notification automation.
+Convx provides the application foundation. BitChord provides complementary settings and persistence code, engines, authorized provider integrations, and features missing in Convx. Keep Breezze's neutral OLED defaults and Home artwork ambience. Use the [official Breezze kit](../../public/brand) for product logos, wordmarks, launcher icons, and banners. Preserve upstream licenses, notices and attribution. Do not enable upstream release, signing or notification automation.
 
 Pinned baseline: 1411cd2d65d9a6e8330819b7ae16863bfe7ee147. Audit at dcaab859899d6f07fb97db2187a4349b997467bc: all 2,523 Convx snapshot files are represented (2,435 identical, 88 adapted); all 1,672 BitChord files are represented (1,659 identical, 13 adapted). Convx .github files are archived under upstream/convx-original-github. Counts measure Git blobs, not working product functionality. The CI audit reports modified paths and fails on missing paths, mismatched active BitChord model copies or return of legacy root application entrypoints.
 

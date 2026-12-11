@@ -642,7 +642,7 @@ fun DiscordSettings(
                         IosSettingsItem(
                             title = { Text(stringResource(R.string.discord_button_1)) },
                             description = {
-                                Text(button1Text.ifEmpty { "Listen on YouTube Music" })
+                                Text(button1Text.ifEmpty { "Open song link" })
                             },
                             trailingContent = {
                                 Switch(
@@ -655,7 +655,7 @@ fun DiscordSettings(
                         IosSettingsItem(
                             title = { Text(stringResource(R.string.discord_button_2)) },
                             description = {
-                                Text(button2Text.ifEmpty { "Visit Convx" })
+                                Text(button2Text.ifEmpty { "Visit Breezze" })
                             },
                             trailingContent = {
                                 Switch(
@@ -853,10 +853,10 @@ fun RichPresence(
             if (button1Visible) {
                 val resolvedButton1 = if (song != null) {
                     DiscordRPC.resolveVariables(
-                        button1Text.ifEmpty { "Listen on YouTube Music" }, song
+                        button1Text.ifEmpty { "Open song link" }, song
                     )
                 } else {
-                    button1Text.ifEmpty { "Listen on YouTube Music" }
+                    button1Text.ifEmpty { "Open song link" }
                 }
                 OutlinedButton(
                     enabled = song != null,
@@ -876,10 +876,10 @@ fun RichPresence(
             if (button2Visible) {
                 val resolvedButton2 = if (song != null) {
                     DiscordRPC.resolveVariables(
-                        button2Text.ifEmpty { "Visit Convx" }, song
+                        button2Text.ifEmpty { "Visit Breezze" }, song
                     )
                 } else {
-                    button2Text.ifEmpty { "Visit Convx" }
+                    button2Text.ifEmpty { "Visit Breezze" }
                 }
                 OutlinedButton(
                     onClick = {

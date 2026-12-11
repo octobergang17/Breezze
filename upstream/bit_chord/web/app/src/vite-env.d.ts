@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  readonly VITE_BREEZZE_WEB_ORIGIN?: string;
   readonly VITE_EXTENSION_ID_CHROMIUM?: string;
   readonly VITE_ANDROID_APP_URL?: string;
   readonly VITE_EXTENSION_CHROME_URL?: string;

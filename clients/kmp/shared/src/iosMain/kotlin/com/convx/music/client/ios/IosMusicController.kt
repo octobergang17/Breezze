@@ -81,7 +81,7 @@ private fun iosDatabasePath(fileName: String): String {
                 attributes = null,
                 error = null,
             ),
-    ) { "Unable to create the Convx application support directory." }
+    ) { "Unable to create the Breezze application support directory." }
     return "$directory/$fileName"
 }
 

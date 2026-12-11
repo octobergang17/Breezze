@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { pauseForSleep, usePlayer } from '@/state/player';
-import { listOfflineAudio, readOfflineAudio, removeOfflineAudio, saveOfflineMedia, localMediaKind, type OfflineRecord, type OfflineKind } from '@/playback/offlineLibrary';
+import { listOfflineAudio, readOfflineMedia, removeOfflineAudio, saveOfflineMedia, localMediaKind, type OfflineRecord, type OfflineKind } from '@/playback/offlineLibrary';
 import { settingsUi } from './settingsStyles';
 
 function formatBytes(bytes: number): string {
@@ -104,10 +104,10 @@ export default function OfflineAudioPage() {
           {rows.map((row) => <div key={row.id} className={settingsUi.row + ' gap-2'}>
             <span className="min-w-0 flex-1 truncate">{row.name}</span><small className="text-secondary">{row.kind ?? 'audio'}</small>
             <button disabled={busy} type="button" className={settingsUi.secondaryButton} onClick={() => void run(async () => {
-              const blob = await readOfflineAudio(row.id);
-              if (!blob) throw new Error('Missing recording');
+              const recording = await readOfflineMedia(row.id);
+              if (!recording) throw new Error('Missing recording');
               pauseForSleep();
-              setActive({ id: row.id, url: URL.createObjectURL(blob), name: row.name, kind: row.kind ?? 'audio' });
+              setActive({ id: row.id, url: URL.createObjectURL(recording.file), name: row.name, kind: recording.kind });
             })}>Play</button>
             <button disabled={busy} type="button" className={settingsUi.secondaryButton} onClick={() => {
               if (!window.confirm('Remove this offline copy? Your original file is untouched.')) return;

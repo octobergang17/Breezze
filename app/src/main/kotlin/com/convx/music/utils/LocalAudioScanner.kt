@@ -70,10 +70,11 @@ object LocalAudioScanner {
             // IS_MUSIC alone misses files whose scanner flag isn't set (common
             // for FLAC/OGG/OPUS from downloads) — accept anything with an
             // audio/* mime type too. Duration floor still filters ringtones.
-            // Exported downloads are already stored as online songs in the library.
+            // Current and legacy exports already have online entries in the library.
             val downloadExclusion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 " AND (${MediaStore.MediaColumns.RELATIVE_PATH} IS NULL OR (" +
                     "${MediaStore.MediaColumns.RELATIVE_PATH} NOT LIKE '${DownloadExporter.FOLDER}/%'" +
+                    " AND ${MediaStore.MediaColumns.RELATIVE_PATH} NOT LIKE 'Download/Convx/%'" +
                     " AND ${MediaStore.MediaColumns.RELATIVE_PATH} NOT LIKE 'Music/Convx/%'))"
             } else {
                 ""

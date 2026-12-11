@@ -29,9 +29,11 @@ class GitHubReleaseSource {
             val manifest = (0 until assets.length()).map(assets::getJSONObject).firstOrNull { it.optString("name") == "updater.json" } ?: continue
             examined++
             try {
-                val metadata = JSONObject(read(manifest.getString("browser_download_url")))
+                val manifestUrl = manifest.getString("browser_download_url")
+                require(isBreezzeAsset(manifestUrl))
+                val metadata = JSONObject(read(manifestUrl))
                 require(metadata.getInt("schemaVersion") == 1)
-                require(metadata.getString("packageName") == "com.convx.music")
+                require(metadata.getString("packageName") == BuildConfig.APPLICATION_ID)
                 val variant = if (BuildConfig.CAST_AVAILABLE) "gms" else "foss"
                 val assetArray = metadata.getJSONArray("assets")
                 val candidates = (0 until assetArray.length()).map { i ->
@@ -42,7 +44,7 @@ class GitHubReleaseSource {
                     val checksum = item.getString("sha256")
                     require(UpdatePolicy.validDigest(checksum))
                     val assetUrl = published.getString("browser_download_url")
-                    require(isTrustedUrl(assetUrl))
+                    require(isBreezzeAsset(assetUrl))
                     val apiDigest = published.optString("digest").removePrefix("sha256:")
                     require(apiDigest.isBlank() || apiDigest.equals(checksum, ignoreCase = true))
                     val size = item.getLong("size")
@@ -126,7 +128,19 @@ class GitHubReleaseSource {
     }
 
     companion object {
-        private const val RELEASES_URL = "https://api.github.com/repos/cosmictaserdev-creator/Convx/releases?per_page=30"
+        private const val REPOSITORY = "octobergang17/Breezze"
+        const val RELEASES_API = "https://api.github.com/repos/$REPOSITORY/releases"
+        private const val RELEASES_URL = "$RELEASES_API?per_page=30"
+        const val RELEASES_PAGE = "https://github.com/$REPOSITORY/releases"
+
+        fun isBreezzeAsset(value: String): Boolean = runCatching {
+            val uri = URI(value)
+            val path = uri.path.orEmpty()
+            isTrustedUrl(value) && uri.host == "github.com" &&
+                path.startsWith("/$REPOSITORY/releases/download/") &&
+                path.split('/').none { it == "." || it == ".." }
+        }.getOrDefault(false)
+
         fun isTrustedUrl(value: String): Boolean = runCatching {
             val uri = URI(value)
             uri.scheme == "https" && uri.userInfo == null && (uri.port == -1 || uri.port == 443) &&

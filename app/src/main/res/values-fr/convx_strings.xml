@@ -74,8 +74,8 @@
     <string name="v2_menu_share_lyrics">Partager les paroles</string>
     <string name="v2_route_more">Options audio…</string>
     <string name="v2_menu_more">Plus…</string>
-    <string name="save_downloads_to_music">Enregistrer les téléchargements dans le dossier Musique</string>
-    <string name="save_downloads_to_music_desc">Conserver également chaque téléchargement sous forme de fichier M4A dans Musique/Convx, lisible dans n\'importe quelle application</string>
+    <string name="save_downloads_to_music">Exporter les téléchargements</string>
+    <string name="save_downloads_to_music_desc">Conserver une copie de chaque téléchargement dans Download/Breezze pour l\'ouvrir dans d\'autres applications</string>
     <string name="audio_quality_settings">Paramètres de qualité audio</string>
     <string name="queue_playing_next">À suivre</string>
     <string name="queue_playing_from">Depuis %1$s</string>
@@ -559,7 +559,7 @@
     <string name="apple_music_style">Apple Music</string>
     <string name="apple_music_style_letter">Apple Music V2 (Lettre par lettre)</string>
     <string name="lyrics_animation_bitchord">Synchro d\'accords</string>
-    <string name="convx_1">Convx (Fluide)</string>
+    <string name="convx_1">Breezze (Fluide)</string>
     <string name="apple_music_lyrics_blur">Flou des paroles Apple Music</string>
     <string name="apple_music_lyrics_blur_desc">Appliquer un flou sur les lignes de paroles inactives pour un effet de mise au point de qualité</string>
     <string name="lyrics_v2_fluid">Paroles V2 (Fluide)</string>
@@ -632,7 +632,7 @@
     <string name="error_eq_apply_failed">Échec de l\'application du profil d\'égaliseur : %1$s</string>
 
     <!-- Convx Equalizer Strings -->
-    <string name="convx_equalizer">Égaliseur Convx</string>
+    <string name="convx_equalizer">Égaliseur Breezze</string>
     <string name="convx_equalizer_desc">Réglages acoustiques et effets professionnels</string>
     <string name="eq_simple">Simple</string>
     <string name="eq_advanced">Avancé</string>
@@ -640,7 +640,7 @@
     <string name="eq_label_mid">Médiums</string>
     <string name="eq_label_treble">Aigus</string>
     <string name="eq_preset_flat">Plat</string>
-    <string name="eq_preset_convx_signature">Signature Convx</string>
+    <string name="eq_preset_convx_signature">Signature Breezze</string>
     <string name="eq_preset_acoustic">Acoustique</string>
     <string name="eq_preset_spatial">Scène 3D</string>
     <string name="eq_preset_bass_boost">Amplification des basses</string>
@@ -657,9 +657,9 @@
     <string name="eq_preset_dirac_music">Dirac Musique</string>
     <string name="eq_preset_dirac_movie">Dirac Film</string>
     <string name="eq_preset_dirac_game">Dirac Jeu</string>
-    <string name="eq_enable_title">Égaliseur Convx</string>
+    <string name="eq_enable_title">Égaliseur Breezze</string>
     <string name="eq_enable_summary">Activer/désactiver le traitement audio professionnel</string>
-    <string name="eq_label_convx">Signature Convx</string>
+    <string name="eq_label_convx">Signature Breezze</string>
     <string name="eq_label_dolby">Dolby Atmos</string>
     <string name="eq_label_dirac">Audio Dirac</string>
     <string name="eq_reset">Réinitialiser</string>
@@ -679,7 +679,7 @@
     <string name="progress_percent">Progression %s%%</string>
     <string name="listening_to_convx">Écoute sur Breezze</string>
     <string name="listen_on_youtube_music">Écouter sur YouTube Music</string>
-    <string name="visit_convx">Visiter Convx</string>
+    <string name="visit_convx">Visiter Breezze</string>
     <string name="open">Ouvrir</string>
     <string name="failed_to_create_image">Échec de la création de l\'image : %s</string>
     <string name="copied_title">Titre copié</string>
@@ -934,7 +934,7 @@
     <string name="crash_share_logs">Partager les journaux</string>
     <string name="copy_logs">Copier les journaux</string>
     <string name="crash_share_title">Partager le rapport de plantage</string>
-    <string name="crash_report_subject">Rapport de plantage Convx</string>
+    <string name="crash_report_subject">Rapport de plantage Breezze</string>
     <string name="crash_close">Fermer</string>
     <string name="crash_no_log">Aucun journal de plantage disponible</string>
 
@@ -1129,7 +1129,7 @@
     <string name="welcome_update_status">À jour</string>
     <string name="welcome_update_intro">Assure que vous disposez des dernières fonctionnalités et améliorations de sécurité.</string>
     <string name="welcome_checking_updates">Recherche de mises à jour…</string>
-    <string name="welcome_up_to_date">Convx est à jour !</string>
+    <string name="welcome_up_to_date">Breezze est à jour !</string>
     <string name="welcome_update_available">Une nouvelle version est disponible : %s</string>
     <string name="welcome_everything_ready">Tout est maintenant à jour</string>
     <string name="commits_title">Commits</string>
@@ -1309,8 +1309,8 @@
     <string name="support_upi">UPI</string>
     <string name="support_kofi">Ko-fi</string>
     <string name="support_kofi_desc">Offrir un café au développeur</string>
-    <string name="donation_prompt_title">Vous appréciez Convx ?</string>
-    <string name="donation_prompt_message">Si Convx vous est utile, pensez à faire un petit don pour soutenir le projet. C\'est totalement facultatif et jamais obligatoire.</string>
+    <string name="donation_prompt_title">Soutenir le développement en amont</string>
+    <string name="donation_prompt_message">Les dons facultatifs soutiennent le projet open source Convx sur lequel repose Breezze.</string>
     <string name="donation_prompt_upi">Soutenir via UPI</string>
     <string name="donation_prompt_kofi">Soutenir via Ko-fi</string>
     <string name="donation_prompt_later">Plus tard</string>
@@ -1425,7 +1425,7 @@
     <string name="jam_reconnecting">Reconnexion en cours…</string>
     <string name="jam_copy">Copier</string>
     <string name="jam_share">Partager</string>
-    <string name="jam_share_text">Rejoignez ma session Convx : %2$s (code %1$s)</string>
+    <string name="jam_share_text">Rejoignez ma session Breezze : %2$s (code %1$s)</string>
     <string name="jam_now_playing">En cours de lecture</string>
     <string name="jam_members">Membres (%1$d sur %2$d)</string>
     <string name="jam_you">(vous)</string>

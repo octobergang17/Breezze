@@ -23,7 +23,7 @@ enum class AppIcon(
     @DrawableRes val previewRes: Int,
     @StringRes val labelRes: Int,
 ) {
-    WHITE("white", ".LauncherWhite", R.drawable.breezze_launcher_white, R.string.app_icon_white),
+    WHITE("white", ".LauncherWhite", R.drawable.ic_launcher_mono, R.string.app_icon_white),
     AZURE("azure", ".LauncherAzure", R.drawable.breezze_launcher_azure, R.string.app_icon_azure),
     SKY("sky", ".LauncherSky", R.drawable.breezze_launcher_sky, R.string.app_icon_sky),
     TEAL("teal", ".LauncherTeal", R.drawable.breezze_launcher_teal, R.string.app_icon_teal),
