@@ -47,9 +47,12 @@ import com.convx.music.playback.data.buildPlaybackSettingsDatabase
 import javafx.application.Platform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.Color as AwtColor
@@ -58,6 +61,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+
+private const val STARTUP_TIMEOUT_MILLIS = 15_000L
 
 internal class DesktopMediaStartup {
     private val started = AtomicBoolean()
@@ -85,7 +90,7 @@ internal class DesktopMediaStartup {
                 }
             }
         }
-        return withTimeoutOrNull(15_000) {
+        return withTimeoutOrNull(STARTUP_TIMEOUT_MILLIS) {
             ready.await()
             true
         } ?: false
@@ -101,6 +106,18 @@ private enum class DesktopStartupFailure(val message: String, val canRetry: Bool
     Media("Close and reopen Breezze to retry starting the desktop audio engine.", false),
     MediaTimeout("The desktop audio engine is taking longer than expected.", true),
     Storage("Check that Breezze can read and write to its data folder, then try again.", true),
+    StorageTimeout("Breezze is still opening your local library.", false),
+}
+
+internal suspend fun <T : Any> awaitDesktopStorage(
+    opening: Deferred<T>,
+    timeoutMillis: Long = STARTUP_TIMEOUT_MILLIS,
+    onSlow: () -> Unit,
+): T {
+    val ready = withTimeoutOrNull(timeoutMillis) { opening.await() }
+    if (ready != null) return ready
+    onSlow()
+    return opening.await()
 }
 
 private class DesktopStartupState(
@@ -124,9 +141,11 @@ private fun rememberDesktopStartup(mediaStartup: DesktopMediaStartup): DesktopSt
                 return@LaunchedEffect
             }
             stage = DesktopStartupFailure.Storage
-            storage = withContext(Dispatchers.IO) {
-                openDesktopStorage().also { resources = it }
+            storage = supervisorScope {
+                val opening = async(Dispatchers.IO) { openDesktopStorage().also { resources = it } }
+                awaitDesktopStorage(opening) { failure = DesktopStartupFailure.StorageTimeout }
             }
+            failure = null
             awaitCancellation()
         } catch (cancelled: CancellationException) {
             throw cancelled
