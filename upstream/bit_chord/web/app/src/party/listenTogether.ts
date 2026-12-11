@@ -2,7 +2,9 @@ import { create } from 'zustand';
 import { config } from '@/config';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { ServerClock } from './clock';
-import { cleanCode, CODE_LENGTH, sanitizeServerUrl } from './invite';
+import { applyCurrentMembershipFailure, requestMembershipStatus } from './membershipFailure';
+import { MembershipAttemptGate } from './membershipAttempt';
+import { cleanCode, CODE_LENGTH, sanitizeServerUrl, selectPartyServer } from './invite';
 import {
   EMPTY_PLAYBACK,
   EMPTY_QUEUE,
@@ -124,13 +126,22 @@ export function savePartySettings(change: Partial<Settings>): void {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...partySettings(), ...change }));
 }
 
-/** The server parties are made on: the custom one if set, else BitChord's. */
+/** The server parties are made on: the custom one if set, else Breezze's. */
 export function idleServer(): string {
-  return sanitizeServerUrl(partySettings().customServer) ?? DEFAULT_SERVER;
+  return resolvePartyServer();
+}
+
+function resolvePartyServer(explicit?: string | null): string {
+  const custom = partySettings().customServer;
+  const fallback = typeof custom === 'string' ? custom.trim() || DEFAULT_SERVER : '';
+  const base = selectPartyServer(explicit, fallback);
+  if (!base) throw new PartyError('bad_server', 'Enter a valid HTTP or HTTPS party server without credentials, query parameters or fragments.');
+  return base;
 }
 
 // ---- Membership --------------------------------------------------------------------
 
+const membershipAttempts = new MembershipAttemptGate();
 let token: string | null = null;
 let server: string | null = null;
 export const clock = new ServerClock();
@@ -179,7 +190,7 @@ async function errorOf(response: Response): Promise<PartyError> {
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...init.headers } });
+    response = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000), credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json', ...init.headers } });
   } catch {
     throw new PartyError('unreachable', UNREACHABLE);
   }
@@ -190,7 +201,7 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
 function adoptMembership(base: string, membership: PartyMembership): string {
   token = membership.token;
   server = base;
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify({ code: membership.code, token, server }));
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ code: membership.code, token, server })); } catch { /* session-only membership */ }
   clock.reset();
   const party = snapshotOf(membership.party);
   useParty.setState({
@@ -209,53 +220,78 @@ function adoptMembership(base: string, membership: PartyMembership): string {
   return membership.code;
 }
 
-export async function createParty(options: { maxMembers?: number; autoplayEnabled: boolean }): Promise<string> {
-  if (useParty.getState().code) await leaveParty();
-  const base = idleServer();
+/** Only one create/join may be in flight, including cleanup of a cancelled attempt. */
+async function changeMembership(action: (attempt: number) => Promise<string>): Promise<string> {
+  const attempt = membershipAttempts.begin();
+  if (attempt === null) throw new PartyError('busy', 'A party request is already in progress.');
   try {
-    const membership = await request<PartyMembership>(`${base}/api/parties`, {
-      method: 'POST',
-      body: JSON.stringify({ ...(await identity()), maxMembers: options.maxMembers ?? 5, autoplayEnabled: options.autoplayEnabled }),
-    });
-    return adoptMembership(base, membership);
+    return await action(attempt);
   } catch (error) {
-    useParty.setState({ error: messageOf(error) });
+    if (membershipAttempts.isCurrent(attempt)) useParty.setState({ error: messageOf(error) });
     throw error;
+  } finally {
+    membershipAttempts.finish(attempt);
   }
 }
 
-/**
- * Joins [code], on [serverUrl] when an invite named one. Target first, as
- * switchPartyWithRecovery does: the party this device is already in is only
- * given up once the new one has said yes.
- */
-export async function joinParty(rawCode: string, serverUrl?: string | null): Promise<string> {
-  const code = cleanCode(rawCode);
-  if (!code) throw new PartyError('bad_code', `A party code is ${CODE_LENGTH} letters or digits.`);
-  refuseIfRecentlyKicked(code);
-  const base = sanitizeServerUrl(serverUrl) ?? idleServer();
+function requireCurrentAttempt(attempt: number): void {
+  if (!membershipAttempts.isCurrent(attempt)) throw new PartyError('cancelled', 'The party request was cancelled.');
+}
+
+async function finishMembership(attempt: number, base: string, membership: PartyMembership): Promise<string> {
+  if (!membershipAttempts.isCurrent(attempt)) {
+    // No new create/join can run until this cleanup finishes. A late successful
+    // response after Leave must release its remote slot without rejoining locally.
+    await releaseSlot(base, membership.code, membership.token);
+    throw new PartyError('cancelled', 'The party request was cancelled.');
+  }
   const current = useParty.getState();
-  if (current.code === code && server === base) return code;
-  try {
+  const previous = current.code && token && server ? { code: current.code, token, server } : null;
+  disconnect();
+  if (previous && (previous.code !== membership.code || previous.server !== base || previous.token !== membership.token)) {
+    void releaseSlot(previous.server, previous.code, previous.token);
+  }
+  return adoptMembership(base, membership);
+}
+
+export function createParty(options: { maxMembers?: number; autoplayEnabled: boolean }): Promise<string> {
+  return changeMembership(async (attempt) => {
+    const base = idleServer();
+    if (useParty.getState().code) await detachMembership();
+    requireCurrentAttempt(attempt);
+    const who = await identity();
+    requireCurrentAttempt(attempt);
+    const membership = await request<PartyMembership>(`${base}/api/parties`, {
+      method: 'POST',
+      body: JSON.stringify({ ...who, maxMembers: options.maxMembers ?? 5, autoplayEnabled: options.autoplayEnabled }),
+    });
+    return finishMembership(attempt, base, membership);
+  });
+}
+
+/** Join the target before relinquishing the current membership. */
+export async function joinParty(rawCode: string, serverUrl?: string | null): Promise<string> {
+  return changeMembership(async (attempt) => {
+    const code = cleanCode(rawCode);
+    if (!code) throw new PartyError('bad_code', `A party code is ${CODE_LENGTH} letters or digits.`);
+    refuseIfRecentlyKicked(code);
+    const base = resolvePartyServer(serverUrl);
+    if (useParty.getState().code === code && server === base) return code;
+    const who = await identity();
+    requireCurrentAttempt(attempt);
     const membership = await request<PartyMembership>(`${base}/api/parties/${code}/join`, {
       method: 'POST',
-      body: JSON.stringify(await identity()),
+      body: JSON.stringify(who),
     });
-    const previous = current.code && token && server ? { code: current.code, token, server } : null;
-    disconnect();
-    if (previous) void releaseSlot(previous.server, previous.code, previous.token);
-    return adoptMembership(base, membership);
-  } catch (error) {
-    useParty.setState({ error: messageOf(error) });
-    throw error;
-  }
+    return finishMembership(attempt, base, membership);
+  });
 }
 
 export async function previewParty(rawCode: string, serverUrl?: string | null): Promise<PartyPreview> {
   const code = cleanCode(rawCode);
   if (!code) throw new PartyError('bad_code', `A party code is ${CODE_LENGTH} letters or digits.`);
   refuseIfRecentlyKicked(code);
-  const base = sanitizeServerUrl(serverUrl) ?? idleServer();
+  const base = resolvePartyServer(serverUrl);
   try {
     return await request<PartyPreview>(`${base}/api/parties/${code}/preview`);
   } catch (error) {
@@ -268,19 +304,24 @@ export async function previewParty(rawCode: string, serverUrl?: string | null): 
 }
 
 function releaseSlot(base: string, code: string, held: string): Promise<void> {
-  return fetch(`${base}/api/parties/${code}/leave`, { method: 'POST', headers: { Authorization: `Bearer ${held}` } })
+  return fetch(`${base}/api/parties/${code}/leave`, { method: 'POST', signal: AbortSignal.timeout(10_000), credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', headers: { Authorization: `Bearer ${held}` } })
     .then(() => undefined)
     .catch(() => undefined);
 }
 
-export async function leaveParty(): Promise<void> {
+export function leaveParty(): Promise<void> {
+  membershipAttempts.cancel();
+  return detachMembership();
+}
+
+async function detachMembership(): Promise<void> {
   const { code } = useParty.getState();
   const held = token;
   const base = server;
   disconnect();
   token = null;
   server = null;
-  sessionStorage.removeItem(SESSION_KEY);
+  try { sessionStorage.removeItem(SESSION_KEY); } catch { /* session storage unavailable */ }
   clock.reset();
   useParty.setState({ ...IDLE, activity: useParty.getState().activity });
   if (code && held && base) await releaseSlot(base, code, held);
@@ -288,12 +329,17 @@ export async function leaveParty(): Promise<void> {
 
 /** Picks a party back up after a reload, inside the server's grace period. */
 export function resumeSession(): void {
-  if (useParty.getState().code) return;
+  if (useParty.getState().code || membershipAttempts.busy) return;
   try {
     const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? 'null') as { code: string; token: string; server: string } | null;
     if (!saved?.code || !saved.token || !saved.server) return;
+    const restoredServer = sanitizeServerUrl(saved.server);
+    if (!restoredServer || cleanCode(saved.code) !== saved.code) {
+      sessionStorage.removeItem(SESSION_KEY);
+      return;
+    }
     token = saved.token;
-    server = saved.server;
+    server = restoredServer;
     useParty.setState({ ...IDLE, code: saved.code, connection: 'connecting' });
     connect();
   } catch {
@@ -408,6 +454,8 @@ function connect(): void {
   const id = ++loopId;
   let backoff = 1000;
   let failures = 0;
+  let recoveredConnections = 0;
+  let checkingMembership = false;
 
   const open = () => {
     const { code } = useParty.getState();
@@ -417,8 +465,9 @@ function connect(): void {
     socket = ws;
     let opened = false;
     ws.onopen = () => {
-      if (id !== loopId) return;
+      if (id !== loopId || socket !== ws) return;
       opened = true;
+      recoveredConnections++;
       failures = 0;
       backoff = 1000;
       useParty.setState({ connection: 'live', error: null });
@@ -428,7 +477,7 @@ function connect(): void {
       timers.push(setInterval(report, REPORT_INTERVAL_MS) as unknown as ReturnType<typeof setTimeout>);
     };
     ws.onmessage = (event) => {
-      if (id === loopId) onFrame(String(event.data));
+      if (id === loopId && socket === ws) onFrame(String(event.data));
     };
     ws.onclose = () => {
       if (id !== loopId || socket !== ws) return;
@@ -436,9 +485,12 @@ function connect(): void {
       clearTimers();
       clock.reset();
       useParty.setState({ connection: 'connecting', clockSynced: false });
-      if (!opened && ++failures >= CHECK_AFTER_FAILURES) {
+      if (!opened && ++failures >= CHECK_AFTER_FAILURES && !checkingMembership) {
         failures = 0;
-        void checkMembership();
+        checkingMembership = true;
+        const checkedRecovery = recoveredConnections;
+        void checkMembership(() => checkedRecovery === recoveredConnections)
+          .finally(() => { checkingMembership = false; });
       }
       const wait = backoff / 2 + Math.random() * (backoff + 1);
       backoff = Math.min(backoff * 2, 30_000);
@@ -453,16 +505,25 @@ function connect(): void {
  * the server is asked whether this membership still exists. A party the
  * server has forgotten (a restart, a sweep) is left rather than redialled forever.
  */
-async function checkMembership(): Promise<void> {
+async function checkMembership(connectionStillRecovering: () => boolean): Promise<void> {
   const { code } = useParty.getState();
   if (!code || !token || !server) return;
+  const checkedToken = token;
+  const checkedServer = server;
+  const checkedLoop = loopId;
+  const isCurrent = () => checkedLoop === loopId && checkedToken === token &&
+    checkedServer === server && code === useParty.getState().code && connectionStillRecovering();
   try {
-    const response = await fetch(`${server}/api/parties/${code}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (response.status === 401 || response.status === 404) {
-      const why = await errorOf(response);
-      await leaveParty();
-      useParty.setState({ error: why.status === 404 ? 'That party has ended.' : why.message });
-    }
+    await applyCurrentMembershipFailure(
+      () => requestMembershipStatus(`${checkedServer}/api/parties/${code}`, checkedToken),
+      isCurrent,
+      errorOf,
+      (why) => {
+        // Clear the expired membership while preserving an in-flight join to another party.
+        void detachMembership();
+        useParty.setState({ error: why.status === 404 ? 'That party has ended.' : why.message });
+      },
+    );
   } catch {
     // Unreachable: keep trying.
   }
@@ -553,13 +614,14 @@ function onFrame(text: string): void {
       const reason = String(frame.error ?? '');
       useParty.setState({ error: typeof frame.message === 'string' ? frame.message : reason });
       // Terminal: the party no longer knows this device.
-      if (reason === 'bad_token' || reason === 'no_such_party') void leaveParty();
+      if (reason === 'bad_token' || reason === 'no_such_party') void detachMembership();
       break;
     }
     case 'bye': {
       if (frame.reason === 'kicked' && state.code) recordKick(state.code);
       const kicked = frame.reason === 'kicked';
-      void leaveParty().then(() => kicked && useParty.setState({ error: 'The host removed you from the party.' }));
+      void detachMembership();
+      if (kicked) useParty.setState({ error: 'The host removed you from the party.' });
       break;
     }
   }

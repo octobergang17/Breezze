@@ -302,15 +302,17 @@ func handleTime(w http.ResponseWriter, r *http.Request) {
 
 // handlePresence takes the open apps' heartbeat:
 // {"id": "<install uuid>", "platform": "android"|"pc"|"browser", "open": true|false}.
+// Web renderers may add a sessionId UUID to scope their updates to one open page.
 func handlePresence(w http.ResponseWriter, r *http.Request) {
 	if !presenceLimiter.Allow(clientIP(r)) {
 		jsonError(w, http.StatusTooManyRequests, "rate_limited", "Too many presence pings from this address.")
 		return
 	}
 	var body struct {
-		ID       string `json:"id"`
-		Platform string `json:"platform"`
-		Open     *bool  `json:"open"`
+		ID        string  `json:"id"`
+		Platform  string  `json:"platform"`
+		Open      *bool   `json:"open"`
+		SessionID *string `json:"sessionId"`
 	}
 	if !decodeJSONBody(w, r, &body) {
 		return
@@ -337,7 +339,14 @@ func handlePresence(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusForbidden, "origin_not_allowed", "Presence is only accepted from the apps and the web player.")
 		return
 	}
-	if *body.Open {
+	if body.SessionID != nil {
+		sessionID, ok := presence.ParseID(*body.SessionID)
+		if !ok || sessionID == ([16]byte{}) {
+			jsonError(w, http.StatusUnprocessableEntity, "invalid_session_id", "sessionId must be a non-zero UUID.")
+			return
+		}
+		presenceTracker.UpdateSession(id, sessionID, platform, *body.Open, clock.NowMs())
+	} else if *body.Open {
 		presenceTracker.Ping(id, platform, clock.NowMs())
 	} else {
 		presenceTracker.Close(id)
@@ -616,6 +625,7 @@ func handleLeaveParty(w http.ResponseWriter, r *http.Request) {
 		"type":   protocol.FrameBye,
 		"reason": "left",
 	})
+	hubInst.CloseMember(p.Code, memberId)
 	hubInst.Broadcast(p.Code, membersFrame, memberId)
 
 	jsonResponse(w, http.StatusOK, map[string]bool{"ok": true})
@@ -923,13 +933,17 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	_ = conn.SetReadDeadline(time.Now().Add(time.Duration(config.ConnectionIdleMs) * time.Millisecond))
 
 	p.Lock()
-	p.MarkConnected(member, true)
-	p.Unlock()
-
+	// Membership may have been revoked while the socket was upgrading.
+	if p.Members[member.MemberId] != member {
+		p.Unlock()
+		_ = conn.Close()
+		return
+	}
 	sc := hubInst.Attach(p.Code, member.MemberId, conn)
+	defer sc.Close()
+	p.MarkConnected(member, true)
 
 	// Send welcome frame
-	p.Lock()
 	welcome := map[string]interface{}{
 		"type":     protocol.FrameWelcome,
 		"you":      member.ToWire(),
@@ -944,10 +958,11 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Read loop
 	defer func() {
-		hubInst.Detach(p.Code, member.MemberId, sc)
-		_ = sc.Close()
-
 		p.Lock()
+		if detached := hubInst.Detach(p.Code, member.MemberId, sc); !detached || p.Members[member.MemberId] != member {
+			p.Unlock()
+			return
+		}
 		p.MarkConnected(member, false)
 		mFrame := membersFrame(p)
 		p.Unlock()
@@ -973,6 +988,9 @@ func handleSocketFrame(p *party.Party, member *party.Member, sc *hub.SafeConn, f
 
 	p.Lock()
 	defer p.Unlock()
+	if p.Members[member.MemberId] != member || !hubInst.IsCurrent(p.Code, member.MemberId, sc) {
+		return
+	}
 	if !p.SpendFrameBudget(member) {
 		_ = sc.WriteJSON(map[string]interface{}{
 			"type": protocol.FrameError, "error": "rate_limited", "message": "Too many messages at once.",
@@ -1301,8 +1319,8 @@ func membersFrame(p *party.Party) map[string]interface{} {
 
 // Background Heartbeat Ticker
 
-// startPresenceSweeper refreshes the live counts. A pass over 10k installs is
-// well under a millisecond, and stats reads never wait on it.
+// startPresenceSweeper refreshes the live counts. Stats reads reuse the last
+// published counts while a sweep is in progress.
 func startPresenceSweeper() {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()

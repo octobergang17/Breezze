@@ -5,7 +5,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { config } from '@/config';
 import { useSignedIn } from '@/data/music/queries';
-import { cleanCode, inviteUrl } from '@/party/invite';
+import { cleanCode, inviteUrl, sanitizeServerUrl } from '@/party/invite';
 import {
   controlsLocked,
   createParty,
@@ -43,6 +43,8 @@ export default function ListenTogetherPage() {
   const [search] = useSearchParams();
   const inviteCode = params.code ? cleanCode(params.code) : null;
   const inviteServer = search.get('server');
+  const invalidInviteServer = search.getAll('server').length > 1 ||
+    (inviteServer !== null && sanitizeServerUrl(inviteServer) === null);
   const state = useParty();
   const signedIn = useSignedIn();
 
@@ -53,7 +55,11 @@ export default function ListenTogetherPage() {
         {state.code ? (
           <InParty />
         ) : inviteCode ? (
-          <InviteCard code={inviteCode} server={inviteServer} signedIn={signedIn} />
+          invalidInviteServer ? (
+            <p className={error} role="alert">This invitation contains an invalid party server. Ask the host for a new link.</p>
+          ) : (
+            <InviteCard code={inviteCode} server={inviteServer} signedIn={signedIn} />
+          )
         ) : (
           <StartOrJoin signedIn={signedIn} />
         )}
