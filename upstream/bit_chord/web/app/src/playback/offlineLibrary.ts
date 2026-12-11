@@ -34,7 +34,7 @@ async function operation<T>(mode: IDBTransactionMode, action: (store: IDBObjectS
   } finally { db.close(); }
 }
 
-export function supportsLocalAudio(file: File): boolean {
+function supportsLocalAudio(file: File): boolean {
   return file.size > 0 && /\.(mp3|m4a|aac|wav|aiff?|flac|ogg|opus|webm)$/i.test(file.name)
     && (!file.type || file.type.startsWith('audio/') || file.type === 'application/octet-stream');
 }
@@ -76,11 +76,6 @@ async function resolveOfflineMedia(file: Blob, name: string, kind: OfflineKind):
     return { file: file.type === 'audio/webm' ? file : file.slice(0, file.size, 'audio/webm'), kind: detected };
   }
   return { file, kind };
-}
-
-export async function saveOfflineAudio(file: File): Promise<void> {
-  if (!supportsLocalAudio(file)) throw new Error('Choose a supported audio file.');
-  return saveOfflineMedia(file);
 }
 
 export async function saveOfflineMedia(file: File): Promise<void> {

@@ -1,4 +1,5 @@
 import {
+  CancelledError,
   infiniteQueryOptions,
   queryOptions,
   useInfiniteQuery,
@@ -9,7 +10,7 @@ import {
 import { useEffect, useState } from 'react';
 import type { DetectedExtension } from '@bitchord/shared/bridge';
 import { extensionQueryKey, useExtension } from '@/extension/useExtension';
-import { useYtAuth, ytAuthSnapshot } from '@/extension/useYtAuth';
+import { identityOf, useYtAuth, ytAuthSnapshot } from '@/extension/useYtAuth';
 import { queryClient } from '@/lib/queryClient';
 import {
   addToPlaylist,
@@ -56,11 +57,32 @@ export const searchQuery = (query: string) =>
 export const browseQuery = (link: BrowseLink) =>
   queryOptions({ queryKey: ['music', 'browse', link.browseId, link.params], queryFn: () => fetchBrowse(link), staleTime: STALE });
 
+/** Personalized caches need to follow the selected channel while session resets are in flight. */
+function useMusicIdentity(): string | null {
+  const auth = useYtAuth();
+  if (auth.state === 'checking') return null;
+  return auth.state === 'ready' ? identityOf(auth.auth) : 'anonymous';
+}
+
+async function readForListener<T>(identity: string | null, signal: AbortSignal, read: () => Promise<T>): Promise<T> {
+  const check = () => {
+    if (signal.aborted || identity !== identityOf(ytAuthSnapshot())) {
+      throw new CancelledError({ revert: true });
+    }
+  };
+  check();
+  try {
+    return await read();
+  } finally {
+    check();
+  }
+}
+
 type HomePageParam = (() => Promise<Paged<Shelf[]>>) | null;
-export const homeQuery = () =>
+export const homeQuery = (identity: string | null) =>
   infiniteQueryOptions({
-    queryKey: ['music', 'home'],
-    queryFn: ({ pageParam }: { pageParam: HomePageParam }) => (pageParam ? pageParam() : fetchHome()),
+    queryKey: ['music', 'home', identity],
+    queryFn: ({ pageParam, signal }) => readForListener(identity, signal, pageParam ?? fetchHome),
     initialPageParam: null as HomePageParam,
     getNextPageParam: (last) => last.next ?? undefined,
     staleTime: STALE,
@@ -123,7 +145,8 @@ export function useBrowse(link: BrowseLink) {
 }
 export function useHome() {
   const { ready } = useYouTubeReady();
-  return useInfiniteQuery({ ...homeQuery(), enabled: ready });
+  const identity = useMusicIdentity();
+  return useInfiniteQuery({ ...homeQuery(identity), enabled: ready && identity !== null });
 }
 export function usePlaylist(id: string) {
   const { ready } = useYouTubeReady();
@@ -153,7 +176,7 @@ export function prefetchPageData(pathname: string): void {
   if (!detected?.info.capabilities.includes('yt')) return;
   const [, kind, id] = pathname.split('/');
   if (!id) {
-    if (kind === 'home') void queryClient.prefetchInfiniteQuery(homeQuery());
+    if (kind === 'home') void queryClient.prefetchInfiniteQuery(homeQuery(identityOf(ytAuthSnapshot())));
     if (kind === 'new') void queryClient.prefetchQuery(exploreQuery());
     return;
   }
@@ -161,8 +184,9 @@ export function prefetchPageData(pathname: string): void {
   if (kind === 'album') void queryClient.prefetchQuery(albumQuery(decoded));
   else if (kind === 'artist') void queryClient.prefetchQuery(artistQuery(decoded));
   else if (kind === 'playlist') void queryClient.prefetchInfiniteQuery(playlistQuery(decoded));
-  else if (kind === 'library' && isLibrarySection(decoded) && ytAuthSnapshot().signedIn) {
-    void queryClient.prefetchInfiniteQuery(libraryQuery(decoded));
+  else if (kind === 'library' && isLibrarySection(decoded)) {
+    const identity = identityOf(ytAuthSnapshot());
+    if (identity !== 'anonymous') void queryClient.prefetchInfiniteQuery(libraryQuery(decoded, identity));
   }
 }
 
@@ -175,27 +199,27 @@ export function useSignedIn(): boolean {
 }
 
 type LibraryPageParam = (() => Promise<Paged<BrowsePage>>) | null;
-export const libraryQuery = (section: LibrarySection) =>
+export const libraryQuery = (section: LibrarySection, identity: string | null) =>
   infiniteQueryOptions({
-    queryKey: ['music', 'library', section],
-    queryFn: ({ pageParam }: { pageParam: LibraryPageParam }) => (pageParam ? pageParam() : fetchLibrary(section)),
+    queryKey: ['music', 'library', section, identity],
+    queryFn: ({ pageParam, signal }) => readForListener(identity, signal, pageParam ?? (() => fetchLibrary(section))),
     initialPageParam: null as LibraryPageParam,
     getNextPageParam: (last) => last.next ?? undefined,
     staleTime: 2 * 60_000,
   });
 
 export function useLibrary(section: LibrarySection) {
-  const signedIn = useSignedIn();
-  return useInfiniteQuery({ ...libraryQuery(section), enabled: signedIn });
+  const identity = useMusicIdentity();
+  return useInfiniteQuery({ ...libraryQuery(section, identity), enabled: identity !== null && identity !== 'anonymous' });
 }
 
 /** The sidebar's playlist list. */
 export function useLibraryPlaylists() {
-  const signedIn = useSignedIn();
+  const identity = useMusicIdentity();
   return useQuery({
-    queryKey: ['music', 'library', 'sidebar-playlists'],
-    queryFn: fetchLibraryPlaylists,
-    enabled: signedIn,
+    queryKey: ['music', 'library', 'sidebar-playlists', identity],
+    queryFn: ({ signal }) => readForListener(identity, signal, fetchLibraryPlaylists),
+    enabled: identity !== null && identity !== 'anonymous',
     staleTime: 2 * 60_000,
   });
 }

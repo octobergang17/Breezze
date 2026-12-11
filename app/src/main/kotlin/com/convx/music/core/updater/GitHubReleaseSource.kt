@@ -129,7 +129,8 @@ class GitHubReleaseSource {
 
     companion object {
         private const val REPOSITORY = "octobergang17/Breezze"
-        private const val RELEASES_URL = "https://api.github.com/repos/$REPOSITORY/releases?per_page=30"
+        const val RELEASES_API = "https://api.github.com/repos/$REPOSITORY/releases"
+        private const val RELEASES_URL = "$RELEASES_API?per_page=30"
         const val RELEASES_PAGE = "https://github.com/$REPOSITORY/releases"
 
         fun isBreezzeAsset(value: String): Boolean = runCatching {

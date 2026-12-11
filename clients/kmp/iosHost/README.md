@@ -10,4 +10,4 @@ cd clients/kmp/iosHost
 xcodegen generate
 xcodebuild -project Breezze.xcodeproj -scheme Breezze -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
 ```
-For a physical-device build use the matching iosArm64 framework, signing configuration and framework search path. App icons, native-device acceptance, entitlement/background audio verification, video playback and settings parity remain release gates. Do not distribute the simulator build.
+For a physical-device build use the matching iosArm64 framework, signing configuration and framework search path. Native-device acceptance, background audio, video playback, and settings parity are pending. Do not distribute the simulator build.

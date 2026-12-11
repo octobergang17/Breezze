@@ -51,7 +51,7 @@ This writes the installer for the current OS to `release/`. CI (`.github/workflo
 
 A push to `main` or a pull request that touches `web/` builds all three and keeps the installers as run artifacts. *Run workflow* does the same on any branch. When a GitHub release is published, the workflow builds with the version from the tag (`v1.10` becomes `1.10.0`) and attaches the installers to that release. A release build needs the repository variable `VITE_PARTY_SERVER_URL`.
 
-The icon is `build/icon.png`, rendered from `web/app/public/favicon.svg` by `corepack pnpm --dir web/desktop icon`.
+The app icon is copied from Breezze’s official PNG. The tray icons use the web favicon SVG. Refresh both with `corepack pnpm --dir web/desktop icon`.
 
 ## Unsigned builds
 
