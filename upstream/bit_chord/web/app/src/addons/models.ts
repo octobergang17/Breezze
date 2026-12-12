@@ -155,6 +155,8 @@ export function parseSearch(raw: unknown): AddonTrack[] {
 
 export interface AddonStream {
   url: string;
+  /** Recording identifiers echoed by the provider, when present. */
+  reportedTrackIds: string[];
   /** The provider's grant deadline in Unix epoch seconds. */
   expiresAt: number | null;
   format: string;
@@ -215,6 +217,7 @@ export function parseStream(raw: unknown): AddonStream {
 
   return {
     url: str(o.url),
+    reportedTrackIds: [optStr(o.trackId), isObject(o.track) ? optStr(o.track.id) : null].filter((id): id is string => id !== null),
     expiresAt: num(o.expiresAt),
     format,
     qualityText,

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { searchAddons, streamForKey } from './resolve';
+import { addonStreamFor, searchAddons, streamForKey } from './resolve';
 import { useAddons, type AddonConfig } from './store';
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));
@@ -46,4 +46,36 @@ it('rejects expired grants and requests a fresh grant on the next lookup', async
   nextExpiry = 4_102_444_800;
   await expect(streamForKey(row!.key)).resolves.toMatchObject({ url: 'https://cdn.example/stream.mp3' });
   expect(call.mock.calls.filter(([, { url }]) => new URL(url).pathname.endsWith('/stream/recording'))).toHaveLength(2);
+});
+
+it('rejects a stream grant whose recording differs from the selected row', async () => {
+  let grant: unknown = { url: 'https://cdn.example/stream.mp3', track: { id: 'another-recording' } };
+  connect('wrong-recording', ['search', 'stream'], () => response(grant));
+  const [row] = await searchAddons('The Song');
+  const key = row!.key;
+  await expect(streamForKey(key, { fresh: true })).resolves.toBeNull();
+
+  grant = { url: 'https://cdn.example/stream.mp3', trackId: 'another-recording', track: { id: 'recording' } };
+  await expect(streamForKey(key, { fresh: true })).resolves.toBeNull();
+
+  grant = { url: 'https://cdn.example/stream.mp3', trackId: 'recording', track: { id: 'recording' } };
+  await expect(streamForKey(key, { fresh: true })).resolves.toMatchObject({ trackId: 'recording' });
+});
+
+it('tries the next enabled provider after the preferred provider returns a different recording', async () => {
+  const sources: AddonConfig[] = ['primary', 'secondary'].map((id) => ({
+    id, label: id, baseUrl: `https://addon.example/${id}`, enabled: true,
+    qualityOptions: [], pickedQuality: null, bitchordAuth: null,
+  }));
+  useAddons.setState({ sources, playFromAddons: true });
+  call.mockImplementation(async (_method: string, { url }: { url: string }) => {
+    const [, source, endpoint] = new URL(url).pathname.split('/');
+    if (endpoint === 'manifest.json') return response({ id: source, resources: ['search', 'stream'] });
+    if (endpoint === 'search') return response({ tracks: [{ id: 'recording', title: 'The Song', artist: 'The Artist', duration: 200 }] });
+    return response({ url: `https://cdn.example/${source}.flac`, track: { id: source === 'primary' ? 'wrong' : 'recording' } });
+  });
+
+  await expect(addonStreamFor({ title: 'The Song', artist: 'The Artist', durationSec: 200 })).resolves.toMatchObject({
+    configId: 'secondary', trackId: 'recording', url: 'https://cdn.example/secondary.flac',
+  });
 });

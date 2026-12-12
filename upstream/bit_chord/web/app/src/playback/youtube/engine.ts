@@ -615,7 +615,9 @@ export class YouTubeEngine {
     autoplay: boolean,
     generation: number,
   ): Promise<LoadedTrack> {
+    this.checkCurrent(generation);
     await player.unload();
+    this.checkCurrent(generation);
     this.adapter?.dispose();
     this.adapter = null;
     this.current = null;
@@ -699,20 +701,32 @@ export class YouTubeEngine {
     this.addonPlaying = picked ? { ...playing, retried: true } : null;
     // A substitute that broke isn't offered again this launch (refuseUpgrades).
     if (!picked) refuseUpgrades(playing.key);
-    const reload: Promise<LoadedTrack> = picked
-      ? streamForKey(playing.key, { fresh: true }).then(async (resolved) => {
-          if (!resolved) throw new UnplayableError('The addon has no stream for this track');
-          const generation = ++this.generation;
-          return this.startAddonStream(await this.ensurePlayer(), playing.key, resolved, playing.meta, resumeAt, wasPlaying, generation);
-        })
+    const reload = picked
+      ? this.reloadPickedAddon(playing.key, playing.meta, resumeAt, wasPlaying)
       : this.load(playing.key, { startSec: resumeAt, autoplay: wasPlaying, meta: playing.meta, youtubeOnly: true });
+    const generation = this.generation;
     reload
-      .then((track) => this.onRecovered(track))
+      .then((track) => {
+        if (generation === this.generation) this.onRecovered(track);
+      })
       .catch((failure: unknown) => {
-        if (failure instanceof SupersededError) return;
+        if (generation !== this.generation || failure instanceof SupersededError) return;
         void this.stop();
         this.onFatal(playing.key, describe(failure), failure instanceof UnplayableError);
       });
+  }
+
+  private async reloadPickedAddon(key: string, meta: TrackMeta | null, startSec: number, autoplay: boolean): Promise<LoadedTrack> {
+    const generation = ++this.generation;
+    this.loading = true;
+    try {
+      const resolved = await streamForKey(key, { fresh: true });
+      this.checkCurrent(generation);
+      if (!resolved) throw new UnplayableError('The addon has no stream for this track');
+      return await this.startAddonStream(await this.ensurePlayer(), key, resolved, meta, startSec, autoplay, generation);
+    } finally {
+      if (generation === this.generation) this.loading = false;
+    }
   }
 
   private async startStream(
@@ -974,6 +988,7 @@ export class YouTubeEngine {
 
   async stop(): Promise<void> {
     this.generation++;
+    this.loading = false;
     this.abandonTrack();
     this.current = null;
     this.direct = null;

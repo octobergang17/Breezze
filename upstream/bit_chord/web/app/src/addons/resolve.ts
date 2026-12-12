@@ -78,6 +78,10 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, url
     trackLog.w(`${name}: malformed URL for ${trackId}; skipping it`);
     return null;
   }
+  if (answer.reportedTrackIds.some((id) => id !== trackId)) {
+    trackLog.w(`${name}: the stream grant identifies a different recording`);
+    return null;
+  }
   if (answer.isEncrypted) {
     trackLog.w(`${name}: ${trackId} came back encrypted, which BitChord never asks for; passing`);
     return null;
@@ -131,6 +135,7 @@ async function streamOf(source: AddonConfig, trackId: string, stereoOnly = false
 
 const emptyStream: AddonStream = {
   url: '',
+  reportedTrackIds: [],
   expiresAt: null,
   format: '',
   qualityText: '',
