@@ -67,6 +67,10 @@ send(guest, 'join_room', { username: 'guest-user' });
 const req = await waitFor(host, 'join_request');
 check(req?.payload?.username === 'guest-user', 'host receives join_request');
 
+send(guest, 'join_room', { username: 'guest-user' });
+const duplicate = await waitFor(guest, 'error');
+check(duplicate?.payload?.code === 'membership_active', 'duplicate join leaves the original pending request in place');
+
 send(host, 'approve_join', { user_id: req?.payload?.user_id });
 const approved = await waitFor(guest, 'join_approved');
 check(!!approved?.payload?.state, 'guest receives join_approved with state');
@@ -137,8 +141,69 @@ const state = await waitFor(guest, 'sync_state');
 check(state?.payload?.current_track?.id === 'yt-abc123', 'current_track persisted in room state');
 check(state?.payload?.is_playing === true, 'is_playing persisted in room state');
 
+const reconnectedGuest = await open(`${wsBase}/room/${room.room_code}`);
+send(reconnectedGuest, 'reconnect', { session_token: approved?.payload?.session_token });
+const reconnect = await waitFor(reconnectedGuest, 'reconnected');
+check(reconnect?.payload?.user_id === guestId &&
+  reconnect?.payload?.state?.current_track?.id === 'yt-abc123',
+  'reconnect restores the same member and current track');
+check(reconnect?.payload?.state?.users?.find(user => user.user_id === guestId)?.is_connected === true,
+  'replacement socket keeps the member connected');
+
+if (checkLocalQuota) {
+  // Local acceptance uses MAX_MEMBERS=3. Host and reconnecting guest occupy two seats.
+  const pendingSockets = [];
+  const pendingIds = [];
+  for (let index = 0; index < 3; index++) {
+    const socket = await open(`${wsBase}/room/${room.room_code}`);
+    pendingSockets.push(socket);
+    host.inbox.length = 0;
+    send(socket, 'join_room', { username: `pending-guest-${index}` });
+    const request = await waitFor(host, 'join_request');
+    pendingIds.push(request?.payload?.user_id);
+  }
+  check(pendingIds.every(Boolean), 'separate guest sockets can request approval');
+
+  const nextGuest = await open(`${wsBase}/room/${room.room_code}`);
+  send(nextGuest, 'join_room', { username: 'next-guest' });
+  const pendingFull = await waitFor(nextGuest, 'join_rejected');
+  check(pendingFull?.payload?.reason === 'Too many pending requests', 'pending requests have a per-room cap');
+
+  const disconnected = new Promise(resolve => pendingSockets[0].addEventListener('close', resolve, { once: true }));
+  pendingSockets[0].close();
+  await Promise.race([disconnected, new Promise(resolve => setTimeout(resolve, 1000))]);
+  host.inbox.length = 0;
+  nextGuest.inbox.length = 0;
+  send(nextGuest, 'join_room', { username: 'next-guest' });
+  const replacement = await waitFor(host, 'join_request');
+  check(replacement?.payload?.username === 'next-guest', 'disconnecting a pending guest frees a request slot');
+
+  send(host, 'approve_join', { user_id: pendingIds[0] });
+  send(host, 'approve_join', { user_id: pendingIds[1] });
+  const thirdMember = await waitFor(pendingSockets[1], 'join_approved');
+  check(thirdMember?.payload?.state?.users?.length === 3, 'a departed pending guest cannot occupy a member slot');
+  check(thirdMember?.payload?.state?.users?.find(user => user.user_id === guestId)?.is_connected === true,
+    'late close from the replaced socket preserves the current member');
+
+  send(host, 'approve_join', { user_id: pendingIds[2] });
+  const overCapacity = await waitFor(pendingSockets[2], 'join_rejected');
+  check(overCapacity?.payload?.reason === 'Room is full', 'approvals respect the member limit');
+
+  for (const socket of pendingSockets.slice(1)) socket.close();
+  nextGuest.close();
+}
+
+send(host, 'kick_user', { user_id: guestId });
+check(!!(await waitFor(reconnectedGuest, 'kicked')), 'host can remove a reconnected guest');
+const removedGuest = await open(`${wsBase}/room/${room.room_code}`);
+send(removedGuest, 'reconnect', { session_token: approved?.payload?.session_token });
+const removedDenied = await waitFor(removedGuest, 'join_rejected');
+check(removedDenied?.payload?.reason === 'Session expired', 'removed guest cannot reuse the session token');
+
 host.close();
 guest.close();
+reconnectedGuest.close();
+removedGuest.close();
 
 if (checkLocalQuota) {
   const results = await Promise.all(Array.from({ length: 12 }, () =>
