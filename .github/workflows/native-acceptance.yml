@@ -59,6 +59,18 @@ jobs:
         run: '"$ANDROID_HOME/build-tools/36.0.0/aapt2" compile --dir app/src/main/res -o "$RUNNER_TEMP/breezze-compiled-resources.zip"'
       - name: Build and test
         run: bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=37 :app:assembleUniversal${{ matrix.flavor }}Debug :app:testUniversal${{ matrix.flavor }}DebugUnitTest --no-configuration-cache --console=plain
+      - name: Build the Android database migration test APK
+        if: matrix.flavor == 'Foss'
+        run: >-
+          bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=37
+          -PconvxTestRunner=com.convx.music.db.RoomMigrationTestRunner
+          :app:assembleUniversalFossDebugAndroidTest --no-configuration-cache --console=plain
+      - uses: actions/upload-artifact@v4
+        if: matrix.flavor == 'Foss'
+        with:
+          name: breezze-android-schema-tests
+          path: app/build/outputs/apk/androidTest/universalFoss/debug/*.apk
+          if-no-files-found: error
       - name: Verify packaged typeface licenses
         run: |
           for apk in app/build/outputs/apk/universal${{ matrix.flavor }}/debug/*.apk; do
@@ -72,7 +84,7 @@ jobs:
           path: app/build/outputs/apk/universal${{ matrix.flavor }}/debug/*.apk
           if-no-files-found: error
   android-launch-runtime:
-    name: Android cold-start branding runtime (API 35)
+    name: Android cold-start and database runtime (API 35)
     needs: android
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -91,6 +103,10 @@ jobs:
         with:
           name: breezze-android-sdk37-debug
           path: ${{ runner.temp }}/breezze-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: breezze-android-schema-tests
+          path: ${{ runner.temp }}/breezze-schema-apk
       - name: Prepare video verification tools
         run: |
           set -euo pipefail
@@ -179,6 +195,16 @@ jobs:
           check_cold_launch legacy-deep-link 'com\.convx\.music\.MainActivity' \
             -a android.intent.action.VIEW -c android.intent.category.BROWSABLE \
             -d 'convx://breezze/search?q=Breezze'
+          adb shell am force-stop "$package"
+          mapfile -t test_apks < <(find "$RUNNER_TEMP/breezze-schema-apk" -name '*.apk' -type f)
+          test "${#test_apks[@]}" -eq 1
+          adb install "${test_apks[0]}"
+          runner=$(adb shell pm list instrumentation | tr -d '\r' |
+            awk -v target="$package" '$2 == ("(target=" target ")") && $1 ~ /RoomMigrationTestRunner$/ {sub(/^instrumentation:/, "", $1); print $1}')
+          test -n "$runner"
+          timeout 600 adb shell am instrument --no-window-animation -w -r \
+            -e class com.convx.music.db.RoomSchemaMigrationMatrixTest "$runner" | tee "$diag/schema-migrations.txt"
+          grep -F 'OK (1 test)' "$diag/schema-migrations.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
