@@ -10,6 +10,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.io.encoding.Base64
 
 private const val MODULE_PROVIDER_PREFIX = "spine:"
+private const val MODULE_RESOLUTION_TIMEOUT_MS = 15_000L
 fun isModuleProvider(providerId: String): Boolean = providerId.startsWith(MODULE_PROVIDER_PREFIX)
 
 /** Stable provider identity prevents equal track IDs from different sources colliding in a queue. */
@@ -36,13 +37,16 @@ class ModuleAudioStreamResolver(
             return resolveOriginal(track)
         }
         return try {
-            val key = Base64.UrlSafe.decode(track.providerId.removePrefix(MODULE_PROVIDER_PREFIX)).decodeToString()
-            modules.restore()
-            val module = modules.preferences.value.module(key) ?: error("This module source has been removed")
-            val sourceTrack = ModuleTrack(key, module.name, com.music.spine.ModuleSearchResult(id = track.id))
-            val stream = modules.stream(sourceTrack)
-            val audio = stream.playbackAudio(track.durationMs)
-            require(accepts(audio)) { "This source uses an unsupported audio format" }
+            val audio = withTimeoutOrNull(MODULE_RESOLUTION_TIMEOUT_MS) {
+                val key = Base64.UrlSafe.decode(track.providerId.removePrefix(MODULE_PROVIDER_PREFIX)).decodeToString()
+                modules.restore()
+                val module = modules.preferences.value.module(key) ?: error("This module source has been removed")
+                val sourceTrack = ModuleTrack(key, module.name, com.music.spine.ModuleSearchResult(id = track.id))
+                val stream = modules.stream(sourceTrack)
+                stream.playbackAudio(track.durationMs).also {
+                    require(accepts(it)) { "This source uses an unsupported audio format" }
+                }
+            } ?: error("The selected module did not resolve playback in time")
             Result.success(audio)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -66,7 +70,7 @@ class ModuleAudioStreamResolver(
 
     private suspend fun resolvePreferred(track: PlaybackRequestTrack, rejectedUrl: String? = null): PlaybackAudioStream? {
         val preferred = try {
-            withTimeoutOrNull(15_000) {
+            withTimeoutOrNull(MODULE_RESOLUTION_TIMEOUT_MS) {
                 modules.preferredStream(track) { stream ->
                     stream.streamUrl != rejectedUrl && accepts(stream.playbackAudio(track.durationMs))
                 }
