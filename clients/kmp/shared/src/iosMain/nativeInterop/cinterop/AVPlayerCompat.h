@@ -43,3 +43,16 @@ static inline long long convx_av_player_item_status(id player) {
     AVPlayerItem *item = [(AVPlayer *)player currentItem];
     return item == nil ? -1 : (long long)item.status;
 }
+
+static inline int convx_av_player_has_video(id player) {
+    AVPlayerItem *item = [(AVPlayer *)player currentItem];
+    if (item == nil) return 0;
+    CGSize size = item.presentationSize;
+    return size.width > 0.0 && size.height > 0.0;
+}
+
+static inline int convx_av_player_layer_is_ready_for_player(id layer, id player) {
+    AVPlayerLayer *surface = (AVPlayerLayer *)layer;
+    return surface.player == player && surface.superlayer != nil &&
+        !CGRectIsEmpty(surface.bounds) && surface.readyForDisplay;
+}

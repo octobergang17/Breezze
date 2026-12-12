@@ -8,6 +8,8 @@ targets:
     platform: iOS
     sources:
       - BreezzeApp.swift
+      - path: LaunchScreen.storyboard
+        buildPhase: resources
       - path: Assets.xcassets
         buildPhase: resources
     info:
@@ -15,6 +17,16 @@ targets:
       properties:
         CADisableMinimumFrameDurationOnPhone: true
         UIBackgroundModes: [audio]
+        UILaunchStoryboardName: LaunchScreen
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     postBuildScripts:
       - name: Sync Compose resources into Breezze.app
         basedOnDependencyAnalysis: false
@@ -31,7 +43,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Breezze
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: NO
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         SWIFT_VERSION: "5.0"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
