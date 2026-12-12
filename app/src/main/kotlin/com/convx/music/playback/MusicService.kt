@@ -3522,7 +3522,7 @@ class MusicService :
                 throw PlaybackException("Audio source is temporarily unavailable. Retry shortly.", null,
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
             }
-            Timber.tag("MusicService").i("FETCHING STREAM: $mediaId | quality=$audioQuality")
+            Timber.tag(TAG).i("Resolving media stream at quality %s", audioQuality)
             // Fail immediately offline; stream resolution requires a network connection.
             if (connectivityManager.activeNetwork == null) {
                 throw PlaybackException(
@@ -3545,7 +3545,7 @@ class MusicService :
                     throw playbackResolutionException(throwable)
                 }
             } finally {
-                Timber.tag(TAG).i("Stream fetch for $mediaId took ${SystemClock.elapsedRealtime() - fetchStart}ms")
+                Timber.tag(TAG).i("Stream resolution took %d ms", SystemClock.elapsedRealtime() - fetchStart)
             }
 
             if (effKey != effectiveCacheKey(mediaId)) throw java.io.IOException("Playback source changed during resolution")
@@ -3554,9 +3554,8 @@ class MusicService :
             val loudnessDb = playbackData.audioConfig?.loudnessDb
             val perceptualLoudnessDb = playbackData.audioConfig?.perceptualLoudnessDb
 
-            Timber.tag(TAG).d("Storing format for $mediaId with loudnessDb: $loudnessDb, perceptualLoudnessDb: $perceptualLoudnessDb")
             if (loudnessDb == null && perceptualLoudnessDb == null) {
-                Timber.tag(TAG).w("No loudness data available from YouTube for video: $mediaId")
+                Timber.tag(TAG).d("Stream has no loudness metadata")
             }
 
             database.query {
@@ -3578,13 +3577,11 @@ class MusicService :
             scope.launch(Dispatchers.IO) { recoverSong(mediaId, playbackData) }
 
             // Clear bypass flag now that we've fetched fresh stream
-            if (bypassCacheForQualityChange.remove(mediaId)) {
-                Timber.tag(TAG).d("Cleared bypass cache flag for $mediaId after fresh fetch")
-            }
+            bypassCacheForQualityChange.remove(mediaId)
 
             val streamUrl = playbackData.streamUrl
             if (playbackData.isHlsStream) hlsStreamKeys.add(effKey) else hlsStreamKeys.remove(effKey)
-            Timber.tag("SpineDebug").d("DataSourceResolver: resolved mediaId=$mediaId isSpineStream=${playbackData.isSpineStream} hls=${playbackData.isHlsStream}")
+            Timber.tag(TAG).d("Resolved stream (module=%b, HLS=%b)", playbackData.isSpineStream, playbackData.isHlsStream)
 
             if (playbackData.isSpineStream) {
                 losslessStreamMediaIds.add(mediaId)
@@ -3724,7 +3721,6 @@ class MusicService :
 
                 // Streaming formats use separate cache keys.
                 val effKey = effectiveCacheKey(mediaId)
-                Timber.tag("SpineDebug").d("DataSourceResolver: mediaId=$mediaId effKey=$effKey")
                 val spec = if (effKey == mediaId) dataSpec else dataSpec.buildUpon().setKey(effKey).build()
 
                 val shouldBypassCache = bypassCacheForQualityChange.contains(mediaId)
@@ -3748,7 +3744,7 @@ class MusicService :
                         return@Factory spec.withUri(it.first.toUri())
                     }
                 } else {
-                    Timber.tag("MusicService").i("BYPASSING CACHE for $mediaId due to quality change")
+                    Timber.tag(TAG).d("Bypassing stream cache after a quality change")
                 }
 
                 // This synchronous API may block; prefetch usually resolves the URL first.
