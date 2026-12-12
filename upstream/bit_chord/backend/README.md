@@ -26,7 +26,7 @@ From another terminal, verify that the service responds at `http://127.0.0.1:800
 
 Use `/healthz` as the platform's HTTP health check and forward it to the running service. The service reads `PORT` and defaults to port `8000`. Configure `JAM_PUBLIC_ORIGIN` with the Breezze-owned HTTPS origin and `JAM_ALLOWED_ORIGINS` with the exact web client origins. Terminate TLS at the trusted ingress and forward WebSocket upgrades. Enable `JAM_TRUST_PROXY` only when the origin is reachable exclusively through a proxy that writes trusted client addresses.
 
-Run one replica. Rooms, presence and rate limits live in process memory. Replacing or rolling back a container ends its active rooms. Keep the verified image digest for rollback and verify HTTPS, WSS and browser origins in an approved staging environment before connecting production clients.
+Run one room replica. Rooms and presence live in process memory. Rate limits can use the shared Redis configuration below. Use `/readyz` for readiness so traffic is withheld when a configured Redis service is unavailable. Replacing or rolling back a container ends its active rooms. Keep the verified image digest for rollback and verify HTTPS, WSS and browser origins in an approved staging environment before connecting production clients.
 
 ---
 

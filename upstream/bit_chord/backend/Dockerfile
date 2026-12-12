@@ -13,6 +13,11 @@ RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
       go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /out/breezze-listen-together . \
     && cp "$(go env GOROOT)/LICENSE" /out/licenses/Go.txt \
     && cp "$(go list -m -f '{{.Dir}}' github.com/gorilla/websocket)/LICENSE" /out/licenses/Gorilla-WebSocket.txt \
+    && cp "$(go list -m -f '{{.Dir}}' github.com/redis/go-redis/v9)/LICENSE" /out/licenses/Go-Redis.txt \
+    && cp "$(go list -m -f '{{.Dir}}' github.com/cespare/xxhash/v2)/LICENSE.txt" /out/licenses/xxhash.txt \
+    && cp "$(go list -m -f '{{.Dir}}' go.uber.org/atomic)/LICENSE.txt" /out/licenses/Uber-Atomic.txt \
+    && cp "$(go list -m -f '{{.Dir}}' golang.org/x/sys)/LICENSE" /out/licenses/Go-x-sys.txt \
+    && cp "$(go list -m -f '{{.Dir}}' golang.org/x/sys)/PATENTS" /out/licenses/Go-x-sys-PATENTS.txt \
     && chmod 0755 /out/licenses && chmod 0444 /out/licenses/*
 
 FROM scratch

@@ -44,3 +44,9 @@ jobs:
           fi
           curl --fail --silent --show-error --max-time 2 "http://$address/api/time" |
             python3 -c 'import json,sys,time; assert abs(json.load(sys.stdin)["serverMs"] - time.time() * 1000) < 5000'
+          curl --fail --silent --show-error --max-time 2 "http://$address/readyz" |
+            python3 -c 'import json,sys; assert json.load(sys.stdin)["ok"] is True'
+          docker cp "$container:/licenses" "$RUNNER_TEMP/room-licenses"
+          for notice in NOTICE LICENSE Go.txt Gorilla-WebSocket.txt Go-Redis.txt xxhash.txt Uber-Atomic.txt Go-x-sys.txt Go-x-sys-PATENTS.txt; do
+            test -s "$RUNNER_TEMP/room-licenses/$notice"
+          done
