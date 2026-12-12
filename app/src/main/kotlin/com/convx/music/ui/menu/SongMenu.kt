@@ -770,17 +770,6 @@ fun SongMenu(
                             )
                         }
                     },
-                    if (download?.state == Download.STATE_COMPLETED) {
-                        IosMenuItemData(
-                            title = { Text(text = stringResource(R.string.upgrade_download_quality)) },
-                            description = { Text(text = stringResource(R.string.upgrade_download_quality_desc)) },
-                            icon = { SymbolIcon(symbol = sf("arrow.up.circle"), contentDescription = null) },
-                            onClick = {
-                                downloadUtil.upgradeQuality(song.id)
-                                onDismiss()
-                            }
-                        )
-                    } else null,
                 )
             )
         }
