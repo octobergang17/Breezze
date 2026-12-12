@@ -134,7 +134,19 @@ with sync_playwright() as p:
     check_presence_consent(browser, "93ee206d-6292-4657-bda6-292faf215bf0")
     print("Chromium: Breezze presence is opt-in, persists, and revokes across tabs")
     launch_context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
-    launch_context.add_init_script("localStorage.setItem('bitchord:theme', 'light')")
+    launch_context.add_init_script("""(() => {
+        localStorage.setItem('bitchord:theme', 'light');
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, options) {
+            if (this.id === 'breezze-launch') {
+                window.breezzeLaunchFade = {
+                    duration: options.duration,
+                    appMounted: !!document.querySelector('#root > *'),
+                };
+            }
+            return animate.call(this, frames, options);
+        };
+    })()""")
     launch_context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
     entry_script = re.compile(r"/assets/index-[^/]+\.js$")
     held_modules = []
@@ -146,17 +158,51 @@ with sync_playwright() as p:
     assert launch_page.locator("html").evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(0, 0, 0)"
     mark = launch.locator("img")
     expect(mark).to_have_attribute("src", "/breezze-symbol-white.svg")
+    expect(mark).to_have_css("animation-duration", "0.18s")
     launch_page.wait_for_function("document.querySelector('#breezze-launch img')?.naturalWidth === 222")
-    for width, height in [(390, 844), (1280, 800)]:
+    expect(mark).to_have_css("opacity", "1")
+    for width, height, mark_width in [(390, 844, 72), (1280, 800, 88)]:
         launch_page.set_viewport_size({"width": width, "height": height})
         box = mark.bounding_box()
+        assert abs(box['width'] - mark_width) < 1
         assert abs(box['x'] + box['width'] / 2 - width / 2) < 1
         assert abs(box['y'] + box['height'] / 2 - height / 2) < 1
         assert abs(box['width'] / box['height'] - 222 / 363) < 0.01
+        if output := os.environ.get("BREEZZE_LAUNCH_SCREENSHOT_DIR"):
+            launch.screenshot(path=Path(output) / f"web-cold-start-{width}.png")
     expect(launch.get_by_role("link", name="Retry")).to_be_hidden()
     assert len(held_modules) == 1
+    held_modules.pop().continue_()
+    expect(launch_page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
+    expect(launch).to_have_count(0)
+    assert launch_page.evaluate("window.breezzeLaunchFade") == {"duration": 160, "appMounted": True}
+    manifest = launch_context.new_cdp_session(launch_page).send("Page.getAppManifest")
+    assert not manifest["errors"], manifest["errors"]
+    identity = json.loads(manifest["data"])
+    assert identity["id"] == identity["start_url"] == identity["scope"] == "/"
+    assert identity["name"] == identity["short_name"] == "Breezze"
+    assert identity["display"] == "standalone"
+    assert identity["background_color"] == identity["theme_color"] == "#000000"
+    icon = launch_page.request.get(BASE + identity["icons"][0]["src"])
+    assert icon.ok and icon.body() == (Path(__file__).resolve().parents[1] / "public/brand/breezze-app-icon-1024.png").read_bytes()
+
+    launch_page.emulate_media(reduced_motion="reduce")
+    launch_page.goto(BASE + "/settings", wait_until="commit")
+    expect(mark).to_have_css("animation-name", "none")
+    expect(mark).to_have_css("opacity", "1")
+    launch_page.wait_for_function("document.querySelector('#breezze-launch img')?.naturalWidth === 222")
+    assert len(held_modules) == 1
+    held_modules.pop().continue_()
+    expect(launch_page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
+    expect(launch).to_have_count(0)
+    assert launch_page.evaluate("window.breezzeLaunchFade === undefined")
+
+    launch_page.clock.install()
+    launch_page.goto(BASE, wait_until="commit")
+    expect(mark).to_be_visible()
     # A stalled module must offer retry even before a network error arrives.
-    expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible(timeout=40000)
+    launch_page.clock.fast_forward(30000)
+    expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible()
     expect(launch.get_by_role("link", name="Retry")).to_be_visible()
     held_modules[0].abort()
     expect(launch.get_by_role("alert").get_by_text("Breezze couldn’t start.", exact=True)).to_be_visible()
@@ -166,7 +212,7 @@ with sync_playwright() as p:
     expect(launch).to_have_count(0)
     expect(launch_page.locator("html")).to_have_attribute("data-theme", "light")
     launch_context.close()
-    print("Chromium: Breezze OLED launch, official mark, stalled startup recovery, module failure, and light theme handoff passed")
+    print("Chromium: Breezze OLED launch sizes, animation, reduced motion, recovery, and light theme handoff passed")
 
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     # Settings are local; no credentials, third-party calls, or licensed streams are needed.
@@ -242,8 +288,11 @@ with sync_playwright() as p:
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60000)
     assert page.evaluate("async () => (await caches.match('/breezze-symbol-white.svg'))?.ok")
+    assert page.evaluate("async () => (await caches.match('/manifest.webmanifest'))?.ok")
+    assert page.evaluate("async () => (await caches.match('/breezze-app-icon.png'))?.ok")
     context.set_offline(True)
-    page.reload(wait_until="domcontentloaded")
+    page.goto(BASE, wait_until="domcontentloaded")
+    expect(page).to_have_url(BASE + "/offline")
     expect(page.get_by_text("offline-test.wav", exact=True)).to_be_visible(timeout=15000)
     page.get_by_role("button", name="Play", exact=True).click()
     expect(page.locator("audio[aria-label='Offline audio player']")).to_have_attribute("src", re.compile("^blob:"))
@@ -297,10 +346,27 @@ if extension_dir:
         )
         try:
             page = browser.new_page()
+            catalog_path = "**/downloads/extension.json"
+            page.route(catalog_path, lambda route: route.abort())
             page.goto(BASE + "/extension", wait_until="domcontentloaded")
             expect(page.get_by_role("heading", name="Breezze Extension")).to_be_visible()
+            for browser_name in ("Chrome", "Firefox"):
+                filename = f"breezze-extension-{browser_name.lower()}.zip"
+                link = page.get_by_role("link", name=re.compile(f"^Download for {browser_name}"))
+                expect(link).to_have_attribute("href", f"/downloads/{filename}")
+                with page.expect_download() as result:
+                    link.click()
+                assert result.value.suggested_filename == filename
+                assert result.value.failure() is None
+
+            page.unroute(catalog_path)
+            page.reload(wait_until="domcontentloaded")
+            for browser_name in ("Chrome", "Firefox"):
+                filename = f"breezze-extension-{browser_name.lower()}.zip"
+                link = page.get_by_role("link", name=re.compile(f"^Download for {browser_name}"))
+                expect(link).to_have_attribute("href", f"{BASE}/downloads/{filename}?v={manifest['version']}")
             expect(page.get_by_text(f"Installed · v{manifest['version']}", exact=True)).to_be_visible(timeout=30000)
             expect(page.get_by_text("Direct · Chromium", exact=True)).to_be_visible()
         finally:
             browser.close()
-    print("Chromium: the Breezze browser companion connected to the configured web app")
+    print("Chromium: the Breezze browser companion connected and both branded downloads passed")

@@ -156,6 +156,7 @@ def main():
         "upstream/bit_chord/app/src/main/assets/LogoTransparent.svg": white_symbol_svg,
         "upstream/bit_chord/app/src/main/ic_launcher-playstore.png": app_icon_png,
         "upstream/bit_chord/web/app/public/favicon.svg": app_icon_svg,
+        "upstream/bit_chord/web/app/public/breezze-app-icon.png": app_icon_png,
         "upstream/bit_chord/web/app/public/breezze-symbol-white.svg": white_symbol_svg,
         "upstream/bit_chord/web/desktop/build/icon.png": app_icon_png,
     }
