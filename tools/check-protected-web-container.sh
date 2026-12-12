@@ -59,6 +59,9 @@ request "$asset" 200 "${auth[@]}"
 grep -Eiq '^content-type: (text|application)/javascript' "$work/headers"
 request /offline-shell.js 200 "${auth[@]}"
 request /downloads/extension.json 200 "${auth[@]}"
-grep -Fq 'bitchord-extension-chrome (' "$work/body"
+archive=$(python3 -c 'import json, sys; from urllib.parse import quote; print(quote(json.load(sys.stdin)["files"]["chrome"], safe=""))' < "$work/body")
+request "/downloads/$archive" 401
+request "/downloads/$archive" 200 "${auth[@]}"
+python3 -m zipfile --test "$work/body"
 request /assets/missing.js 404 "${auth[@]}" --header 'Accept: text/html'
 request /api/health 404 "${auth[@]}" --header 'Accept: text/html'
