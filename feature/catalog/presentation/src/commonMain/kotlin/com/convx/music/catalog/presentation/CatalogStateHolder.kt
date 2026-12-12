@@ -209,8 +209,8 @@ class CatalogStateHolder(
         navigationStack.clear()
         continuationLoader = loadContinuation
         continuationPageIndex = 0
+        mutableState.value = CatalogScreenState(isLoading = true, pageTitle = title)
         request = scope.launch {
-            mutableState.value = CatalogScreenState(isLoading = true, pageTitle = title)
             when (val result = onWorkDispatcher(load)) {
                 is CatalogResult.Success -> {
                     val page = result.value
@@ -286,8 +286,8 @@ class CatalogStateHolder(
             }
         }
         val title = collection.title()
+        mutableState.value = CatalogScreenState(isLoading = true, pageTitle = title)
         request = scope.launch {
-            mutableState.value = CatalogScreenState(isLoading = true, pageTitle = title)
             when (val result = onWorkDispatcher { catalog.library(collection) }) {
                 is CatalogResult.Success -> mutableState.value = CatalogScreenState(
                     sections = listOf(librarySection(collection, result.value.entries)),

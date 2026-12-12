@@ -73,6 +73,27 @@ class CatalogStateHolderTest {
     }
 
     @Test
+    fun openingLibraryClearsHomeCursorBeforeTheLibraryRequestRuns() = runTest {
+        val library = CatalogLibraryCollection.PLAYLISTS
+        val repository = FakeCatalogRepository().apply {
+            homePages[null] = CatalogResult.Success(page("home", "home-cursor", track("one")))
+            libraryPages[library] = CatalogResult.Success(CatalogLibraryPage(library, emptyList(), "library-cursor"))
+        }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val holder = CatalogStateHolder(repository, dispatcher, dispatcher)
+        holder.loadHome()
+        advanceUntilIdle()
+
+        holder.loadLibrary(library)
+        holder.loadMore()
+        advanceUntilIdle()
+
+        assertEquals(listOf(library), repository.libraryRequests)
+        assertEquals("library-cursor", holder.state.value.continuationToken)
+        holder.close()
+    }
+
+    @Test
     fun backAtRootDoesNotCancelPendingPagination() = runTest {
         val repository = FakeCatalogRepository().apply {
             homePages[null] = CatalogResult.Success(page("home", "cursor-1", track("one")))
