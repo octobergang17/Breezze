@@ -21,6 +21,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.getSystemService
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.edit
 import com.convx.music.R
 import com.convx.music.constants.ListenTogetherAutoAddSuggestionsKey
@@ -58,6 +59,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import timber.log.Timber
+import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
@@ -320,40 +322,42 @@ class ListenTogetherClient(
     }
     
     private fun savePersistedSession() {
-        try {
-            scope.launch {
-                context.dataStore.edit { preferences ->
-                    val currentSessionToken = sessionToken
-                    val sessionServer = connectedServerUrl
-                    if (currentSessionToken != null && sessionServer != null) {
-                        preferences[ListenTogetherSessionTokenKey] = currentSessionToken
-                        preferences[ListenTogetherSessionServerKey] = sessionServer
-                        preferences[ListenTogetherRoomCodeKey] = storedRoomCode ?: ""
-                        preferences[ListenTogetherUserIdKey] = _userId.value ?: ""
-                        preferences[ListenTogetherIsHostKey] = wasHost
-                        preferences[ListenTogetherSessionTimestampKey] = System.currentTimeMillis()
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            log(LogLevel.ERROR, "Failed to save persisted session", e.message)
+        val token = sessionToken ?: return
+        val server = connectedServerUrl ?: return
+        val roomCode = storedRoomCode ?: return
+        val userId = _userId.value.orEmpty()
+        val isHost = wasHost
+        val timestamp = System.currentTimeMillis()
+        writePersistedSession { preferences ->
+            preferences[ListenTogetherSessionTokenKey] = token
+            preferences[ListenTogetherSessionServerKey] = server
+            preferences[ListenTogetherRoomCodeKey] = roomCode
+            preferences[ListenTogetherUserIdKey] = userId
+            preferences[ListenTogetherIsHostKey] = isHost
+            preferences[ListenTogetherSessionTimestampKey] = timestamp
         }
     }
-    
+
     private fun clearPersistedSession() {
-        try {
-            scope.launch {
-                context.dataStore.edit { preferences ->
-                    preferences.remove(ListenTogetherSessionTokenKey)
-                    preferences.remove(ListenTogetherSessionServerKey)
-                    preferences.remove(ListenTogetherRoomCodeKey)
-                    preferences.remove(ListenTogetherUserIdKey)
-                    preferences.remove(ListenTogetherIsHostKey)
-                    preferences.remove(ListenTogetherSessionTimestampKey)
-                }
+        writePersistedSession { preferences ->
+            preferences.remove(ListenTogetherSessionTokenKey)
+            preferences.remove(ListenTogetherSessionServerKey)
+            preferences.remove(ListenTogetherRoomCodeKey)
+            preferences.remove(ListenTogetherUserIdKey)
+            preferences.remove(ListenTogetherIsHostKey)
+            preferences.remove(ListenTogetherSessionTimestampKey)
+        }
+    }
+
+    private fun writePersistedSession(update: (MutablePreferences) -> Unit) {
+        val previousWrite = sessionPersistenceJob
+        sessionPersistenceJob = scope.launch {
+            previousWrite?.join()
+            try {
+                context.dataStore.edit { preferences -> update(preferences) }
+            } catch (e: IOException) {
+                log(LogLevel.ERROR, "Failed to write persisted session", e.javaClass.simpleName)
             }
-        } catch (e: Exception) {
-            log(LogLevel.ERROR, "Failed to clear persisted session", e.message)
         }
     }
 
@@ -371,6 +375,7 @@ class ListenTogetherClient(
     private var webSocket: WebSocket? = null
     private var pingJob: Job? = null
     private var roomAllocationJob: Job? = null
+    private var sessionPersistenceJob: Job? = null
     private var reconnectAttempts = 0
     
     private var sessionToken: String? = null
