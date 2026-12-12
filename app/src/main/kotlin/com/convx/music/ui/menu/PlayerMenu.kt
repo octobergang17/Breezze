@@ -579,7 +579,7 @@ fun PlayerMenu(
                             )
                         )
                     }
-                    add(
+                    if (com.convx.music.utils.RingtoneHelper.PROVIDER_RINGTONE_EXPORT_ENABLED) add(
                         IosMenuItemData(
                             title = { Text(text = stringResource(R.string.set_as_ringtone)) },
                             icon = {
