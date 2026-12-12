@@ -1,6 +1,7 @@
 import type { ApiResponse, Innertube, YT } from 'youtubei.js/web';
 import { trackLog } from '../trackLog';
 import { botguard } from './botguard';
+import { YOUTUBE_MEDIA_AVAILABLE, YOUTUBE_MEDIA_UNAVAILABLE } from './mediaPolicy';
 
 /**
  * Which identity asks YouTube for a track, in order (prompt §5.2 step 5,
@@ -60,6 +61,10 @@ export class UnplayableError extends Error {
     super(message);
     this.ageGated = ageGated;
   }
+}
+
+export function requireYouTubeMediaAuthorization(): void {
+  if (!YOUTUBE_MEDIA_AVAILABLE) throw new UnplayableError(YOUTUBE_MEDIA_UNAVAILABLE);
 }
 
 /** A client answered OK, with a stream to play (direct URLs, a SABR URL, or both). */
@@ -166,6 +171,7 @@ export async function playerRequest(
   client: PlayerClientName,
   reloadPlaybackContext?: unknown,
 ): Promise<ApiResponse> {
+  requireYouTubeMediaAuthorization();
   const poToken = await playerRequestToken(yt, client);
   return yt.actions.execute('/player', {
     ...(poToken && { serviceIntegrityDimensions: { poToken } }),
@@ -212,6 +218,7 @@ export async function resolvePlayer(
   skip: ReadonlySet<PlayerClientName> = new Set(),
   signed = false,
 ): Promise<ResolvedPlayer> {
+  requireYouTubeMediaAuthorization();
   const known = knownVerdict(videoId, signed);
   if (known) throw new UnplayableError(known.reason, known.ageGated);
 

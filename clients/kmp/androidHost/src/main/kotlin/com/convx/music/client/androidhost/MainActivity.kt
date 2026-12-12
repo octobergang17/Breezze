@@ -88,14 +88,13 @@ class MainActivity : ComponentActivity() {
             val sessionStorageModule = remember(appContext) {
                 module { single<SecureSessionStore> { AndroidSecureSessionStore(appContext) } }
             }
-            val webPoTokenProvider = remember(appContext) { AndroidWebPoTokenProvider(appContext) }
             KoinApplication(application = {
                 modules(
                     libraryStorageModule,
                     playbackStorageModule,
                     playbackPresentation,
                     sessionStorageModule,
-                    innertubeDataModule(webPoTokenProvider) {
+                    innertubeDataModule {
                         ModuleAudioStreamResolver(moduleEnvironment.repository, it)
                     },
                     libraryCoreModule,
