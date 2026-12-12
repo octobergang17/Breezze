@@ -13,7 +13,7 @@ import kotlin.test.assertIs
 
 class InnertubeAudioStreamResolverAuthorizationTest {
     @Test
-    fun nativeGraphDoesNotResolveBuiltInYouTubeMediaWithoutAnAgreement() = runBlocking {
+    fun nativeGraphDoesNotResolveBuiltInYouTubeMediaWithoutAnAgreement(): Unit = runBlocking {
         val application = koinApplication { modules(innertubeDataModule()) }
         try {
             val resolver = application.koin.get<AudioStreamResolver>()
