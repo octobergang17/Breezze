@@ -9,6 +9,7 @@ import { useExtension, type ExtensionStatus } from '@/extension/useExtension';
 import { downloadUrl, useExtensionUpdate, usePublishedExtension, type PublishedExtension } from '@/extension/useExtensionUpdate';
 import { useYtAuth, type YtAuthStatus } from '@/extension/useYtAuth';
 import { PrefetchLink } from '@/components/PrefetchLink';
+import { YOUTUBE_MEDIA_AVAILABLE } from '@/playback/youtube/mediaPolicy';
 import { DiscordIntegration, SpotifyIntegration } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
@@ -80,7 +81,7 @@ interface Integration {
 }
 
 const INTEGRATIONS: Integration[] = [
-  { name: 'YouTube Music', Icon: SiYoutubemusic, color: '#ff0033', capability: 'yt', ready: 'Playback ready · not signed in' },
+  { name: 'YouTube Music', Icon: SiYoutubemusic, color: '#ff0033', capability: 'yt', ready: 'Catalog connected' },
   { name: 'Spotify', Icon: SiSpotify, color: '#1ed760', capability: 'spotify', ready: 'Not connected' },
   { name: 'Discord', Icon: SiDiscord, color: '#5865f2', capability: 'discord', ready: 'Off' },
 ];
@@ -89,7 +90,7 @@ const INTEGRATIONS: Integration[] = [
 function youtubeStatus(auth: YtAuthStatus): string | null {
   if (auth.state !== 'ready') return null;
   const { browserSignedIn, connected, active } = auth.auth;
-  if (!browserSignedIn) return 'Playback ready · not signed in';
+  if (!browserSignedIn) return 'Catalog connected · not signed in';
   if (!connected) return 'Disconnected';
   return active ? `Signed in as ${active.name}` : 'Signed in · no account could be read';
 }
@@ -217,6 +218,9 @@ export default function ExtensionPage() {
         )}
 
         <h2 className={settingsUi.sectionHeader}>Integrations</h2>
+        {!YOUTUBE_MEDIA_AVAILABLE && status.state === 'present' && status.extension.info.capabilities.includes('yt') && (
+          <p className={`${settingsUi.footer} mb-3`}>YouTube Music provides catalog discovery. Playback depends on an authorized source.</p>
+        )}
         <section className={settingsUi.group}>
           {INTEGRATIONS.map((integration) => (
             <div key={integration.name} className={settingsUi.integration}>

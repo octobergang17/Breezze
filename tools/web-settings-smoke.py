@@ -182,6 +182,34 @@ with sync_playwright() as p:
     check_presence_consent(browser)
     check_presence_consent(browser, "93ee206d-6292-4657-bda6-292faf215bf0")
     print("Chromium: Breezze presence is opt-in, persists, and revokes across tabs")
+    # Vary only the companion's advertised capability. No catalog or media
+    # responses are simulated and third-party requests stay disabled.
+    for capabilities, path, message in [
+        ([], "/search?q=catalog", "Install or update the Breezze extension to browse this catalog."),
+        (["yt"], "/extension", "Catalog connected"),
+    ]:
+        catalog_context = browser.new_context(service_workers="block")
+        catalog_context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
+        catalog_context.add_init_script(f"""(() => {{
+            const chrome = window.chrome ??= {{}};
+            Object.defineProperty(chrome, 'runtime', {{value: {{
+                sendMessage(_extension, request, reply) {{
+                    if (request.method !== 'ping') return;
+                    reply({{
+                        channel: 'bitchord-bridge', protocol: 1, direction: 'to-page',
+                        id: request.id, ok: true,
+                        result: {{version: '0.0.0', protocol: 1, browser: 'chromium', capabilities: {json.dumps(capabilities)}}}
+                    }});
+                }},
+            }}}});
+        }})()""")
+        catalog_page = catalog_context.new_page()
+        catalog_page.goto(BASE + path, wait_until="domcontentloaded")
+        expect(catalog_page.get_by_text(message, exact=True)).to_be_visible()
+        expect(catalog_page.get_by_text("Playback ready", exact=False)).to_have_count(0)
+        catalog_context.close()
+    print("Chromium: catalog connection and missing capability report accurate availability")
+
     launch_context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
     launch_context.add_init_script("""(() => {
         localStorage.setItem('bitchord:theme', 'light');

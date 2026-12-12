@@ -52,8 +52,12 @@ export const exploreQuery = () =>
   queryOptions({ queryKey: ['music', 'explore'], queryFn: fetchExplore, staleTime: STALE });
 export const categoriesQuery = () =>
   queryOptions({ queryKey: ['music', 'categories'], queryFn: fetchCategories, staleTime: 60 * 60_000 });
-export const searchQuery = (query: string) =>
-  queryOptions({ queryKey: ['music', 'search', query], queryFn: () => fetchSearch(query), staleTime: STALE });
+export const searchQuery = (query: string, identity: string | null) =>
+  queryOptions({
+    queryKey: ['music', 'search', query, identity],
+    queryFn: ({ signal }) => readForListener(identity, signal, () => fetchSearch(query)),
+    staleTime: STALE,
+  });
 export const browseQuery = (link: BrowseLink) =>
   queryOptions({ queryKey: ['music', 'browse', link.browseId, link.params], queryFn: () => fetchBrowse(link), staleTime: STALE });
 
@@ -110,12 +114,13 @@ export const playlistQuery = (id: string) =>
     staleTime: STALE,
   });
 
-/** True once the extension has answered; queries wait on it. */
+/** Catalog queries wait for a companion with YouTube Music support. */
 export function useYouTubeReady(): { ready: boolean; missing: boolean } {
   const extension = useExtension();
+  const ready = extension.state === 'present' && extension.extension.info.capabilities.includes('yt');
   return {
-    ready: extension.state === 'present' && extension.extension.info.capabilities.includes('yt'),
-    missing: extension.state === 'missing',
+    ready,
+    missing: extension.state !== 'checking' && !ready,
   };
 }
 
@@ -137,7 +142,8 @@ export function useCategories() {
 }
 export function useSearch(query: string) {
   const { ready } = useYouTubeReady();
-  return useQuery({ ...searchQuery(query), enabled: ready && query.trim().length > 0 });
+  const identity = useMusicIdentity();
+  return useQuery({ ...searchQuery(query, identity), enabled: ready && identity !== null && query.trim().length > 0 });
 }
 export function useBrowse(link: BrowseLink) {
   const { ready } = useYouTubeReady();
