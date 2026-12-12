@@ -32,6 +32,8 @@ Use the official Breezze marks in [`public/brand/`](public/brand) for product br
 - Build queues and playlists, set a sleep timer, change playback speed, and use the equalizer.
 - Use crossfade, Automix, and DJ-style transitions.
 
+The Android audio resolver has retired its built-in TIDAL proxy and private JioSaavn adapters. Full-length support for either service requires a provider-authorized integration and entitlement checks. The source inventory records the retired code.
+
 ### Lyrics and artwork
 
 - Follow synchronized lyrics with word-level highlighting.
@@ -92,6 +94,10 @@ Clone the repository, open it in Android Studio, and let Gradle sync. To build a
 ```
 
 On Windows, use `gradlew.bat` with the same task names. The `Gms` build includes Google Cast support through Google Play services.
+
+### Android listening servers
+
+Breezze builds can set `BREEZZE_PARTY_SERVER_URL` for the HTTPS party backend and `BREEZZE_LISTEN_TOGETHER_SERVER_URL` for the WSS room backend in `local.properties` or the build environment. Both endpoints are optional public URLs. Leave them empty to make the user choose a self-hosted service in the corresponding in-app settings. When using a custom room backend, its participants need the same server configured.
 
 ## Credits
 

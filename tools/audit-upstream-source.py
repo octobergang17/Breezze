@@ -1,6 +1,7 @@
 """Audit original source inventory against Breezze's pinned imported snapshots."""
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 BASELINE = "1411cd2d65d9a6e8330819b7ae16863bfe7ee147"
 # Unreferenced copies of one artwork development screenshot.
@@ -51,6 +52,18 @@ RETIRED_FONT_ASSETS = {
     "core/design-system/src/commonMain/composeResources/font/chillax_semibold.otf",
 }
 
+# Retired runtime paths include unapproved playback, their UI and tests, and obsolete Recap sources.
+# Source and attribution remain available at BASELINE.
+RETIRED_RUNTIME_SOURCES = {
+    "app/src/main/kotlin/com/convx/music/ui/screens/settings/JioSettings.kt",
+    "app/src/main/kotlin/com/convx/music/ui/screens/wrapped/WrappedAudioService.kt",
+    "app/src/main/kotlin/com/convx/music/ui/screens/wrapped/WrappedConstants.kt",
+    "app/src/main/kotlin/com/convx/music/utils/tidal/TidalService.kt",
+    "app/src/test/java/com/convx/music/utils/tidal/TidalServiceTest.kt",
+    "integrations/src/main/kotlin/com/music/jiosaavn/SaavnService.kt",
+}
+
+
 def blobs(ref):
     result = {}
     data = subprocess.check_output(["git", "ls-tree", "-r", "-z", ref])
@@ -91,6 +104,7 @@ def main():
                 is_duplicate = after.get(retired_drawables.get(target)) == value
                 is_retired_convx_asset = prefix == "upstream/convx/" and (
                     is_example or is_empty_asset or is_duplicate or target in RETIRED_BRAND_ALIASES
+                    or target in RETIRED_RUNTIME_SOURCES
                 )
                 if target in RETIRED_FONT_ASSETS or is_retired_convx_asset:
                     retired.append(target)
@@ -101,12 +115,16 @@ def main():
         print(f"{prefix}: {len(original) - len(missing) - len(modified) - len(retired)} unchanged, "
               f"{len(modified)} adapted, {len(retired)} retired, {len(missing)} missing")
         for path in retired:
-            print(f"RETIRED ASSET {path}")
+            kind = "SOURCE" if path in RETIRED_RUNTIME_SOURCES else "ASSET"
+            print(f"RETIRED {kind} {path}")
         for path in modified:
             print(f"ADAPTED {path}")
         for path in missing:
             print(f"MISSING {path}")
         failed |= bool(missing)
+    for path in sorted(RETIRED_RUNTIME_SOURCES.intersection(after)):
+        print(f"RETIRED PROVIDER SOURCE PRESENT {path}")
+        failed = True
     # The original BitChord models must remain byte-identical at the active source paths.
     pairs = [
         ("upstream/bit_chord/shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/settings/PlayerEnums.kt",
@@ -129,6 +147,30 @@ def main():
     if any(p.startswith("services/ytmusicapi_gateway/") for p in after):
         print("LEGACY ROOT GATEWAY PRESENT")
         failed = True
+    # The Android launch vector must use the exact original paths with a uniform,
+    # centered transform inside the platform splash icon's safe bounds.
+    android = "{http://schemas.android.com/apk/res/android}"
+    svg = ET.parse("public/brand/breezze-symbol-white.svg").getroot()
+    vector = ET.parse("app/src/main/res/drawable/breezze_launch_mark.xml").getroot()
+    group = vector.find("group")
+    if (group is None or
+        [p.get(android + "pathData") for p in vector.iter("path")] !=
+        [p.get("d") for p in svg.iter("{http://www.w3.org/2000/svg}path")] or
+        any(p.get(android + "fillColor") != "#FFFFFFFF" or p.get(android + "fillType") != "evenOdd"
+            for p in vector.iter("path")) or
+        any(group.get(android + k) != v for k, v in {
+            "scaleX": "0.295", "scaleY": "0.295", "translateX": "111.255", "translateY": "90.4575"
+        }.items()) or
+        any(vector.get(android + k) != "288" for k in ("viewportWidth", "viewportHeight"))):
+        print("ANDROID LAUNCH MARK MISMATCH")
+        failed = True
+    styles = ET.parse("app/src/main/res/values/styles.xml").getroot()
+    starting = styles.find("./style[@name='Theme.Convx.Starting']")
+    if (starting is None or
+        starting.findtext("./item[@name='windowSplashScreenBackground']") != "#000000" or
+        starting.findtext("./item[@name='windowSplashScreenAnimatedIcon']") != "@drawable/breezze_launch_mark"):
+        print("ANDROID LAUNCH THEME MISMATCH")
+        failed = True
     # Pin the official originals and copies used by product surfaces.
     app_icon_svg = "f03421141c8486a190a93021d6e594d053dce147"
     app_icon_png = "0aac4e14a692a30b9da8d5a701ebe62427fb1168"
@@ -149,6 +191,7 @@ def main():
         "clients/kmp/androidHost/src/main/res/mipmap-nodpi/breezze_app_icon.png": app_icon_png,
         "clients/kmp/desktopHost/src/main/resources/breezze-app-icon-1024.png": app_icon_png,
         "clients/kmp/iosHost/Assets.xcassets/AppIcon.appiconset/breezze-app-icon-1024.png": app_icon_png,
+        "clients/kmp/iosHost/Assets.xcassets/BreezzeLaunchMark.imageset/breezze-symbol-white.svg": white_symbol_svg,
         "core/design-system/src/commonMain/composeResources/drawable/breezze_logo_white.png": white_wordmark_png,
         "upstream/bit_chord/Banner.png": brand_preview_png,
         "upstream/bit_chord/Logo.png": app_icon_png,
@@ -156,6 +199,7 @@ def main():
         "upstream/bit_chord/app/src/main/assets/LogoTransparent.svg": white_symbol_svg,
         "upstream/bit_chord/app/src/main/ic_launcher-playstore.png": app_icon_png,
         "upstream/bit_chord/web/app/public/favicon.svg": app_icon_svg,
+        "upstream/bit_chord/web/app/public/breezze-app-icon.png": app_icon_png,
         "upstream/bit_chord/web/app/public/breezze-symbol-white.svg": white_symbol_svg,
         "upstream/bit_chord/web/desktop/build/icon.png": app_icon_png,
     }

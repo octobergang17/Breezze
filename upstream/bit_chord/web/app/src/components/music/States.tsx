@@ -8,13 +8,13 @@ export const stateStyles = {
   button: 'mt-3 inline-flex h-8 items-center rounded-pill bg-key-bg px-4 type-body-emphasized text-white',
 };
 
-/** In place of a YouTube page when the extension isn't installed (prompt §1): an invitation, not an error. */
+/** Recovery for a missing companion or one without catalog access. */
 export function NeedsExtension({ what = 'YouTube Music' }: { what?: string }) {
   return (
     <div className={stateStyles.state}>
       <p className={stateStyles.title}>Browse {what} with the Breezze extension</p>
       <p className={stateStyles.detail}>
-        The extension lets this page reach YouTube Music from your own browser. Addons and lyrics work without it.
+        Install or update the Breezze extension to browse this catalog.
       </p>
       <PrefetchLink to="/extension" className={stateStyles.button}>
         Get the Extension

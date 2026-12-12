@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -228,6 +230,90 @@ func TestWebSocketFlow(t *testing.T) {
 	}
 	if !receivedQueue {
 		t.Fatalf("Expected queue broadcast after queueAdd")
+	}
+}
+
+func TestReplacementSocketKeepsMemberConnected(t *testing.T) {
+	p, err := store.Create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Lock()
+	member, err := p.Join("socket-user", "socket-device", "Listener", nil, "")
+	p.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var requests atomic.Int32
+	firstFinished := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ws/parties/{code}", func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			defer close(firstFinished)
+		}
+		handleWebSocket(w, r)
+	})
+	mux.HandleFunc("POST /api/parties/{code}/leave", handleLeaveParty)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	headers := http.Header{"Authorization": {"Bearer " + member.Token}}
+	dial := func() *websocket.Conn {
+		t.Helper()
+		url := strings.Replace(server.URL, "http://", "ws://", 1) + "/ws/parties/" + p.Code
+		conn, _, err := websocket.DefaultDialer.Dial(url, headers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		var welcome struct {
+			Type string `json:"type"`
+		}
+		for welcome.Type != protocol.FrameWelcome {
+			if err := conn.ReadJSON(&welcome); err != nil {
+				t.Fatalf("expected a welcome frame: %v", err)
+			}
+		}
+		return conn
+	}
+	dial()
+	replacement := dial()
+
+	select {
+	case <-firstFinished:
+	case <-time.After(3 * time.Second):
+		t.Fatal("old socket handler did not finish")
+	}
+
+	p.Lock()
+	connected := member.Connected
+	p.Unlock()
+	if !connected {
+		t.Fatal("ending a superseded socket marked the replacement offline")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, server.URL+"/api/parties/"+p.Code+"/leave", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header = headers
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("leave returned status %d", response.StatusCode)
+	}
+	for {
+		_, _, err := replacement.ReadMessage()
+		if err != nil {
+			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+				t.Fatal("leaving did not close the active socket")
+			}
+			break
+		}
 	}
 }
 

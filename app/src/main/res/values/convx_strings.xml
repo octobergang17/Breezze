@@ -598,6 +598,14 @@
     <string name="wrapped_end_playlist_saved">Playlist Saved</string>
     <string name="wrapped_logo_content_description">Breezze logo</string>
     <string name="wrapped_year">2025</string>
+    <string name="recap_year_title">Breezze Recap %1$d</string>
+    <string name="recap_home_subtitle">See the year’s listening history from this device.</string>
+    <string name="recap_loading">Loading your Recap…</string>
+    <string name="recap_empty">There’s no listening history for this Recap yet.</string>
+    <string name="recap_load_failed">Your listening history couldn’t be loaded.</string>
+    <string name="recap_summary_title">Your Recap</string>
+    <string name="recap_add_playlist">Add Recap Playlist</string>
+    <string name="recap_minutes_story">%1$s minutes listened on this device.</string>
     <string name="wrapped_ready_title">YOUR WRAPPED IS READY!</string>
     <string name="wrapped_ready_subtitle">Time to see what you loved this year.</string>
     <string name="wrapped_thank_you">Thank you for listening</string>
@@ -748,6 +756,7 @@
     <string name="listen_together">Listen Together</string>
     <string name="listen_together_desc">Listen to music with friends in real-time</string>
     <string name="listen_together_server_url">Server URL</string>
+    <string name="listen_together_server_required">Set a secure server URL in Listen Together settings.</string>
     <string name="listen_together_choose_server">Choose server</string>
     <string name="listen_together_custom_server">Custom server</string>
     <string name="listen_together_use_custom_server">Use custom server</string>
@@ -1302,7 +1311,7 @@
     <string name="saavn_fallback_to_youtube">Retry on YouTube if Saavn fails</string>
     <string name="saavn_fallback_to_youtube_desc">On: if no matching track or stream is found on JioSaavn, plays from YouTube instead. Off: playback fails instead of silently swapping to YouTube audio.</string>
     <string name="force_selected_quality">Force this quality</string>
-    <string name="force_selected_quality_desc">On: always use the quality selected above, even if a lossless module or Tidal would otherwise upgrade it to FLAC.</string>
+    <string name="force_selected_quality_desc">Use the selected audio quality and skip lossless and Dolby Atmos upgrades from connected modules.</string>
     <string name="login_validation_failed_retrying">Couldn\'t confirm sign-in, retrying…</string>
     <string name="login_validation_failed_final">Sign-in failed. Go back and try again.</string>
     <string name="support_section">Support</string>
@@ -1443,7 +1452,10 @@
     <string name="jam_preview_full">Hosted by %1$s · this party is full</string>
     <string name="jam_preview_missing">No party with that code</string>
     <string name="jam_server_section">Server</string>
-    <string name="jam_server_footer">Only change this if a friend runs their own party server.</string>
+    <string name="jam_server_footer">You can use a self-hosted party server.</string>
+    <string name="jam_server_required">Set a secure party server URL below to create or join a party.</string>
+    <string name="jam_invite_title">Join party %1$s?</string>
+    <string name="jam_invite_server">Your display name and profile image, when available, will be sent to %1$s.</string>
     <string name="jam_server_reset">Use the default server</string>
     <string name="jam_status_waking">Waking the server, this can take up to 30 seconds…</string>
     <string name="jam_locked_title">Host controls playback</string>

@@ -18,6 +18,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -88,14 +89,13 @@ class MainActivity : ComponentActivity() {
             val sessionStorageModule = remember(appContext) {
                 module { single<SecureSessionStore> { AndroidSecureSessionStore(appContext) } }
             }
-            val webPoTokenProvider = remember(appContext) { AndroidWebPoTokenProvider(appContext) }
             KoinApplication(application = {
                 modules(
                     libraryStorageModule,
                     playbackStorageModule,
                     playbackPresentation,
                     sessionStorageModule,
-                    innertubeDataModule(webPoTokenProvider) {
+                    innertubeDataModule {
                         ModuleAudioStreamResolver(moduleEnvironment.repository, it)
                     },
                     libraryCoreModule,
@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val accountHolder: MusicAccountStateHolder = koinInject()
                 val account by accountHolder.state.collectAsState()
+                val signedInAccount = (account.account as? MusicAccountState.SignedIn)?.account
                 var showSignIn by remember { mutableStateOf(false) }
                 var showModules by remember { mutableStateOf(false) }
                 BackHandler(enabled = showModules) { showModules = false }
@@ -144,12 +145,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                DisposableEffect(playbackController, accountHolder, webPoTokenProvider) {
+                DisposableEffect(playbackController, accountHolder) {
                     onDispose {
                         moduleEnvironment.close()
                         accountHolder.close()
                         playbackController.release()
-                        webPoTokenProvider.close()
                     }
                 }
 
@@ -193,14 +193,16 @@ class MainActivity : ComponentActivity() {
                             onBack = { showModules = false },
                         )
                     } else {
-                    MusicBrowserScreen(
-                        playbackController = playbackController,
-                        crossfadeAvailable = true,
-                        equalizerAvailable = true,
-                        modifier = contentModifier,
-                        isSignedIn = account.account is MusicAccountState.SignedIn,
-                        onSignInRequested = { showSignIn = true },
-                    )
+                        key(signedInAccount?.dataSyncId, signedInAccount?.takeIf { it.dataSyncId.isBlank() }) {
+                            MusicBrowserScreen(
+                                playbackController = playbackController,
+                                crossfadeAvailable = true,
+                                equalizerAvailable = true,
+                                modifier = contentModifier,
+                                isSignedIn = signedInAccount != null,
+                                onSignInRequested = { showSignIn = true },
+                            )
+                        }
                     }
                 }
 

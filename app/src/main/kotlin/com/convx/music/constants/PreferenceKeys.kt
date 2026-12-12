@@ -204,53 +204,8 @@ val SpatialAudioKey = booleanPreferencesKey("spatialAudio")
 /** Center-channel reduction for a stereo karaoke mix. */
 val VocalSuppressionKey = floatPreferencesKey("vocalSuppression")
 
-// JioSaavn streaming
-val EnableSaavnStreamingKey = booleanPreferencesKey("enableSaavnStreaming")
-val SaavnAudioQualityKey    = stringPreferencesKey("saavnAudioQuality")
-/** On (default): a JioSaavn miss (no match, no stream URL) falls through to a normal
- *  YouTube fetch, so playback never just fails. Off: a miss fails the playback attempt
- *  instead, for a user who wants Saavn-or-nothing rather than a silent audio swap. */
-val SaavnFallbackToYouTubeKey = booleanPreferencesKey("saavnFallbackToYouTube")
 /** When enabled, prevents lossless sources from overriding the selected quality. */
 val ForceSelectedQualityKey = booleanPreferencesKey("forceSelectedQuality")
-
-// Lossless (TIDAL via hifi-api). Opt-in, off by default. Streaming only for now.
-val EnableTidalStreamingKey = booleanPreferencesKey("enableTidalStreaming")
-val TidalQualityKey         = stringPreferencesKey("tidalQuality")
-val TidalInstanceUrlKey     = stringPreferencesKey("tidalInstanceUrl")
-
-enum class TidalQuality {
-    LOSSLESS,   // 16-bit/44.1kHz FLAC — direct URL, ships now
-    HI_RES;     // 24-bit — DASH, not wired yet (inert)
-
-    fun toApiValue() = when (this) {
-        LOSSLESS -> "LOSSLESS"
-        HI_RES   -> "HI_RES_LOSSLESS"
-    }
-
-    fun toLabel() = when (this) {
-        LOSSLESS -> "Lossless (16-bit FLAC)"
-        HI_RES   -> "Hi-Res (24-bit)"
-    }
-}
-
-enum class SaavnAudioQuality {
-    QUALITY_320,
-    QUALITY_160,
-    QUALITY_96;
-
-    fun toApiValue() = when (this) {
-        QUALITY_320 -> "320kbps"
-        QUALITY_160 -> "160kbps"
-        QUALITY_96  -> "96kbps"
-    }
-
-    fun toLabel() = when (this) {
-        QUALITY_320 -> "High (320 kbps)"
-        QUALITY_160 -> "Medium (160 kbps)"
-        QUALITY_96  -> "Low (96 kbps)"
-    }
-}
 
 val PersistentQueueKey = booleanPreferencesKey("persistentQueue")
 val PersistentShuffleAcrossQueuesKey = booleanPreferencesKey("persistentShuffleAcrossQueues")
@@ -315,6 +270,7 @@ val ListenTogetherBlockedUsersKey = stringPreferencesKey("listenTogetherBlockedU
 val ListenTogetherInTopBarKey = booleanPreferencesKey("listenTogetherInTopBar")
 // Session persistence for reconnection
 val ListenTogetherSessionTokenKey = stringPreferencesKey("listenTogetherSessionToken")
+val ListenTogetherSessionServerKey = stringPreferencesKey("listenTogetherSessionServer")
 val ListenTogetherRoomCodeKey = stringPreferencesKey("listenTogetherRoomCode")
 val ListenTogetherUserIdKey = stringPreferencesKey("listenTogetherUserId")
 val ListenTogetherIsHostKey = booleanPreferencesKey("listenTogetherIsHost")
@@ -385,7 +341,7 @@ val PreferredLyricsProviderKey = stringPreferencesKey("lyricsProvider")
 val LyricsProviderOrderKey = stringPreferencesKey("lyricsProviderOrder")
 val QueueEditLockKey = booleanPreferencesKey("queueEditLock")
 val ShowWrappedCardKey = booleanPreferencesKey("show_wrapped_card")
-val WrappedSeenKey = booleanPreferencesKey("wrapped_seen")
+val RecapSeenYearKey = intPreferencesKey("recap_seen_year")
 val HomeSignInCardDismissedKey = booleanPreferencesKey("home_sign_in_card_dismissed")
 val RandomizeHomeOrderKey = booleanPreferencesKey("randomizeHomeOrder")
 val AlbumCanvasEnabledKey = booleanPreferencesKey("albumCanvasEnabled")

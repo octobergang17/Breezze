@@ -72,8 +72,6 @@ import com.convx.music.ui.component.NewAction
 import com.convx.music.ui.component.NewActionGrid
 import com.convx.music.ui.component.VolumeSlider
 import com.convx.music.ui.theme.rememberGlobalAccentColors
-import com.convx.music.constants.EnableSaavnStreamingKey
-import com.convx.music.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -119,7 +117,6 @@ fun OldPlayerMenu(
     val playbackSnapshot by playerConnection.playbackSnapshot.collectAsStateWithLifecycle()
     val repeatMode = playbackSnapshot.repeatMode
     val shuffleModeEnabled = playbackSnapshot.shuffleEnabled
-    val (saavnEnabled) = rememberPreference(EnableSaavnStreamingKey, defaultValue = false)
 
     val artists = remember(mediaMetadata.artists) {
         mediaMetadata.artists.filter { it.id != null }
@@ -407,14 +404,6 @@ fun OldPlayerMenu(
                     add(
                         IosMenuItemData(
                             title = { Text(text = stringResource(R.string.retry_stream)) },
-                            description = {
-                                Text(
-                                    text = if (saavnEnabled)
-                                        stringResource(R.string.retry_stream_desc_saavn)
-                                    else
-                                        stringResource(R.string.retry_stream_desc_yt)
-                                )
-                            },
                             icon = {
                                 SymbolIcon(symbol = sf("arrow.counterclockwise"), contentDescription = null, size = 24.dp)
                             },
@@ -584,7 +573,7 @@ fun OldPlayerMenu(
                             }
                         )
                     )
-                    add(
+                    if (com.convx.music.utils.RingtoneHelper.PROVIDER_RINGTONE_EXPORT_ENABLED) add(
                         IosMenuItemData(
                             title = { Text(text = stringResource(R.string.set_as_ringtone)) },
                             icon = {

@@ -1,26 +1,21 @@
 """
 Drives a real party over the wire, the way two phones would.
 
-Written to answer one question that reading could not: which of the ways an
-AutoPlay top-up can be refused actually happen against the running server. The
-app sends `queueAdd` and never looks at the answer -- an `error` frame only
-lands in a log line -- so every refusal here is a silent "AutoPlay did nothing"
-on somebody's phone.
+Checks normal AutoPlay queue updates, queue capacity and host-only controls.
 
-Usage: python jam_probe.py [server]   (default: the LISTEN_TOGETHER_SERVER in
-local.properties). Creates real parties on it; the server sweeps them once
-everybody disconnects.
+Usage: python jam_probe.py SERVER
+Creates rooms on the explicitly specified test server. The server sweeps the
+rooms after everybody disconnects.
 """
 
+import argparse
 import asyncio
 import json
-import sys
 import uuid
 
 import websockets
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
-
-DEFAULT_SERVER = "https://bitchord-67v8.onrender.com"
 
 
 def post(url, body):
@@ -167,46 +162,42 @@ async def probe_queue_index_lost(base, report):
         q = await host.sync_queue()
         errs = await host.control("queueAdd", tracks=[track(200 + i, True) for i in range(10)])
         after = await host.sync_queue()
-        report("top-up after queueIndex -1", not errs,
+        report("top-up after queueIndex -1", not errs and len(after["items"]) == 25,
                f"errors={errs} before={len(q['items'])} after={len(after['items'])}")
     finally:
         await host.close()
 
 
 async def probe_full_queue(base, report):
-    """A long queue the listener chose: does AutoPlay get any of the slots?"""
+    """Preserve the queue and reject an AutoPlay top-up at capacity."""
     host = await make_party(base)
     try:
         await host.control("setQueue", queue=[track(i) for i in range(26)], queueIndex=0)
         errs = await host.control("queueAdd", tracks=[track(300 + i, True) for i in range(10)])
         q = await host.sync_queue()
-        report("top-up against a full queue", not errs,
+        report("full queue rejects an AutoPlay top-up", [code for code, _ in errs] == ["queue_full"] and len(q["items"]) == 26,
                f"errors={errs} len={len(q['items'])}")
     finally:
         await host.close()
 
 
 async def probe_listener_supplier(base, report):
-    """
-    The host has gone but the party plays on: the next member by id becomes the
-    AutoPlay supplier. In a host-only party, can it actually supply?
-    """
+    """Keep host-only queue controls in effect during a host disconnect."""
     host = await make_party(base)
     guest = None
     try:
         guest = await join(base, host.code, "Listener")
         await host.control("setQueue", queue=[track(i) for i in range(3)], queueIndex=0)
         await host.control("setHostOnlyControl", enabled=True)
-        # The host's phone drops off -- backgrounded, tunnel, screen off long
-        # enough for the socket to go. It is still a member; it is just not
-        # connected, which is what hands AutoPlay to the next member by id.
+        # Disconnect the host while retaining its membership and control policy.
         await host.ws.close()
         await asyncio.sleep(1.5)
         members = await guest.members()
         host_connected = [m["connected"] for m in members if m["isHost"]]
         errs = await guest.control("queueAdd", tracks=[track(400 + i, True) for i in range(5)])
-        report("listener supplies AutoPlay while the locked party's host is offline",
-               not errs, f"errors={errs} hostConnected={host_connected}")
+        report("locked party rejects guest top-up while the host is offline",
+               host_connected == [False] and [code for code, _ in errs] == ["host_only"],
+               f"errors={errs} hostConnected={host_connected}")
     finally:
         if guest:
             await guest.close()
@@ -241,8 +232,8 @@ async def probe_autoplay_flag_on_join(base, report):
         await host.close()
 
 
-async def main():
-    base = (sys.argv[1] if len(sys.argv) > 1 else DEFAULT_SERVER).rstrip("/")
+async def main(base):
+    base = base.rstrip("/")
     print(f"probing {base}\n")
     results = []
 
@@ -250,23 +241,33 @@ async def main():
         results.append((name, ok, detail))
         print(f"  [{'PASS' if ok else 'FAIL'}] {name}\n         {detail}")
 
-    for probe in (
+    probes = (
         probe_normal,
         probe_queue_index_lost,
         probe_full_queue,
         probe_listener_supplier,
         probe_autoplay_flag_on_join,
-    ):
+    )
+    for index, probe in enumerate(probes):
         try:
             await probe(base, report)
         except Exception as exc:  # a probe that cannot run says so rather than hiding
             report(probe.__name__, False, f"probe itself failed: {exc!r}")
         # The server allows two party creations a minute per IP.
-        await asyncio.sleep(31)
+        if index < len(probes) - 1:
+            await asyncio.sleep(31)
 
     print("\n--- summary ---")
     for name, ok, detail in results:
         print(f"{'PASS' if ok else 'FAIL'}  {name}")
+    return 0 if results and all(ok for _, ok, _ in results) else 1
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Exercise rooms on an explicitly selected Breezze test server.")
+    parser.add_argument("server", help="HTTP or HTTPS base URL for the test server")
+    args = parser.parse_args()
+    url = urlsplit(args.server)
+    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password or url.query or url.fragment:
+        parser.error("server must be an HTTP or HTTPS base URL without credentials, a query or a fragment")
+    raise SystemExit(asyncio.run(main(args.server)))

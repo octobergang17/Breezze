@@ -115,15 +115,15 @@ val androidAppDependenciesModule = module {
     single { SyncUtils(androidContext(), get(), get(), get()) }
     single { EqualizerService() }
     single { EQProfileRepository(androidContext()) }
-    single { WrappedManager(get(), androidContext()) }
+    single { WrappedManager(get()) }
     single {
         DownloadUtil(
             context = androidContext(),
             database = get(),
             databaseProvider = get(),
             downloadCache = get(named("downloadCache")),
-            playerCache = get(named("playerCache")),
             lyricsHelper = get(),
+            networkRepository = get(),
         )
     }
     single { MediaLibrarySessionCallback(androidContext(), get(), get()) }

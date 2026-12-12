@@ -665,7 +665,7 @@ fun SongMenu(
                             )
                         )
                     }
-                    add(
+                    if (com.convx.music.utils.RingtoneHelper.PROVIDER_RINGTONE_EXPORT_ENABLED) add(
                         IosMenuItemData(
                             title = { Text(text = stringResource(R.string.set_as_ringtone)) },
                             icon = {
@@ -770,17 +770,6 @@ fun SongMenu(
                             )
                         }
                     },
-                    if (download?.state == Download.STATE_COMPLETED) {
-                        IosMenuItemData(
-                            title = { Text(text = stringResource(R.string.upgrade_download_quality)) },
-                            description = { Text(text = stringResource(R.string.upgrade_download_quality_desc)) },
-                            icon = { SymbolIcon(symbol = sf("arrow.up.circle"), contentDescription = null) },
-                            onClick = {
-                                downloadUtil.upgradeQuality(song.id)
-                                onDismiss()
-                            }
-                        )
-                    } else null,
                 )
             )
         }

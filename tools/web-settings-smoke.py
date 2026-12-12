@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import time
+from urllib.parse import urlencode
 from urllib.request import urlopen
 from urllib.error import URLError
 from uuid import UUID
@@ -118,6 +119,54 @@ def check_presence_consent(browser, legacy_id=None):
         context.close()
 
 
+def check_custom_party_invite(browser):
+    context = browser.new_context(service_workers="block")
+    try:
+        contacted = []
+        backend = "https://rooms.example"
+
+        def route_request(route):
+            url = route.request.url
+            if url.startswith(BASE + "/"):
+                route.continue_()
+            elif url.startswith(backend + "/"):
+                contacted.append(url)
+                route.fulfill(
+                    status=204 if route.request.method == "OPTIONS" else 200,
+                    json=None if route.request.method == "OPTIONS" else {
+                        "code": "AB12CD", "hostName": "Invite test host", "memberCount": 1,
+                        "maxMembers": 5, "isFull": False, "members": [],
+                    },
+                    headers={
+                        "access-control-allow-origin": BASE,
+                        "access-control-allow-methods": "GET",
+                        "access-control-allow-headers": "content-type",
+                    },
+                )
+            else:
+                route.abort()
+
+        context.route("**/*", route_request)
+        page = context.new_page()
+        query = urlencode({"server": backend})
+        page.goto(f"{BASE}/invite/AB12CD?{query}", wait_until="domcontentloaded")
+        confirmation = page.get_by_role("button", name="Continue to party")
+        expect(confirmation).to_be_visible()
+        expect(page.get_by_text(backend, exact=True)).to_be_visible()
+        assert not contacted, "a custom server was contacted before consent"
+        confirmation.click()
+        expect(page.get_by_text("Invite test host’s party", exact=False)).to_be_visible()
+        assert contacted and set(contacted) == {f"{backend}/api/parties/AB12CD/preview"}
+        expect(page.get_by_role("button", name="Tap to Join")).to_be_disabled()
+
+        query = urlencode({"server": "http://rooms.example"})
+        page.goto(f"{BASE}/invite/AB12CD?{query}", wait_until="domcontentloaded")
+        expect(page.get_by_role("alert").get_by_text("This invitation contains an invalid party server.", exact=False)).to_be_visible()
+        assert set(contacted) == {f"{backend}/api/parties/AB12CD/preview"}
+    finally:
+        context.close()
+
+
 for attempt in range(60):
     try:
         with urlopen(BASE, timeout=2) as response:
@@ -133,8 +182,49 @@ with sync_playwright() as p:
     check_presence_consent(browser)
     check_presence_consent(browser, "93ee206d-6292-4657-bda6-292faf215bf0")
     print("Chromium: Breezze presence is opt-in, persists, and revokes across tabs")
+    # Vary only the companion's advertised capability. No catalog or media
+    # responses are simulated and third-party requests stay disabled.
+    for capabilities, path, message in [
+        ([], "/search?q=catalog", "Install or update the Breezze extension to browse this catalog."),
+        (["yt"], "/extension", "Catalog connected"),
+    ]:
+        catalog_context = browser.new_context(service_workers="block")
+        catalog_context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
+        catalog_context.add_init_script(f"""(() => {{
+            const chrome = window.chrome ??= {{}};
+            Object.defineProperty(chrome, 'runtime', {{value: {{
+                sendMessage(_extension, request, reply) {{
+                    if (request.method !== 'ping') return;
+                    reply({{
+                        channel: 'bitchord-bridge', protocol: 1, direction: 'to-page',
+                        id: request.id, ok: true,
+                        result: {{version: '0.0.0', protocol: 1, browser: 'chromium', capabilities: {json.dumps(capabilities)}}}
+                    }});
+                }},
+            }}}});
+        }})()""")
+        catalog_page = catalog_context.new_page()
+        catalog_page.goto(BASE + path, wait_until="domcontentloaded")
+        expect(catalog_page.get_by_text(message, exact=True)).to_be_visible()
+        expect(catalog_page.get_by_text("Playback ready", exact=False)).to_have_count(0)
+        catalog_context.close()
+    print("Chromium: catalog connection and missing capability report accurate availability")
+
     launch_context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
-    launch_context.add_init_script("localStorage.setItem('bitchord:theme', 'light')")
+    launch_context.add_init_script("""(() => {
+        localStorage.setItem('bitchord:theme', 'light');
+        const animate = Element.prototype.animate;
+        Element.prototype.animate = function (frames, options) {
+            if (this.id === 'breezze-launch') {
+                window.breezzeLaunchFade = {
+                    duration: options.duration,
+                    destinationMounted: [...document.querySelectorAll('#root main h1')]
+                        .some(heading => heading.textContent === 'Home'),
+                };
+            }
+            return animate.call(this, frames, options);
+        };
+    })()""")
     launch_context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
     entry_script = re.compile(r"/assets/index-[^/]+\.js$")
     held_modules = []
@@ -146,27 +236,83 @@ with sync_playwright() as p:
     assert launch_page.locator("html").evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(0, 0, 0)"
     mark = launch.locator("img")
     expect(mark).to_have_attribute("src", "/breezze-symbol-white.svg")
+    expect(mark).to_have_css("animation-duration", "0.18s")
     launch_page.wait_for_function("document.querySelector('#breezze-launch img')?.naturalWidth === 222")
-    for width, height in [(390, 844), (1280, 800)]:
+    expect(mark).to_have_css("opacity", "1")
+    for width, height, mark_width in [(390, 844, 72), (1280, 800, 88)]:
         launch_page.set_viewport_size({"width": width, "height": height})
         box = mark.bounding_box()
+        assert abs(box['width'] - mark_width) < 1
         assert abs(box['x'] + box['width'] / 2 - width / 2) < 1
         assert abs(box['y'] + box['height'] / 2 - height / 2) < 1
         assert abs(box['width'] / box['height'] - 222 / 363) < 0.01
+        if output := os.environ.get("BREEZZE_LAUNCH_SCREENSHOT_DIR"):
+            launch.screenshot(path=Path(output) / f"web-cold-start-{width}.png")
     expect(launch.get_by_role("link", name="Retry")).to_be_hidden()
     assert len(held_modules) == 1
+    held_modules.pop().continue_()
+    expect(launch_page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
+    expect(launch).to_have_count(0)
+    assert launch_page.evaluate("window.breezzeLaunchFade") == {"duration": 160, "destinationMounted": True}
+    manifest = launch_context.new_cdp_session(launch_page).send("Page.getAppManifest")
+    assert not manifest["errors"], manifest["errors"]
+    identity = json.loads(manifest["data"])
+    assert identity["id"] == identity["start_url"] == identity["scope"] == "/"
+    assert identity["name"] == identity["short_name"] == "Breezze"
+    assert identity["display"] == "standalone"
+    assert identity["background_color"] == identity["theme_color"] == "#000000"
+    icon = launch_page.request.get(BASE + identity["icons"][0]["src"])
+    assert icon.ok and icon.body() == (Path(__file__).resolve().parents[1] / "public/brand/breezze-app-icon-1024.png").read_bytes()
+
+    launch_page.emulate_media(reduced_motion="reduce")
+    launch_page.goto(BASE + "/settings", wait_until="commit")
+    expect(mark).to_have_css("animation-name", "none")
+    expect(mark).to_have_css("opacity", "1")
+    launch_page.wait_for_function("document.querySelector('#breezze-launch img')?.naturalWidth === 222")
+    assert len(held_modules) == 1
+    held_modules.pop().continue_()
+    expect(launch_page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
+    expect(launch).to_have_count(0)
+    assert launch_page.evaluate("window.breezzeLaunchFade === undefined")
+
+    launch_page.clock.install()
+    launch_page.goto(BASE, wait_until="commit")
+    expect(mark).to_be_visible()
     # A stalled module must offer retry even before a network error arrives.
-    expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible(timeout=40000)
+    launch_page.clock.fast_forward(30000)
+    expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible()
     expect(launch.get_by_role("link", name="Retry")).to_be_visible()
-    held_modules[0].abort()
+    held_modules.pop().abort()
     expect(launch.get_by_role("alert").get_by_text("Breezze couldn’t start.", exact=True)).to_be_visible()
     launch_context.unroute(entry_script)
     launch.get_by_role("link", name="Retry").click()
     expect(launch_page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
     expect(launch).to_have_count(0)
     expect(launch_page.locator("html")).to_have_attribute("data-theme", "light")
+
+    # The shell can mount before the lazy destination is ready. A failing
+    # destination still uses startup recovery and retries the complete URL.
+    account_chunk = re.compile(r"/assets/AccountSettingsPage-[^/]+\.js$")
+    launch_context.route(account_chunk, lambda route: held_modules.append(route))
+    deep_link = BASE + "/settings/account?from=cold-start#account"
+    with launch_page.expect_request(account_chunk):
+        launch_page.goto(deep_link, wait_until="domcontentloaded")
+    expect(launch_page.locator("#root main")).to_have_count(1)
+    assert len(held_modules) == 1
+    assert launch_page.locator("#root").evaluate("root => root.inert")
+    expect(launch).to_be_visible()
+    assert not launch_page.evaluate("performance.getEntriesByName('breezze:app-ready').length")
+    launch_page.clock.fast_forward(30000)
+    expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible()
+    held_modules.pop().abort()
+    expect(launch.get_by_role("alert").get_by_text("Breezze couldn’t start.", exact=True)).to_be_visible()
+    launch_context.unroute(account_chunk)
+    launch.get_by_role("link", name="Retry").click()
+    expect(launch_page.get_by_role("heading", name="Account & Integrations", exact=True)).to_be_visible(timeout=30000)
+    expect(launch_page).to_have_url(deep_link)
+    expect(launch).to_have_count(0)
     launch_context.close()
-    print("Chromium: Breezze OLED launch, official mark, stalled startup recovery, module failure, and light theme handoff passed")
+    print("Chromium: Breezze OLED launch, reduced motion, theme handoff, and deep-link recovery passed")
 
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     # Settings are local; no credentials, third-party calls, or licensed streams are needed.
@@ -174,7 +320,35 @@ with sync_playwright() as p:
     page = context.new_page()
     page.goto(BASE, wait_until="domcontentloaded")
     expect(page).to_have_url(BASE + "/home")
+    welcome = page.get_by_role("heading", name="Welcome to Breezze", exact=True)
+    expect(welcome).to_be_visible(timeout=30000)
+    page.get_by_role("searchbox", name="Find a genre").fill("jazz")
+    expect(page.get_by_role("button", name="Afrobeats", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Jazz", exact=True).click()
+    page.get_by_role("combobox", name="What’s your mood?").select_option(label="Focus")
+    page.get_by_role("button", name="Continue to Home").click()
+    explore = page.get_by_role("link", name="Explore Jazz · Focus")
+    expect(explore).to_be_visible()
+    page.reload(wait_until="domcontentloaded")
+    expect(explore).to_be_visible()
+    expect(welcome).to_have_count(0)
+    explore.click()
+    expect(page).to_have_url(BASE + "/search?q=Jazz%20focus%20instrumental%20music")
+    page.goto(BASE + "/settings/discovery", wait_until="domcontentloaded")
+    expect(page.get_by_role("button", name="Jazz", exact=True)).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name="Restart discovery setup").click()
+    dialog = page.get_by_role("alertdialog", name="Restart discovery setup?")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(page.get_by_role("button", name="Jazz", exact=True)).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name="Restart discovery setup").click()
+    dialog.get_by_role("button", name="Restart setup").click()
+    expect(welcome).to_be_visible()
+    expect(page.get_by_role("button", name="Jazz", exact=True)).to_have_attribute("aria-pressed", "false")
+    page.get_by_role("button", name="Skip for now").click()
+    page.reload(wait_until="domcontentloaded")
     expect(page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
+    expect(explore).to_have_count(0)
+    print("Chromium: first-run discovery, saved preferences, confirmed restart, and skip passed")
     ambient = page.locator(".home-ambient")
     expect(ambient).to_be_visible()
     assert ambient.evaluate("(el) => getComputedStyle(el.parentElement).backgroundColor") == "rgb(0, 0, 0)"
@@ -195,7 +369,9 @@ with sync_playwright() as p:
     search.fill("Playback")
     expect(page.locator('a[href="/settings/playback"]')).to_be_visible()
     expect(page.locator('a[href="/settings/appearance"]')).to_have_count(0)
-    search.fill("")
+    page.get_by_role("button", name="Clear settings search").press("Space")
+    expect(search).to_have_value("")
+    expect(search).to_be_focused()
     expect(page.locator('a[href="/settings/appearance"]')).to_be_visible()
     page.locator('a[href="/settings/playback"]').click()
     expect(page.get_by_role("heading", name="Playback", exact=True)).to_be_visible()
@@ -214,8 +390,24 @@ with sync_playwright() as p:
     # A narrow browser must still render the same settings hierarchy.
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(BASE + "/home", wait_until="domcontentloaded")
+    expect(page.locator("#breezze-launch")).to_have_count(0)
     expect(ambient).to_be_visible()
     expect(ambient).to_have_css("left", "0px")
+    menu = page.get_by_role("button", name="Open menu")
+    nav = page.get_by_role("navigation", name="Main")
+    expect(nav).to_be_hidden()
+    page.keyboard.press("Tab")
+    expect(menu).to_be_focused()
+    expect(menu).to_have_css("outline-style", "solid")
+    page.keyboard.press("Space")
+    expect(menu).to_have_attribute("aria-expanded", "true")
+    expect(nav.get_by_role("button", name="Close menu")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(nav.get_by_role("link", name="Settings", exact=True)).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(menu).to_be_focused()
+    expect(menu).to_have_attribute("aria-expanded", "false")
+    expect(nav).to_be_hidden()
     page.goto(BASE + "/settings", wait_until="domcontentloaded")
     expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=30000)
     expect(page.get_by_role("searchbox", name="Search settings")).to_be_visible()
@@ -242,10 +434,13 @@ with sync_playwright() as p:
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60000)
     assert page.evaluate("async () => (await caches.match('/breezze-symbol-white.svg'))?.ok")
+    assert page.evaluate("async () => (await caches.match('/manifest.webmanifest'))?.ok")
+    assert page.evaluate("async () => (await caches.match('/breezze-app-icon.png'))?.ok")
     context.set_offline(True)
-    page.reload(wait_until="domcontentloaded")
+    page.goto(BASE, wait_until="domcontentloaded")
+    expect(page).to_have_url(BASE + "/offline")
     expect(page.get_by_text("offline-test.wav", exact=True)).to_be_visible(timeout=15000)
-    page.get_by_role("button", name="Play", exact=True).click()
+    page.get_by_role("button", name="Play offline-test.wav", exact=True).press("Space")
     expect(page.locator("audio[aria-label='Offline audio player']")).to_have_attribute("src", re.compile("^blob:"))
     page.wait_for_function("document.querySelector('audio[aria-label=\\\"Offline audio player\\\"]').readyState >= 2")
     # Decoder readiness alone does not prove playback; require the clock to advance offline.
@@ -254,7 +449,7 @@ with sync_playwright() as p:
         return audio && !audio.paused && !audio.error && audio.duration >= 3.9 && audio.currentTime >= 0.5;
     }""", timeout=15000)
     page.on("dialog", lambda dialog: dialog.accept())
-    page.get_by_role("button", name="Remove", exact=True).click()
+    page.get_by_role("button", name="Remove offline-test.wav", exact=True).press("Space")
     expect(page.get_by_text("No offline media yet.", exact=True)).to_be_visible()
     context.set_offline(False)
     fixture = Path(os.environ["BREEZZE_OFFLINE_VIDEO_FIXTURE"])
@@ -268,15 +463,17 @@ with sync_playwright() as p:
     context.set_offline(True)
     page.reload(wait_until="domcontentloaded")
     expect(page.get_by_text(fixture.name, exact=True)).to_be_visible(timeout=15000)
-    page.get_by_role("button", name="Play", exact=True).click()
+    page.get_by_role("button", name=f"Play {fixture.name}", exact=True).press("Space")
     page.wait_for_function("""() => {
         const v = document.querySelector('video[aria-label="Offline video player"]');
         return v && !v.paused && !v.error && v.videoWidth > 0 && v.currentTime >= 0.5;
     }""", timeout=20000)
-    page.get_by_role("button", name="Remove", exact=True).click()
+    page.get_by_role("button", name=f"Remove {fixture.name}", exact=True).press("Space")
     expect(page.get_by_text("No offline media yet.", exact=True)).to_be_visible()
     context.set_offline(False)
     context.close()
+    check_custom_party_invite(browser)
+    print("Chromium: Breezze confirms custom invitation endpoints before requesting the party preview")
     browser.close()
 print("Chromium: Breezze Home ambient appearance, settings, and offline audio/video playback passed")
 
@@ -297,10 +494,27 @@ if extension_dir:
         )
         try:
             page = browser.new_page()
+            catalog_path = "**/downloads/extension.json"
+            page.route(catalog_path, lambda route: route.abort())
             page.goto(BASE + "/extension", wait_until="domcontentloaded")
             expect(page.get_by_role("heading", name="Breezze Extension")).to_be_visible()
+            for browser_name in ("Chrome", "Firefox"):
+                filename = f"breezze-extension-{browser_name.lower()}.zip"
+                link = page.get_by_role("link", name=re.compile(f"^Download for {browser_name}"))
+                expect(link).to_have_attribute("href", f"/downloads/{filename}")
+                with page.expect_download() as result:
+                    link.click()
+                assert result.value.suggested_filename == filename
+                assert result.value.failure() is None
+
+            page.unroute(catalog_path)
+            page.reload(wait_until="domcontentloaded")
+            for browser_name in ("Chrome", "Firefox"):
+                filename = f"breezze-extension-{browser_name.lower()}.zip"
+                link = page.get_by_role("link", name=re.compile(f"^Download for {browser_name}"))
+                expect(link).to_have_attribute("href", f"{BASE}/downloads/{filename}?v={manifest['version']}")
             expect(page.get_by_text(f"Installed · v{manifest['version']}", exact=True)).to_be_visible(timeout=30000)
             expect(page.get_by_text("Direct · Chromium", exact=True)).to_be_visible()
         finally:
             browser.close()
-    print("Chromium: the Breezze browser companion connected to the configured web app")
+    print("Chromium: the Breezze browser companion connected and both branded downloads passed")

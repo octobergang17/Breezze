@@ -5,58 +5,37 @@
 
 package com.convx.music.playback
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import com.convx.music.playback.PlaybackSleepTimer
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
 
 class SleepTimer(
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     var player: Player,
 ) : Player.Listener {
-    private val policy = PlaybackSleepTimer(
+    val sharedPolicy = PlaybackSleepTimer(
         scope = scope,
-        nowMillis = System::currentTimeMillis,
+        nowMillis = SystemClock::elapsedRealtime,
         pausePlayback = { player.pause() },
     )
-    val sharedPolicy: PlaybackSleepTimer get() = policy
 
-    var triggerTime by mutableLongStateOf(-1L)
-        private set
-    var pauseWhenSongEnd by mutableStateOf(false)
-        private set
-    val isActive: Boolean
-        get() = policy.state.value.isActive
-
-    init {
-        scope.launch {
-            policy.state.collect { state ->
-                triggerTime = state.triggerTimeMs
-                pauseWhenSongEnd = state.pauseWhenTrackEnds
-            }
-        }
-    }
+    // A crossfade changes the active track before the outgoing track reaches its end.
+    val allowsCrossfade: Boolean get() = !sharedPolicy.state.value.pauseWhenTrackEnds
 
     fun start(minute: Int) {
-        policy.start(minute)
+        sharedPolicy.start(minute)
     }
 
-    /** Also called when crossfade swaps the session player. */
-    fun notifySongTransition() = pauseAtSongEnd()
-
-    fun clear() = policy.clear()
+    fun clear() = sharedPolicy.clear()
 
     override fun onMediaItemTransition(
         mediaItem: MediaItem?,
         reason: Int,
     ) {
-        pauseAtSongEnd()
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+            pauseAtSongEnd()
+        }
     }
 
     override fun onPlaybackStateChanged(
@@ -66,6 +45,6 @@ class SleepTimer(
     }
 
     private fun pauseAtSongEnd() {
-        policy.onTrackEnded()
+        sharedPolicy.onTrackEnded()
     }
 }

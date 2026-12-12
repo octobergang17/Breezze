@@ -31,20 +31,7 @@ class ModuleAudioStreamResolver(
     override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
         if (!isModuleProvider(track.providerId)) {
             if (track.providerId == "youtube_music") {
-                val preferred = try {
-                    withTimeoutOrNull(15_000) {
-                        modules.preferredStream(track) { stream -> accepts(stream.playbackAudio(track.durationMs)) }
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
-                }
-                if (preferred != null) {
-                    return Result.success(preferred.stream.playbackAudio(
-                        preferred.track.duration.takeIf { it > 0 }?.toLong()?.times(1_000L) ?: track.durationMs,
-                    ))
-                }
+                resolvePreferred(track)?.let { return Result.success(it) }
             }
             return resolveOriginal(track)
         }
@@ -71,7 +58,26 @@ class ModuleAudioStreamResolver(
         if (track.providerId != "youtube_music") {
             return Result.failure(IllegalStateException("No alternate stream for this explicit provider"))
         }
+        // A new grant can replace an expired URL. Skip the rejected grant and
+        // preserve same-recording checks for every enabled source considered.
+        resolvePreferred(track, rejectedUrl = failed.url)?.let { return Result.success(it) }
         return resolveOriginal(track, failed.url)
+    }
+
+    private suspend fun resolvePreferred(track: PlaybackRequestTrack, rejectedUrl: String? = null): PlaybackAudioStream? {
+        val preferred = try {
+            withTimeoutOrNull(15_000) {
+                modules.preferredStream(track) { stream ->
+                    stream.streamUrl != rejectedUrl && accepts(stream.playbackAudio(track.durationMs))
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        val durationMs = preferred.track.duration.takeIf { it > 0 }?.toLong()?.times(1_000L) ?: track.durationMs
+        return preferred.stream.playbackAudio(durationMs)
     }
 
     private suspend fun resolveOriginal(track: PlaybackRequestTrack, rejectedUrl: String? = null): Result<PlaybackAudioStream> =

@@ -41,12 +41,10 @@ import com.convx.music.constants.CompactPlayerInTabViewKey
 import com.convx.music.constants.CrossfadeEnabledKey
 import com.convx.music.constants.CrossfadeGaplessKey
 import com.convx.music.constants.DisableLoadMoreWhenRepeatAllKey
-import com.convx.music.constants.EnableSaavnStreamingKey
+import com.convx.music.constants.ForceSelectedQualityKey
 import com.convx.music.constants.HistoryDuration
 import com.convx.music.constants.PersistentShuffleAcrossQueuesKey
 import com.convx.music.constants.PreventDuplicateTracksInQueueKey
-import com.convx.music.constants.SaavnAudioQuality
-import com.convx.music.constants.SaavnAudioQualityKey
 import com.convx.music.constants.SeekExtraSeconds
 import com.convx.music.constants.ShufflePlaylistFirstKey
 import com.convx.music.constants.SkipSilenceInstantKey
@@ -57,7 +55,6 @@ import com.convx.music.ui.component.IosSettingsGroup
 import com.convx.music.ui.component.IosSettingsItem
 import com.convx.music.ui.utils.appTopBarWindowInsets
 import com.convx.music.ui.utils.backToMain
-import com.convx.music.utils.rememberEnumPreference
 import com.convx.music.utils.rememberPreference
 import kotlin.math.roundToInt
 
@@ -110,10 +107,9 @@ fun PlayerAdvancedSettings(
         SeekExtraSeconds,
         defaultValue = false
     )
-    val (saavnEnabled, _) = rememberPreference(EnableSaavnStreamingKey, defaultValue = false)
-    val (saavnQuality, _) = rememberEnumPreference(
-        SaavnAudioQualityKey,
-        defaultValue = SaavnAudioQuality.QUALITY_320
+    val (forceSelectedQuality, onForceSelectedQualityChange) = rememberPreference(
+        ForceSelectedQualityKey,
+        defaultValue = false,
     )
 
     val (autoLoadMore, onAutoLoadMoreChange) = rememberPreference(
@@ -155,14 +151,15 @@ fun PlayerAdvancedSettings(
                     items = buildList {
                         add(IosSettingsItem(
                             icon = painterResource(R.drawable.graphic_eq),
-                            title = { Text(stringResource(R.string.jiosaavn_settings)) },
-                            description = {
-                                Text(
-                                    if (saavnEnabled) saavnQuality.toLabel()
-                                    else stringResource(R.string.jiosaavn_streaming_disabled)
+                            title = { Text(stringResource(R.string.force_selected_quality)) },
+                            description = { Text(stringResource(R.string.force_selected_quality_desc)) },
+                            trailingContent = {
+                                Switch(
+                                    checked = forceSelectedQuality,
+                                    onCheckedChange = onForceSelectedQualityChange,
                                 )
                             },
-                            onClick = { navController.navigate("settings/player/jio") }
+                            onClick = { onForceSelectedQualityChange(!forceSelectedQuality) },
                         ))
                         if (crossfadeEnabled) {
                             add(IosSettingsItem(

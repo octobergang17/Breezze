@@ -1,7 +1,5 @@
-import type { DetectedExtension } from '@bitchord/shared/bridge';
 import { create } from 'zustand';
 import type { Track } from '@/data/music/types';
-import { extensionQueryKey } from '@/extension/useExtension';
 import { artworkAtPixels } from '@/lib/artwork';
 import { queryClient } from '@/lib/queryClient';
 import { extendStation } from '@/playback/queue/builder';
@@ -21,11 +19,12 @@ import {
   type QueueSource,
 } from '@/playback/queue/timeline';
 import { summary } from '@/addons/format';
-import type { ResolvedAddonStream } from '@/addons/resolve';
+import { isAddonKey, type ResolvedAddonStream } from '@/addons/resolve';
 import { equalPowerCrossfade } from '@/playback/equalPowerFade';
 import { trackLog } from '@/playback/trackLog';
 import type { LoadedTrack, SourceMergeResult, StreamStats, TrackMeta, YouTubeEngine } from '@/playback/youtube/engine';
 import type { AutomixGraph, AutoDJSnapshot } from '@/playback/automix';
+import { YOUTUBE_MEDIA_AVAILABLE } from '@/playback/youtube/mediaPolicy';
 
 export interface NowPlaying {
   videoId: string;
@@ -507,11 +506,6 @@ function syncAutomix() {
     g.dj.transitionBars = automixBars;
     g.dj.start();
   });
-}
-
-function extensionReady(): boolean {
-  const detected = queryClient.getQueryData<DetectedExtension | null>(extensionQueryKey);
-  return !!detected?.info.capabilities.includes('yt');
 }
 
 const artistNames = (track: Track) => track.artists.map((a) => a.name).join(', ');
@@ -998,16 +992,6 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
   restoredPositionSec = null;
   cancelCrossfade();
   const token = ++loadToken;
-
-  if (!extensionReady()) {
-    usePlayer.setState({
-      index: at,
-      nowPlaying: { ...hintOf(entry.track), title: entry.track.title || 'Can’t play this here yet' },
-      status: 'error',
-      error: 'YouTube playback needs the Breezze extension.',
-    });
-    return;
-  }
 
   usePlayer.setState({ index: at, nowPlaying: hintOf(entry.track, entry.aliasVideoIds), status: 'loading', error: null });
   updateMediaSession(usePlayer.getState().nowPlaying);
@@ -1805,9 +1789,10 @@ export function restoreLastPlayback({
  */
 export async function prefetchRestoredTrack(): Promise<void> {
   const { queue, index, nowPlaying, status } = usePlayer.getState();
-  if (!nowPlaying || index < 0 || status !== 'paused' || !extensionReady()) return;
+  if (!nowPlaying || index < 0 || status !== 'paused') return;
   let entry = queue[index];
   if (!entry || entry.track.videoId !== nowPlaying.videoId) return;
+  if (!YOUTUBE_MEDIA_AVAILABLE && !isAddonKey(entry.track.videoId)) return;
   if (prefetchedVideoId === entry.track.videoId || prefetching?.videoId === entry.track.videoId) return;
 
   const token = ++loadToken;
