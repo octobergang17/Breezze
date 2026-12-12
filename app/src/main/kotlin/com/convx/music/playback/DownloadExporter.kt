@@ -10,6 +10,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import androidx.annotation.RequiresApi
 import androidx.core.net.toUri
 import androidx.media3.datasource.DataSpec
@@ -36,12 +37,16 @@ object DownloadExporter {
         val audioMimeType: String?,
         val lyrics: String?,
         val coverUrl: String?,
-        val video: YTPlayerUtils.VideoStream?,
     )
 
     fun export(context: Context, cache: Cache, pkg: Package): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        val mime = pkg.audioMimeType?.substringBefore(';')?.trim().takeUnless { it.isNullOrEmpty() } ?: "audio/mp4"
+        val uri = pkg.songId.toUri()
+        val sourceMime = if (uri.scheme == "content") runCatching { context.contentResolver.getType(uri) }.getOrNull() else null
+        val sourceExtension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        val mime = (pkg.audioMimeType ?: sourceMime)?.substringBefore(';')?.trim().takeUnless { it.isNullOrEmpty() }
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(sourceExtension)
+            ?: "audio/mp4"
         val base = exportBaseName(pkg.artist, pkg.title)
         val audio = write(context, "$base.${extensionFor(mime)}", mime) {
             val source = CacheDataSource(cache, PlaceholderDataSource.INSTANCE)
@@ -64,10 +69,6 @@ object DownloadExporter {
         pkg.coverUrl?.let { url ->
             ensureNoMedia(context)
             write(context, "$base.jpg", "application/octet-stream", ART_FOLDER) { out -> fetch(largeCover(url)) { it.copyTo(out) } }
-        }
-        pkg.video?.let { v ->
-            ensureNoMedia(context)
-            write(context, "$base.${extensionFor(v.mimeType)}", "application/octet-stream", ART_FOLDER) { out -> fetch(v.url) { it.copyTo(out) } }
         }
         return audio
     }
@@ -147,6 +148,10 @@ internal fun extensionFor(mimeType: String): String = when {
     "webm" in mimeType -> "webm"
     "mpeg" in mimeType || "mp3" in mimeType -> "mp3"
     "ogg" in mimeType -> "ogg"
+    "wav" in mimeType -> "wav"
+    "aac" in mimeType -> "aac"
+    "aiff" in mimeType -> "aiff"
+    "wma" in mimeType -> "wma"
     else -> "m4a"
 }
 

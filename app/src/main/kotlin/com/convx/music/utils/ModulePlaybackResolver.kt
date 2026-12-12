@@ -94,7 +94,7 @@ internal object ModulePlaybackResolver {
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    Timber.tag("ModulePlayback").w("Module %s failed: %s", module.id, e.message)
+                                    Timber.tag("ModulePlayback").w("Playback module failed (%s)", e.javaClass.simpleName)
                                 }
                             }
                         }
@@ -156,15 +156,10 @@ internal object ModulePlaybackResolver {
             (if (wanted != "LOW") listOf("HIGH") else emptyList())).distinct()
 
         for (track in candidates) {
-            // A URL attached to search results is often just the add-on's default AAC stream.
-            // Ask the stream endpoint for each requested tier first so the quality setting can
-            // actually upgrade that result to FLAC when the add-on supports it.
+            // The stream endpoint checks the recording, selected quality and grant lifetime.
+            // A search result can carry an earlier URL without those checks.
             for (tier in tiers) {
-                val stream = track.streamUrl?.takeIf(::validUrl)?.let {
-                    ModuleStreamResponse(streamUrl = it, track = com.music.spine.ModuleStreamTrack(
-                        id = track.id, format = track.format, audioQuality = track.audioQuality,
-                    ))
-                } ?: ModuleManager.shared.getStreamUrl(
+                val stream = ModuleManager.shared.getStreamUrl(
                     loaded, track.id, settingsFor(tier), hostTier(tier),
                 ).getOrNull() ?: continue
                 val url = stream.streamUrl?.takeIf(::validUrl) ?: continue
@@ -187,32 +182,6 @@ internal object ModulePlaybackResolver {
                     priority = request.enabledOrder.indexOf(module.id),
                 )
             }
-
-            // Legacy modules can put a playable URL directly on search results and have no
-            // stream endpoint. Keep those usable after all quality-aware lookups have failed.
-            val directUrl = track.streamUrl?.takeIf(::validUrl) ?: continue
-            val directStream = ModuleStreamResponse(
-                streamUrl = directUrl,
-                track = com.music.spine.ModuleStreamTrack(
-                    id = track.id,
-                    format = track.format,
-                    audioQuality = track.audioQuality,
-                ),
-            )
-            val mime = mimeType(directStream, track, directUrl)
-            val atmos = isAtmos(directStream, mime)
-            val lossless = mime.contains("flac", true) || mime.contains("alac", true)
-            if (atmos && (!supportsAtmos || request.forceSelectedQuality)) continue
-            if (lossless && (!request.allowLossless || request.forceSelectedQuality)) continue
-            return Match(
-                module = module,
-                track = track,
-                stream = directStream,
-                mimeType = mime,
-                lossless = lossless,
-                atmos = atmos,
-                priority = request.enabledOrder.indexOf(module.id),
-            )
         }
         return null
     }

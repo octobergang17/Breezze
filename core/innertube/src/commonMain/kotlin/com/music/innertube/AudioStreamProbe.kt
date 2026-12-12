@@ -13,7 +13,7 @@ import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class AudioStreamProbeResult { RANGE_READABLE, PROGRESSIVE_READABLE, REFUSED, UNAVAILABLE }
+enum class AudioStreamProbeResult { RANGE_READABLE, PROGRESSIVE_READABLE, AUTHORIZATION_DENIED, REFUSED, UNAVAILABLE }
 
 /** Checks real media bytes beyond the initial authorization window without buffering the response. */
 internal suspend fun probeAudioStream(client: HttpClient, url: String, contentLength: Long?): AudioStreamProbeResult =
@@ -36,7 +36,10 @@ internal suspend fun probeAudioStream(client: HttpClient, url: String, contentLe
                 header(HttpHeaders.AcceptEncoding, "identity")
                 header(HttpHeaders.Range, "bytes=$start-$end")
             }.execute { response ->
-                if (response.status.value in setOf(401, 403, 404, 410, 416)) return@execute AudioStreamProbeResult.REFUSED
+                if (isYouTubePlaybackAuthorizationDenied(response.status.value)) {
+                    return@execute AudioStreamProbeResult.AUTHORIZATION_DENIED
+                }
+                if (response.status.value in setOf(404, 410, 416)) return@execute AudioStreamProbeResult.REFUSED
                 if (response.status != HttpStatusCode.OK && response.status != HttpStatusCode.PartialContent) {
                     return@execute AudioStreamProbeResult.UNAVAILABLE
                 }
