@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
 
-const { streamForKey, player } = vi.hoisted(() => ({
+const { streamForKey, addonStreamFor, getInnertube, host, player } = vi.hoisted(() => ({
   streamForKey: vi.fn(),
+  addonStreamFor: vi.fn(),
+  getInnertube: vi.fn(),
+  host: { desktop: false },
   player: {
     configure: vi.fn(),
     attach: vi.fn(),
@@ -28,9 +31,9 @@ vi.mock('shaka-player/dist/shaka-player.compiled', () => ({
     util: { Error: class extends Error { static Severity = { CRITICAL: 2 }; } },
   },
 }));
-vi.mock('@/addons/resolve', () => ({ streamForKey, isAddonKey: (key: string) => key.startsWith('src:') }));
-vi.mock('./innertube', () => ({}));
-vi.mock('./resolver', () => ({ UnplayableError: class extends Error {} }));
+vi.mock('@/addons/resolve', () => ({ streamForKey, addonStreamFor, isAddonKey: (key: string) => key.startsWith('src:') }));
+vi.mock('@/config', () => ({ config: host }));
+vi.mock('./innertube', () => ({ getInnertube }));
 vi.mock('./botguard', () => ({}));
 
 import { YouTubeEngine } from './engine';
@@ -66,6 +69,8 @@ async function startAddon() {
 }
 
 afterEach(() => {
+  host.desktop = false;
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
@@ -121,4 +126,35 @@ it('retries a current addon recording once despite duplicate error callbacks', a
   failStream();
   expect(onFatal).toHaveBeenCalledWith('src:test::old', expect.any(String), false);
   expect(streamForKey).toHaveBeenCalledTimes(2);
+});
+
+it('reports a discovery recording as unavailable without opening raw YouTube audio or video', async () => {
+  const engine = new YouTubeEngine(document.createElement('audio'));
+
+  await expect(engine.load('catalog-id')).rejects.toThrow('YouTube playback is unavailable');
+  await expect(engine.load('catalog-id', { isVideo: true })).rejects.toThrow('YouTube playback is unavailable');
+  await expect(engine.videoStream()).resolves.toBeNull();
+  await engine.warm();
+
+  expect(getInnertube).not.toHaveBeenCalled();
+  expect(player.load).not.toHaveBeenCalled();
+});
+
+it('waits for a configured desktop add-on instead of using the undocumented provider fallback', async () => {
+  vi.useFakeTimers();
+  host.desktop = true;
+  const audio = document.createElement('audio');
+  vi.stubGlobal('HTMLMediaElement', { HAVE_FUTURE_DATA: 3 });
+  Object.defineProperty(audio, 'readyState', { value: 3 });
+  const engine = new YouTubeEngine(audio);
+  addonStreamFor.mockResolvedValue(grant('https://cdn.example/eligible.mp3'));
+
+  const track = await engine.load('catalog-id', {
+    autoplay: false,
+    meta: { title: 'Recording', artist: 'Artist', durationSec: 200, album: null, artworkUrl: null },
+  });
+
+  expect(track).toMatchObject({ videoId: 'catalog-id', addon: { configId: 'test' } });
+  expect(getInnertube).not.toHaveBeenCalled();
+  expect(player.load).toHaveBeenCalledWith('bitchord-media://cdn.example/eligible.mp3', 0, 'audio/mpeg');
 });
