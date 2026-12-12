@@ -32,6 +32,8 @@ Use the official Breezze marks in [`public/brand/`](public/brand) for product br
 - Build queues and playlists, set a sleep timer, change playback speed, and use the equalizer.
 - Use crossfade, Automix, and DJ-style transitions.
 
+The Android audio resolver has retired its built-in TIDAL proxy and private JioSaavn adapters. Full-length support for either service requires a provider-authorized integration and entitlement checks. The source inventory records the retired code.
+
 ### Lyrics and artwork
 
 - Follow synchronized lyrics with word-level highlighting.
