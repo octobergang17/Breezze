@@ -20,12 +20,12 @@ class SleepTimer(
         pausePlayback = { player.pause() },
     )
 
+    // A crossfade changes the active track before the outgoing track reaches its end.
+    val allowsCrossfade: Boolean get() = !sharedPolicy.state.value.pauseWhenTrackEnds
+
     fun start(minute: Int) {
         sharedPolicy.start(minute)
     }
-
-    /** Also called when crossfade swaps the session player. */
-    fun notifySongTransition() = pauseAtSongEnd()
 
     fun clear() = sharedPolicy.clear()
 

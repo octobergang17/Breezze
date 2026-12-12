@@ -13,8 +13,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.sin
@@ -24,16 +22,17 @@ import kotlin.test.*
 class DesktopMediaRuntimeTest {
     @Test fun localAudioAdvancesPausesSeeksAndStopsAtTrackEnd() {
         assumeTrue(System.getenv("BREEZZE_DESKTOP_MEDIA_TEST") == "1")
-        val ready = CountDownLatch(1)
-        Platform.startup {
-            Platform.setImplicitExit(false)
-            ready.countDown()
-        }
+        val startup = DesktopMediaStartup()
         val first = Files.createTempFile("breezze-tone-a-", ".wav")
         val second = Files.createTempFile("breezze-tone-b-", ".wav")
         val offlineDirectory = Files.createTempDirectory("breezze-offline-runtime")
         try {
-            assertTrue(ready.await(15, TimeUnit.SECONDS), "JavaFX startup timed out")
+            runBlocking {
+                val firstLaunch = async { startup.awaitReady() }
+                val concurrentLaunch = async { startup.awaitReady() }
+                assertTrue(firstLaunch.await(), "Desktop media startup timed out")
+                assertTrue(concurrentLaunch.await(), "Concurrent initialization did not see readiness")
+            }
             writeTone(first, 440.0)
             writeTone(second, 660.0)
             val saved = DesktopOfflineAudio(offlineDirectory).importFile(second)
@@ -112,7 +111,7 @@ class DesktopMediaRuntimeTest {
                 }
             }
         } finally {
-            Platform.exit()
+            startup.close()
             Files.deleteIfExists(first)
             Files.deleteIfExists(second)
             offlineDirectory.toFile().deleteRecursively()

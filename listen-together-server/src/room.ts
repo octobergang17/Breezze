@@ -49,6 +49,11 @@ interface PendingJoin {
   session_token: string;
 }
 
+interface SocketAttachment {
+  user_id: string | null;
+  pending_id?: string;
+}
+
 interface Suggestion {
   suggestion_id: string;
   from_user_id: string;
@@ -95,6 +100,10 @@ export class Room {
       this.members = (await s.get<Record<string, Member>>('members')) ?? {};
       this.tokens = (await s.get<Record<string, string>>('tokens')) ?? {};
       this.pending = (await s.get<Record<string, PendingJoin>>('pending')) ?? {};
+      const activeRequests = new Set(this.state.getWebSockets().map((ws) => this.attachment(ws)?.pending_id));
+      for (const id of Object.keys(this.pending)) {
+        if (!activeRequests.has(id)) delete this.pending[id];
+      }
       this.suggestions = (await s.get<Record<string, Suggestion>>('suggestions')) ?? {};
       this.buffer = (await s.get<BufferWait>('buffer')) ?? null;
       this.hostGraceDeadline = (await s.get<number>('hostGrace')) ?? 0;
@@ -177,16 +186,22 @@ export class Room {
   }
 
   private socketsFor(userId: string): WebSocket[] {
-    return this.state.getWebSockets().filter((ws) => {
-      const att = ws.deserializeAttachment() as { user_id: string | null } | null;
-      return att?.user_id === userId;
-    });
+    return this.state.getWebSockets().filter((ws) => this.attachment(ws)?.user_id === userId);
+  }
+
+  private attachment(ws: WebSocket): SocketAttachment | null {
+    return ws.deserializeAttachment() as SocketAttachment | null;
+  }
+
+  private get maxMembers(): number {
+    const limit = Number(this.env.MAX_MEMBERS);
+    return Number.isSafeInteger(limit) && limit > 0 ? limit : 20;
   }
 
   private broadcast(type: string, payload?: unknown, exceptUserId?: string) {
     const data = encode(type, payload);
     for (const ws of this.state.getWebSockets()) {
-      const att = ws.deserializeAttachment() as { user_id: string | null } | null;
+      const att = this.attachment(ws);
       if (!att?.user_id) continue;
       if (exceptUserId && att.user_id === exceptUserId) continue;
       try {
@@ -245,7 +260,7 @@ export class Room {
       return this.err(ws, 'bad_message', 'malformed json');
     }
 
-    const att = (ws.deserializeAttachment() ?? {}) as { user_id: string | null };
+    const att = this.attachment(ws);
     const p = msg.payload ?? {};
 
     // Unauthenticated verbs
@@ -262,7 +277,7 @@ export class Room {
         return this.handleReconnect(ws, p.session_token);
     }
 
-    if (!att.user_id || !this.members[att.user_id]) {
+    if (!att?.user_id || !this.members[att.user_id]) {
       return this.err(ws, 'not_in_room', 'join first');
     }
     const me = att.user_id;
@@ -377,6 +392,10 @@ export class Room {
   private async handleCreate(ws: WebSocket, username: string) {
     if (!username?.trim()) return this.err(ws, 'bad_username', 'username required');
     if (this.room!.host_id) return this.err(ws, 'room_taken', 'room already has a host');
+    const attachment = this.attachment(ws);
+    if (attachment?.user_id || attachment?.pending_id) {
+      return this.err(ws, 'membership_active', 'socket already belongs to a room member or request');
+    }
     const user_id = crypto.randomUUID();
     const session_token = crypto.randomUUID();
     this.members[user_id] = {
@@ -404,9 +423,15 @@ export class Room {
 
   private async handleJoin(ws: WebSocket, username: string) {
     if (!username?.trim()) return this.err(ws, 'bad_username', 'username required');
-    const max = Number(this.env.MAX_MEMBERS ?? '20');
-    if (Object.keys(this.members).length >= max) {
+    const attachment = this.attachment(ws);
+    if (attachment?.user_id || attachment?.pending_id) {
+      return this.err(ws, 'membership_active', 'socket already belongs to a room member or request');
+    }
+    if (Object.keys(this.members).length >= this.maxMembers) {
       return this.send(ws, S2C.JOIN_REJECTED, { reason: 'Room is full' });
+    }
+    if (Object.keys(this.pending).length >= this.maxMembers) {
+      return this.send(ws, S2C.JOIN_REJECTED, { reason: 'Too many pending requests' });
     }
     const user_id = crypto.randomUUID();
     const session_token = crypto.randomUUID();
@@ -427,7 +452,15 @@ export class Room {
   private async approveJoin(userId: string) {
     const req = this.pending[userId];
     if (!req) return;
+    if (Object.keys(this.members).length >= this.maxMembers) {
+      return this.rejectJoin(userId, 'Room is full');
+    }
+
+    const socket = this.state.getWebSockets().find((ws) =>
+      ws.readyState === WebSocket.OPEN && this.attachment(ws)?.pending_id === userId);
     delete this.pending[userId];
+    if (!socket) return this.persist();
+
     this.members[userId] = {
       user_id: userId,
       username: req.username,
@@ -436,32 +469,26 @@ export class Room {
       joined_at: Date.now(),
     };
     this.tokens[req.session_token] = userId;
+    socket.serializeAttachment({ user_id: userId });
     await this.persist();
 
-    for (const ws of this.state.getWebSockets()) {
-      const att = ws.deserializeAttachment() as { user_id: string | null; pending_id?: string } | null;
-      if (att?.pending_id === userId) {
-        ws.serializeAttachment({ user_id: userId });
-        this.send(ws, S2C.JOIN_APPROVED, {
-          room_code: this.room!.room_code,
-          user_id: userId,
-          session_token: req.session_token,
-          state: this.snapshot(),
-        });
-      }
-    }
+    this.send(socket, S2C.JOIN_APPROVED, {
+      room_code: this.room!.room_code,
+      user_id: userId,
+      session_token: req.session_token,
+      state: this.snapshot(),
+    });
     this.broadcast(S2C.USER_JOINED, { user_id: userId, username: req.username }, userId);
   }
 
   private async rejectJoin(userId: string, reason: string) {
     const req = this.pending[userId];
     if (!req) return;
+    const socket = this.state.getWebSockets().find((ws) => this.attachment(ws)?.pending_id === userId);
     delete this.pending[userId];
+    socket?.serializeAttachment({ user_id: null });
     await this.persist();
-    for (const ws of this.state.getWebSockets()) {
-      const att = ws.deserializeAttachment() as { pending_id?: string } | null;
-      if (att?.pending_id === userId) this.send(ws, S2C.JOIN_REJECTED, { reason });
-    }
+    if (socket) this.send(socket, S2C.JOIN_REJECTED, { reason });
   }
 
   private async handleReconnect(ws: WebSocket, token: string) {
@@ -472,10 +499,16 @@ export class Room {
     if (!userId || !member) {
       return this.send(ws, S2C.JOIN_REJECTED, { reason: 'Session expired' });
     }
+    const attachment = this.attachment(ws);
+    if (attachment?.user_id && attachment.user_id !== userId) {
+      return this.err(ws, 'membership_active', 'socket already belongs to another room member');
+    }
+    if (attachment?.pending_id) delete this.pending[attachment.pending_id];
     // Close any socket still holding this identity, or the user receives
     // every broadcast twice for the rest of the session.
     for (const old of this.socketsFor(userId)) {
       if (old !== ws) {
+        old.serializeAttachment({ user_id: null });
         try {
           old.close(1000, 'replaced');
         } catch {
@@ -708,14 +741,19 @@ export class Room {
 
   private async onSocketGone(ws: WebSocket) {
     if (!this.room) return;
-    const att = ws.deserializeAttachment() as { user_id: string | null } | null;
+    const att = this.attachment(ws);
+    if (att?.pending_id && this.pending[att.pending_id]) {
+      delete this.pending[att.pending_id];
+      await this.persist();
+      return;
+    }
     const userId = att?.user_id;
     if (!userId) return;
     // Another socket may already hold this identity after a reconnect race.
     if (this.socketsFor(userId).some((s) => s !== ws)) return;
 
     const m = this.members[userId];
-    if (!m) return;
+    if (!m?.connected) return;
     m.connected = false;
     this.broadcast(S2C.USER_DISCONNECTED, { user_id: userId, username: m.username });
 
