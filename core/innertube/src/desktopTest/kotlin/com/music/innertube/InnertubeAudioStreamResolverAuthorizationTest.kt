@@ -1,15 +1,28 @@
 package com.music.innertube
 
 import com.convx.music.playback.PlaybackRequestTrack
+import com.convx.music.playback.AudioStreamResolver
 import com.music.innertube.models.ResponseContext
 import com.music.innertube.models.YouTubeClient
 import com.music.innertube.models.response.PlayerResponse
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
+import org.koin.dsl.koinApplication
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class InnertubeAudioStreamResolverAuthorizationTest {
+    @Test
+    fun nativeGraphDoesNotResolveBuiltInYouTubeMediaWithoutAnAgreement() = runBlocking {
+        val application = koinApplication { modules(innertubeDataModule()) }
+        try {
+            val resolver = application.koin.get<AudioStreamResolver>()
+            assertIs<YouTubeNativeMediaUnavailable>(resolver.resolve(track).exceptionOrNull())
+        } finally {
+            application.close()
+        }
+    }
+
     @Test
     fun providerDenialDoesNotProbeOrTryAnotherClient() = runBlocking {
         val repository = Repository(listOf("LOGIN_REQUIRED"))

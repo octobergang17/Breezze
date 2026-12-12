@@ -9,7 +9,9 @@ import android.net.ConnectivityManager
 
 import androidx.media3.common.PlaybackException
 import com.music.innertube.NewPipeExtractor
+import com.music.innertube.NATIVE_YOUTUBE_DIRECT_MEDIA_ENABLED
 import com.music.innertube.YouTube
+import com.music.innertube.YouTubeNativeMediaUnavailable
 import com.music.innertube.YouTubePlaybackDenied
 import com.music.innertube.isYouTubePlaybackAuthorizationDenied
 import com.music.innertube.requireYouTubePlaybackAuthorization
@@ -121,6 +123,7 @@ object YTPlayerUtils {
 
     /** Resolve a video track separately; music playback remains owned by MusicService. */
     suspend fun videoStream(videoId: String): VideoStream? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!NATIVE_YOUTUBE_DIRECT_MEDIA_ENABLED) return@withContext null
         if (!videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) return@withContext null
         val sessionCookie = YouTube.cookie
         val region = YouTube.locale.gl
@@ -372,6 +375,7 @@ object YTPlayerUtils {
             }
         }
 
+        if (!NATIVE_YOUTUBE_DIRECT_MEDIA_ENABLED) return Result.failure(YouTubeNativeMediaUnavailable())
         val firstAttempt = resolvePlaybackData(videoId, playlistId, audioQuality, connectivityManager, preferAac)
         val error = firstAttempt.exceptionOrNull()
         if (error is kotlinx.coroutines.CancellationException) throw error

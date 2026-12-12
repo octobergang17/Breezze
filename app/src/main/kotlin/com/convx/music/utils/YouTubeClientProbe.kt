@@ -5,6 +5,7 @@
 package com.convx.music.utils
 
 import com.music.innertube.isYouTubePlaybackAuthorizationDenied
+import com.music.innertube.NATIVE_YOUTUBE_DIRECT_MEDIA_ENABLED
 import com.music.innertube.YouTubePlaybackDenied
 
 import com.music.innertube.YouTube
@@ -61,6 +62,7 @@ object YouTubeClientProbe {
         clients: List<YouTubeClient>,
         isLoggedIn: Boolean,
     ): List<Result> = withContext(Dispatchers.IO) {
+        if (!NATIVE_YOUTUBE_DIRECT_MEDIA_ENABLED) return@withContext emptyList()
         buildList {
             for (client in clients) {
                 val result = probe(videoId, client, isLoggedIn)
@@ -146,6 +148,10 @@ object YouTubeClientProbe {
 
     /** Render a run as something a user can paste into a bug report. */
     fun format(videoId: String, results: List<Result>): String = buildString {
+        if (!NATIVE_YOUTUBE_DIRECT_MEDIA_ENABLED) {
+            append("Native YouTube playback has no authorized connection.")
+            return@buildString
+        }
         appendLine("Client probe for videoId=$videoId")
         appendLine("=".repeat(72))
         results.forEach { appendLine(it.line) }

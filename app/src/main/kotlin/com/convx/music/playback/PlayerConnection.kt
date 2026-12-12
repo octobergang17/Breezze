@@ -18,6 +18,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import com.convx.music.db.MusicDatabase
+import com.music.innertube.NATIVE_YOUTUBE_DIRECT_MEDIA_ENABLED
 import com.convx.music.extensions.currentMetadata
 import com.convx.music.extensions.getCurrentQueueIndex
 import com.convx.music.extensions.getQueueWindows
@@ -145,7 +146,7 @@ class PlayerConnection(
     }.stateIn(scope, SharingStarted.WhileSubscribed(0, 0), null)
 
     fun requestVideoAvailability(mediaId: String?) {
-        requestedVideoAvailability.value = mediaId?.takeIf { it == mediaMetadata.value?.id }
+        requestedVideoAvailability.value = mediaId?.takeIf { NATIVE_YOUTUBE_DIRECT_MEDIA_ENABLED && it == mediaMetadata.value?.id }
     }
 
     /** Video lookup starts only after the user asks to watch the current track. */
@@ -166,7 +167,7 @@ class PlayerConnection(
     }.stateIn(scope, SharingStarted.WhileSubscribed(0, 0), VideoStreamLookup.Idle)
 
     fun requestVideoStream(mediaId: String) {
-        if (mediaMetadata.value?.id == mediaId) {
+        if (NATIVE_YOUTUBE_DIRECT_MEDIA_ENABLED && mediaMetadata.value?.id == mediaId) {
             requestedVideo.value = mediaId to ++videoRequestGeneration
         }
     }
