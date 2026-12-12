@@ -4,6 +4,7 @@
  */
 package com.convx.music.ui.screens.wrapped
 
+import android.animation.ValueAnimator
 import com.convx.music.ui.component.sf
 import com.convx.music.ui.component.SymbolIcon
 import androidx.compose.animation.AnimatedContent
@@ -11,7 +12,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -61,7 +61,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -69,33 +69,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.convx.music.R
-import com.convx.music.ui.ios.compat.Icon
 import com.convx.music.ui.ios.compat.Text
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.text.NumberFormat
-import java.util.Calendar
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/**
- * Apple Music Replay 2025, as a story (60fps.design apple-music-replay-2025-*):
- * segmented progress on top, "Replay'yy" and a close button, a speaker and a share button at the
- * foot, a slowly flowing two-colour gradient that morphs between pages, and big left-aligned
- * white type that rises in. Tap the right two thirds to advance, the left third to go back, hold
- * to pause. Pages auto-advance.
- *
- * Genre stack is not ported: nothing in the listening history records genre.
- */
 private data class ReplayPage(
     val kind: Kind,
     val a: Color,
     val b: Color,
     val durationMs: Long,
-    val audio: WrappedScreenType,
 ) {
-    enum class Kind { Loading, Intro, LotOfMusic, Minutes, Songs, TopSong, ArtistBubbles, TopArtist, ArtistTable, AlbumOrbit, TopAlbum, Summary }
+    enum class Kind { Loading, Empty, Error, Intro, LotOfMusic, Minutes, Songs, TopSong, ArtistBubbles, TopArtist, ArtistTable, AlbumOrbit, TopAlbum, Summary }
 }
 
 private val Orange = Color(0xFFFF7A00)
@@ -115,44 +103,49 @@ private val ReplayEase = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1f)
 fun ReplayStory(
     state: WrappedState,
     manager: WrappedManager,
-    isMuted: Boolean,
-    onToggleMute: () -> Unit,
-    onPageAudio: (WrappedScreenType) -> Unit,
     onClose: () -> Unit,
     onShare: () -> Unit,
 ) {
-    val pages = remember {
-        listOf(
-            ReplayPage(ReplayPage.Kind.Intro, Graphite, Ink, 4_500, WrappedScreenType.Welcome),
-            ReplayPage(ReplayPage.Kind.LotOfMusic, Orange, Lime, 5_500, WrappedScreenType.MinutesTease),
-            ReplayPage(ReplayPage.Kind.Minutes, Orange, Yellow, 7_000, WrappedScreenType.MinutesReveal),
-            ReplayPage(ReplayPage.Kind.Songs, Magenta, Pink, 6_000, WrappedScreenType.TotalSongs),
-            ReplayPage(ReplayPage.Kind.TopSong, Magenta, Pink, 7_000, WrappedScreenType.TopSongReveal),
-            ReplayPage(ReplayPage.Kind.ArtistBubbles, Graphite, Ink, 6_500, WrappedScreenType.TotalArtists),
-            ReplayPage(ReplayPage.Kind.TopArtist, Graphite, Ink, 6_500, WrappedScreenType.TopArtistReveal),
-            ReplayPage(ReplayPage.Kind.ArtistTable, Ink, Graphite, 7_000, WrappedScreenType.Top5Artists),
-            ReplayPage(ReplayPage.Kind.AlbumOrbit, Cobalt, Sky, 6_000, WrappedScreenType.TotalAlbums),
-            ReplayPage(ReplayPage.Kind.TopAlbum, Cobalt, Sky, 7_000, WrappedScreenType.TopAlbumReveal),
-            ReplayPage(ReplayPage.Kind.Summary, Orange, Magenta, 9_000, WrappedScreenType.Conclusion),
+    val hasArtists = state.topArtists.isNotEmpty()
+    val hasAlbums = state.top5Albums.isNotEmpty()
+    val pages = remember(hasArtists, hasAlbums) {
+        listOfNotNull(
+            ReplayPage(ReplayPage.Kind.Intro, Graphite, Ink, 4_500),
+            ReplayPage(ReplayPage.Kind.LotOfMusic, Orange, Lime, 5_500),
+            ReplayPage(ReplayPage.Kind.Minutes, Orange, Yellow, 7_000),
+            ReplayPage(ReplayPage.Kind.Songs, Magenta, Pink, 6_000),
+            ReplayPage(ReplayPage.Kind.TopSong, Magenta, Pink, 7_000),
+            ReplayPage(ReplayPage.Kind.ArtistBubbles, Graphite, Ink, 6_500).takeIf { hasArtists },
+            ReplayPage(ReplayPage.Kind.TopArtist, Graphite, Ink, 6_500).takeIf { hasArtists },
+            ReplayPage(ReplayPage.Kind.ArtistTable, Ink, Graphite, 7_000).takeIf { hasArtists },
+            ReplayPage(ReplayPage.Kind.AlbumOrbit, Cobalt, Sky, 6_000).takeIf { hasAlbums },
+            ReplayPage(ReplayPage.Kind.TopAlbum, Cobalt, Sky, 7_000).takeIf { hasAlbums },
+            ReplayPage(ReplayPage.Kind.Summary, Orange, Magenta, 9_000),
         )
     }
     var index by remember { mutableIntStateOf(0) }
     var paused by remember { mutableStateOf(false) }
     val progress = remember { Animatable(0f) }
-    val ready = state.isDataReady
-    val page = if (ready) pages[index] else ReplayPage(ReplayPage.Kind.Loading, Lime, Yellow, 0, WrappedScreenType.Welcome)
+    val hasStory = state.isDataReady && state.topSongs.isNotEmpty()
+    val motionEnabled = ValueAnimator.areAnimatorsEnabled()
+    val pageIndex = index.coerceAtMost(pages.lastIndex)
+    val page = when {
+        hasStory -> pages[pageIndex]
+        state.loadFailed -> ReplayPage(ReplayPage.Kind.Error, Graphite, Ink, 0)
+        state.isDataReady -> ReplayPage(ReplayPage.Kind.Empty, Graphite, Ink, 0)
+        else -> ReplayPage(ReplayPage.Kind.Loading, Lime, Yellow, 0)
+    }
 
-    LaunchedEffect(index, ready, state.trackMap) { if (ready) onPageAudio(pages[index].audio) }
     // Which page the progress bar belongs to: a pause keeps its fill, a page change resets it.
     // Tracked here rather than in a separate snap effect, which raced this one on index change.
     val progressPage = remember { intArrayOf(-1) }
-    LaunchedEffect(index, paused, ready) {
-        if (!ready) return@LaunchedEffect
-        if (progressPage[0] != index) { progress.snapTo(0f); progressPage[0] = index }
-        if (paused) return@LaunchedEffect
+    LaunchedEffect(pageIndex, paused, hasStory, motionEnabled) {
+        if (!hasStory) return@LaunchedEffect
+        if (progressPage[0] != pageIndex) { progress.snapTo(0f); progressPage[0] = pageIndex }
+        if (paused || !motionEnabled) return@LaunchedEffect
         val remaining = ((1f - progress.value) * page.durationMs).toInt().coerceAtLeast(1)
         progress.animateTo(1f, tween(remaining, easing = LinearEasing))
-        if (index < pages.lastIndex) index++
+        if (pageIndex < pages.lastIndex) index = pageIndex + 1
     }
     val go: (Int) -> Unit = { next ->
         index = next.coerceIn(0, pages.lastIndex)
@@ -161,13 +154,13 @@ fun ReplayStory(
     val colorA by animateColorAsState(page.a, tween(900), label = "replayA")
     val colorB by animateColorAsState(page.b, tween(900), label = "replayB")
 
+    val background = if (motionEnabled) Modifier.flowingGradient(colorA, colorB) else Modifier.background(page.a)
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .flowingGradient(colorA, colorB)
-            .pointerInput(ready) {
-                if (!ready) return@pointerInput
+            .then(background)
+            .pointerInput(hasStory, pages.size) {
+                if (!hasStory) return@pointerInput
                 detectTapGestures(
                     onPress = {
                         paused = true
@@ -175,7 +168,8 @@ fun ReplayStory(
                         paused = false
                     },
                     onTap = { offset ->
-                        if (offset.x < size.width / 3f) go(index - 1) else go(index + 1)
+                        val current = index.coerceAtMost(pages.lastIndex)
+                        go(if (offset.x < size.width / 3f) current - 1 else current + 1)
                     },
                 )
             },
@@ -192,13 +186,12 @@ fun ReplayStory(
         }
         ReplayChrome(
             count = pages.size,
-            index = index,
-            progress = { progress.value },
-            isMuted = isMuted,
-            onToggleMute = onToggleMute,
+            index = pageIndex,
+            progress = { if (motionEnabled) progress.value else 1f },
+            year = state.year,
             onClose = onClose,
             onShare = onShare,
-            showBars = ready,
+            showBars = hasStory,
         )
     }
 }
@@ -207,11 +200,13 @@ fun ReplayStory(
 private fun BoxScope.PageContent(kind: ReplayPage.Kind, s: WrappedState, manager: WrappedManager) {
     val nf = remember { NumberFormat.getIntegerInstance() }
     when (kind) {
-        ReplayPage.Kind.Loading -> LoadingPulse()
-        ReplayPage.Kind.Intro -> IntroPage(s.topSongs.map { it.thumbnailUrl }.take(6))
+        ReplayPage.Kind.Loading -> LoadingPage()
+        ReplayPage.Kind.Empty -> Headline(stringResource(R.string.recap_empty))
+        ReplayPage.Kind.Error -> Headline(stringResource(R.string.recap_load_failed))
+        ReplayPage.Kind.Intro -> s.year?.let { year -> IntroPage(year, s.topSongs.mapNotNull { it.thumbnailUrl }.take(6)) }
         ReplayPage.Kind.LotOfMusic -> Headline("A lot of music\ncan happen in\na year.")
         ReplayPage.Kind.Minutes -> MinutesPage(s.totalMinutes, nf)
-        ReplayPage.Kind.Songs -> SongsGridPage(s.uniqueSongCount, s.topSongs.map { it.thumbnailUrl }, nf)
+        ReplayPage.Kind.Songs -> SongsGridPage(s.uniqueSongCount, s.topSongs.mapNotNull { it.thumbnailUrl }, nf)
         ReplayPage.Kind.TopSong -> HeroPage(
             label = "Top Song",
             title = s.topSongs.firstOrNull()?.title ?: "—",
@@ -250,13 +245,11 @@ private fun ReplayChrome(
     count: Int,
     index: Int,
     progress: () -> Float,
-    isMuted: Boolean,
-    onToggleMute: () -> Unit,
+    year: Int?,
     onClose: () -> Unit,
     onShare: () -> Unit,
     showBars: Boolean,
 ) {
-    val year = remember { (Calendar.getInstance().get(Calendar.YEAR) % 100).toString().padStart(2, '0') }
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 14.dp)) {
         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -288,20 +281,18 @@ private fun ReplayChrome(
                     SymbolIcon(symbol = sf("xmark"), contentDescription = "Close", size = 16.dp, tint = Color.White)
                 }
             }
-            if (showBars) {
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                    Text("Replay’$year", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    Text("Music", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
+            if (year != null) {
+                Text(
+                    stringResource(R.string.recap_year_title, year),
+                    modifier = Modifier.padding(top = 6.dp),
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
         if (showBars) {
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 10.dp)) {
-                ChromeCircle(onToggleMute) {
-                    SymbolIcon(symbol = if (isMuted) sf("speaker.slash.fill") else sf("speaker.wave.3.fill"), contentDescription = "Mute", size = 16.dp, tint = Color.White)
-                }
-                Spacer(Modifier.weight(1f))
+            Box(Modifier.align(Alignment.BottomEnd).padding(bottom = 10.dp)) {
                 ChromeCircle(onShare) {
                     SymbolIcon(symbol = sf("square.and.arrow.up"), contentDescription = "Share", size = 16.dp, tint = Color.White)
                 }
@@ -313,7 +304,7 @@ private fun ReplayChrome(
 @Composable
 private fun ChromeCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
-        Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).clickable(onClick = onClick),
+        Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -346,6 +337,10 @@ private val HeadlineStyle = TextStyle(color = Color.White, fontSize = 34.sp, lin
 /** Text rises ~28dp and fades in on the Replay ease. */
 @Composable
 private fun Rise(delayMs: Int = 0, content: @Composable () -> Unit) {
+    if (!ValueAnimator.areAnimatorsEnabled()) {
+        content()
+        return
+    }
     val p = remember { Animatable(0f) }
     LaunchedEffect(Unit) { delay(delayMs.toLong()); p.animateTo(1f, tween(650, easing = ReplayEase)) }
     Box(Modifier.graphicsLayer { alpha = p.value; translationY = (1f - p.value) * 28.dp.toPx() }) { content() }
@@ -359,20 +354,23 @@ private fun BoxScope.Headline(text: String, delayMs: Int = 150) {
 }
 
 @Composable
-private fun BoxScope.LoadingPulse() {
-    val a by rememberInfiniteTransition(label = "pulse").animateFloat(
-        0.35f, 1f, infiniteRepeatable(tween(1_100, easing = LinearEasing), RepeatMode.Reverse), label = "a",
-    )
-    Text("This is your Replay.", style = HeadlineStyle.copy(fontSize = 24.sp), modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = a })
+private fun BoxScope.LoadingPage() {
+    Text(stringResource(R.string.recap_loading), style = HeadlineStyle.copy(fontSize = 24.sp), modifier = Modifier.align(Alignment.Center))
 }
 
 // Pages
 
 @Composable
-private fun BoxScope.IntroPage(arts: List<String>) {
-    // Blurred artwork cycling behind a big "Replay'yy" (text-album-transitions opening).
-    var i by remember { mutableIntStateOf(0) }
-    LaunchedEffect(arts) { while (isActive && arts.size > 1) { delay(600); i = (i + 1) % arts.size } }
+private fun BoxScope.IntroPage(year: Int, arts: List<String>) {
+    var i by remember(arts) { mutableIntStateOf(0) }
+    if (ValueAnimator.areAnimatorsEnabled() && arts.size > 1) {
+        LaunchedEffect(arts) {
+            while (isActive) {
+                delay(600)
+                i = (i + 1) % arts.size
+            }
+        }
+    }
     if (arts.isNotEmpty()) {
         AnimatedContent(arts[i], transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) }, label = "introArt") { url ->
             AsyncImage(
@@ -381,15 +379,15 @@ private fun BoxScope.IntroPage(arts: List<String>) {
             )
         }
     }
-    val year = remember { (Calendar.getInstance().get(Calendar.YEAR) % 100).toString().padStart(2, '0') }
     Box(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 110.dp)) {
-        Rise(200) { Text("Replay’$year", style = HeadlineStyle.copy(fontSize = 52.sp)) }
+        Rise(200) { Text(stringResource(R.string.recap_year_title, year), style = HeadlineStyle.copy(fontSize = 52.sp)) }
     }
 }
 
 @Composable
 private fun BoxScope.MinutesPage(minutes: Long, nf: NumberFormat) {
-    Headline("This year you\nlistened for\n${nf.format(minutes)} minutes.")
+    Headline(stringResource(R.string.recap_minutes_story, nf.format(minutes)))
+    if (!ValueAnimator.areAnimatorsEnabled()) return
     // The giant number slides across from the right and off the left (text-album-transitions).
     BoxWithConstraints(Modifier.fillMaxWidth().align(Alignment.Center).padding(top = 120.dp)) {
         val w = constraints.maxWidth.toFloat()
@@ -412,6 +410,7 @@ private fun BoxScope.MinutesPage(minutes: Long, nf: NumberFormat) {
 @Composable
 private fun BoxScope.SongsGridPage(count: Int, arts: List<String>, nf: NumberFormat) {
     Headline("${nf.format(count)} songs\nmade up your\nsoundtrack.")
+    if (arts.isEmpty()) return
     // Rows of covers drifting sideways in opposite directions (top-song-zoom opening).
     Column(Modifier.align(Alignment.BottomStart).padding(bottom = 80.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val drift by rememberInfiniteTransition(label = "rows").animateFloat(
@@ -546,7 +545,7 @@ private fun BoxScope.AlbumOrbitPage(arts: List<String?>) {
 @Composable
 private fun BoxScope.SummaryPage(s: WrappedState, nf: NumberFormat, manager: WrappedManager) {
     Column(Modifier.align(Alignment.TopStart).padding(start = 20.dp, end = 20.dp, top = 64.dp)) {
-        Rise(100) { Text("Your Replay", style = HeadlineStyle) }
+        Rise(100) { Text(stringResource(R.string.recap_summary_title), style = HeadlineStyle) }
         Spacer(Modifier.height(20.dp))
         val rows = listOf(
             "Minutes" to nf.format(s.totalMinutes),
@@ -564,19 +563,18 @@ private fun BoxScope.SummaryPage(s: WrappedState, nf: NumberFormat, manager: Wra
         }
     }
     val creation = s.playlistCreationState
-    val imageName = remember { if (kotlin.random.Random.nextBoolean()) "convx_wrapped_v1" else "convx_wrapped_v2" }
     Box(
         Modifier
             .align(Alignment.BottomCenter)
             .padding(bottom = 210.dp)
             .clip(CircleShape)
             .background(Color.White)
-            .clickable(enabled = creation == PlaylistCreationState.Idle) { manager.createPlaylist(imageName) }
+            .clickable(enabled = creation == PlaylistCreationState.Idle) { manager.createPlaylist() }
             .padding(horizontal = 22.dp, vertical = 12.dp),
     ) {
         Text(
             when (creation) {
-                is PlaylistCreationState.Idle -> "Add Replay Playlist"
+                is PlaylistCreationState.Idle -> stringResource(R.string.recap_add_playlist)
                 is PlaylistCreationState.Creating -> "Adding…"
                 is PlaylistCreationState.Success -> "Added to Library"
             },

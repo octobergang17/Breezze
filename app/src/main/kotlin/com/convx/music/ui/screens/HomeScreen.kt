@@ -333,7 +333,8 @@ fun HomeScreen(
 
     val shouldShowWrappedCard = homeState.showWrappedCard
     val wrappedState by viewModel.wrappedManager.state.collectAsStateWithLifecycle()
-    val isWrappedDataReady = wrappedState.isDataReady
+    val isWrappedDataReady = wrappedState.isDataReady || wrappedState.loadFailed
+    val recapYear = wrappedState.year
 
     val isLoggedIn = remember(innerTubeCookie) {
         "SAPISID" in parseCookieString(innerTubeCookie)
@@ -615,7 +616,7 @@ fun HomeScreen(
                                             .fillMaxWidth(),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (isWrappedDataReady) {
+                                        if (isWrappedDataReady && recapYear != null) {
                                             val bbhFont = try {
                                                 FontFamily(Font(R.font.bbh_bartle_regular))
                                             } catch (e: Exception) {
@@ -627,7 +628,7 @@ fun HomeScreen(
                                                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
                                             ) {
                                                 Text(
-                                                    text = stringResource(R.string.wrapped_ready_title),
+                                                    text = stringResource(R.string.recap_year_title, recapYear),
                                                     style = AppTheme.typography.headlineLarge.copy(
                                                         fontFamily = bbhFont,
                                                         textAlign = TextAlign.Center
@@ -635,7 +636,7 @@ fun HomeScreen(
                                                 )
                                                 Spacer(modifier = Modifier.height(8.dp))
                                                 Text(
-                                                    text = stringResource(R.string.wrapped_ready_subtitle),
+                                                    text = stringResource(R.string.recap_home_subtitle),
                                                     style = AppTheme.typography.bodyLarge.copy(
                                                         textAlign = TextAlign.Center
                                                     )
