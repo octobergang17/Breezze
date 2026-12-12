@@ -189,6 +189,7 @@ def main():
         "clients/kmp/androidHost/src/main/res/mipmap-nodpi/breezze_app_icon.png": app_icon_png,
         "clients/kmp/desktopHost/src/main/resources/breezze-app-icon-1024.png": app_icon_png,
         "clients/kmp/iosHost/Assets.xcassets/AppIcon.appiconset/breezze-app-icon-1024.png": app_icon_png,
+        "clients/kmp/iosHost/Assets.xcassets/BreezzeLaunchMark.imageset/breezze-symbol-white.svg": white_symbol_svg,
         "core/design-system/src/commonMain/composeResources/drawable/breezze_logo_white.png": white_wordmark_png,
         "upstream/bit_chord/Banner.png": brand_preview_png,
         "upstream/bit_chord/Logo.png": app_icon_png,

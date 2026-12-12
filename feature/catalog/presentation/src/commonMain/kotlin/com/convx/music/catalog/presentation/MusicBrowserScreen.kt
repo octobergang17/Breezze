@@ -68,7 +68,7 @@ fun MusicBrowserScreen(
     crossfadeAvailable: Boolean = false,
     equalizerAvailable: Boolean = false,
     onSleepTimerRequested: () -> Unit = {},
-    onSignInRequested: () -> Unit = {},
+    onSignInRequested: (() -> Unit)? = null,
     portableStore: com.convx.music.library.PortablePlaylistStore? = null,
     portableRepository: com.convx.music.library.PlaylistRepository? = null,
     portableFiles: PortablePlaylistFileActions? = null,
@@ -90,15 +90,18 @@ fun MusicBrowserScreen(
     var showFullPlayer by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
     var showPortableLibrary by remember { mutableStateOf(false) }
-    DisposableEffect(catalog, libraryActions, playlistActions, playbackSettingsStateHolder) {
+    DisposableEffect(catalog, libraryActions, playlistActions) {
         onDispose {
             catalog.close()
             libraryActions.close()
             playlistActions.close()
-            playbackSettingsStateHolder.close()
         }
     }
-    LaunchedEffect(catalog) { catalog.loadHome() }
+    LaunchedEffect(catalog, isSignedIn) { catalog.loadHome(includeRecentActivity = isSignedIn) }
+    fun openLibrary(collection: CatalogLibraryCollection) {
+        if (isSignedIn) catalog.loadLibrary(collection) else onSignInRequested?.invoke()
+    }
+
     ProvideIosTheme(colors = darkIosColors(), typography = iosTypography()) {
         Box(modifier.fillMaxSize().background(ConvxDesignTokens.Colors.Background).layerBackdrop(playerBackdrop)) {
         state.homeBackgroundArtworkUrl?.takeIf(String::isNotBlank)?.let { HomeArtworkBackdrop(it) }
@@ -147,19 +150,23 @@ fun MusicBrowserScreen(
                 }
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                BrowserDestination("Home", pageState.pageTitle == "Listen Now" && !pageState.canGoBack) { catalog.loadHome() }
-                BrowserDestination("Library", pageState.pageTitle == "Recent activity" && !pageState.canGoBack) {
-                    catalog.loadLibrary(CatalogLibraryCollection.RECENT_ACTIVITY)
+                BrowserDestination("Home", pageState.pageTitle == "Listen Now" && !pageState.canGoBack) {
+                    catalog.loadHome(includeRecentActivity = isSignedIn)
                 }
-                BrowserDestination("Playlists", pageState.pageTitle == "Playlists" && !pageState.canGoBack) {
-                    catalog.loadLibrary(CatalogLibraryCollection.PLAYLISTS)
-                }
-                BrowserDestination("Songs", pageState.pageTitle == "Liked songs" && !pageState.canGoBack) {
-                    catalog.loadLibrary(CatalogLibraryCollection.LIKED_TRACKS)
+                if (isSignedIn || onSignInRequested != null) {
+                    BrowserDestination("Library", pageState.pageTitle == "Recent activity" && !pageState.canGoBack) {
+                        openLibrary(CatalogLibraryCollection.RECENT_ACTIVITY)
+                    }
+                    BrowserDestination("Playlists", pageState.pageTitle == "Playlists" && !pageState.canGoBack) {
+                        openLibrary(CatalogLibraryCollection.PLAYLISTS)
+                    }
+                    BrowserDestination("Songs", pageState.pageTitle == "Liked songs" && !pageState.canGoBack) {
+                        openLibrary(CatalogLibraryCollection.LIKED_TRACKS)
+                    }
                 }
             }
             if (!pageState.canGoBack && onOfflineRequested != null) {
-                IosText("Offline audio", color = IosTheme.colors.accent,
+                IosText("Offline media", color = IosTheme.colors.accent,
                     modifier = Modifier.clickable(onClick = onOfflineRequested).padding(vertical = 4.dp))
             }
             if (portableStore != null && portableRepository != null && !pageState.canGoBack) {
@@ -220,7 +227,12 @@ fun MusicBrowserScreen(
             LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 pageState.sections.forEach { section ->
                     item(key = section.id) {
-                        IosText(section.title, style = IosTheme.typography.title2, color = IosTheme.colors.label)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IosText(section.title, style = IosTheme.typography.title2, color = IosTheme.colors.label)
+                            section.subtitle?.takeIf(String::isNotBlank)?.let { subtitle ->
+                                IosText(subtitle, color = IosTheme.colors.secondaryLabel)
+                            }
+                        }
                     }
                     items(section.entries, key = { "${section.id}:${it.id.value}" }) { entry ->
                         CatalogEntryRow(
@@ -230,9 +242,7 @@ fun MusicBrowserScreen(
                             isLibraryActionPending = (entry as? CatalogEntry.Track)?.let(libraryActions::isPending) ?: false,
                             onSignInRequested = onSignInRequested,
                             onLibraryAction = { track, isSaved -> libraryActions.setSaved(track, isSaved) },
-                            onAddToPlaylist = { track ->
-                                if (isSignedIn) playlistActions.openPicker(track) else onSignInRequested()
-                            },
+                            onAddToPlaylist = playlistActions::openPicker,
                         ) {
                             if (entry is CatalogEntry.Track) {
                                 if (entry.isPlayable) {
@@ -590,7 +600,7 @@ private fun CatalogEntryRow(
     isSignedIn: Boolean,
     isSaved: Boolean,
     isLibraryActionPending: Boolean,
-    onSignInRequested: () -> Unit,
+    onSignInRequested: (() -> Unit)?,
     onLibraryAction: (CatalogEntry.Track, Boolean) -> Unit,
     onAddToPlaylist: (CatalogEntry.Track) -> Unit,
     onClick: (CatalogEntry) -> Unit,
@@ -629,7 +639,7 @@ private fun CatalogEntryRow(
             if (detail.isNotBlank()) IosText(detail, color = IosTheme.colors.secondaryLabel)
         }
         (entry as? CatalogEntry.Track)
-            ?.takeIf { it.id.providerId == YOUTUBE_MUSIC_PROVIDER }
+            ?.takeIf { it.id.providerId == YOUTUBE_MUSIC_PROVIDER && (isSignedIn || onSignInRequested != null) }
             ?.let { track ->
             IosText(
                 text = when {
@@ -640,14 +650,14 @@ private fun CatalogEntryRow(
                 },
                 color = IosTheme.colors.accent,
                 modifier = Modifier.clickable(enabled = !isLibraryActionPending) {
-                    if (isSignedIn) onLibraryAction(track, !isSaved) else onSignInRequested()
+                    if (isSignedIn) onLibraryAction(track, !isSaved) else onSignInRequested?.invoke()
                 },
             )
             IosText(
                 text = "Add",
                 color = IosTheme.colors.accent,
                 modifier = Modifier.clickable {
-                    if (isSignedIn) onAddToPlaylist(track) else onSignInRequested()
+                    if (isSignedIn) onAddToPlaylist(track) else onSignInRequested?.invoke()
                 },
             )
             }
