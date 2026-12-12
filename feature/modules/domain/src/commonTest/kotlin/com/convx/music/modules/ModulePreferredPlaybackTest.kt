@@ -90,6 +90,49 @@ class ModulePreferredPlaybackTest {
         assertEquals(listOf("slow", "fast"), scripts.calls.filter { it.first == "searchTracks" }.map { quality(it.second) })
     }
 
+    @Test fun stalledExplicitModuleReturnsFailureWithoutSubstitutionAndCanBeRetried() = runTest {
+        val transport = FixtureTransport().apply {
+            respond(source, """{"category:modules":[{"id":"m","name":"Module","download":"main.js"}]}""")
+            respond("https://source.example/main.js", "source")
+        }
+        var stalled = true
+        val scripts = FixtureScripts().apply {
+            responseFor = { _, _ ->
+                if (stalled) delay(60_000L)
+                """{"streamUrl":"https://cdn.example/audio","mimeType":"audio/flac"}"""
+            }
+        }
+        val repository = ModuleRepository(ModuleClient(transport, scripts), FixtureStore())
+        repository.addSource(source)
+        val key = repository.preferences.value.key(repository.preferences.value.modules.single())
+        repository.setEnabled(key, true)
+        var fallbackCalls = 0
+        val resolver = ModuleAudioStreamResolver(repository, object : AudioStreamResolver {
+            override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
+                fallbackCalls++
+                return Result.success(PlaybackAudioStream("https://other.example/audio", "audio/mp4", null, 0))
+            }
+        })
+        val explicit = ModuleTrack(key, "Module", ModuleSearchResult(id = "song")).playbackRequest()
+        val failed = resolver.resolve(explicit)
+        assertTrue(failed.isFailure)
+        assertEquals("The selected module did not resolve playback in time", failed.exceptionOrNull()?.message)
+        assertEquals(15_000L, testScheduler.currentTime)
+        assertEquals(0, fallbackCalls)
+
+        // Caller cancellation is not converted into a playback failure or swallowed.
+        assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> {
+            kotlinx.coroutines.withTimeout(100L) { resolver.resolve(explicit) }
+        }
+        assertEquals(15_100L, testScheduler.currentTime)
+        assertEquals(0, fallbackCalls)
+
+        // A timed-out or cancelled resolution must release the repository mutex.
+        stalled = false
+        assertEquals("https://cdn.example/audio", resolver.resolve(explicit).getOrThrow().url)
+        assertEquals(0, fallbackCalls)
+    }
+
     @Test fun incompatiblePreferredFormatFallsBackWithoutChangingRecordingIdentity() = runTest {
         val transport = FixtureTransport().apply {
             respond(source, """{"category:modules":[{"id":"m","name":"Module","download":"main.js"}]}""")
