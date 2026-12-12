@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.URI
 import java.util.Properties
 
 val localProperties = Properties()
@@ -40,6 +41,23 @@ android {
         versionCode = appVersionCode * 10_000 + if (nightlyRunForVersion == 0) 9_999 else nightlyRunForVersion
         versionName = appVersionName
         buildConfigField("Boolean", "GITHUB_UPDATER_ENABLED", (project.findProperty("githubUpdater") == "true").toString())
+
+        // Public endpoints for Breezze-operated services. Empty builds allow self-hosted servers.
+        mapOf(
+            "BREEZZE_PARTY_SERVER_URL" to "https",
+            "BREEZZE_LISTEN_TOGETHER_SERVER_URL" to "wss",
+        ).forEach { (name, scheme) ->
+            val url = (localProperties.getProperty(name) ?: providers.environmentVariable(name).orNull).orEmpty().trim()
+            require(url.none { it.isISOControl() || it == '"' || it == '\\' }) { "Invalid $name" }
+            if (url.isNotEmpty()) {
+                val endpoint = runCatching { URI(url) }.getOrNull()
+                require(endpoint != null && endpoint.scheme.equals(scheme, ignoreCase = true) &&
+                    endpoint.host != null && endpoint.port in -1..65_535 && endpoint.port != 0 &&
+                    endpoint.rawUserInfo == null && endpoint.rawQuery == null && endpoint.rawFragment == null
+                ) { "$name must be a public $scheme base URL without credentials, query or fragment" }
+            }
+            buildConfigField("String", name, "\"$url\"")
+        }
 
         testInstrumentationRunner = providers.gradleProperty("convxTestRunner")
             .orElse("androidx.test.runner.AndroidJUnitRunner").get()

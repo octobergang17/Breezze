@@ -1,18 +1,30 @@
 export const CODE_LENGTH = 6;
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const DONOR_ENDPOINTS = new Set([
+  'api.bitchord.kushagrasingh.in',
+  'bitchord-listen-together.onrender.com',
+  'convx-sync.cosmictaser-dev.workers.dev',
+  'devilmi-vivi-music-listen-together.hf.space',
+  'vivimusic-listen-together.onrender.com',
+]);
+
 /** Letters and digits only, upper case; null unless it's six of them. */
 export function cleanCode(raw: string): string | null {
   const cleaned = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   return cleaned.length === CODE_LENGTH ? cleaned : null;
 }
 
-/** A party endpoint must be a plain HTTP(S) base URL, without embedded credentials. */
+/** Party endpoints use HTTPS, with HTTP allowed for local development. */
 export function sanitizeServerUrl(raw: string | null | undefined): string | null {
   const trimmed = raw?.trim();
   if (!trimmed || /^[\/]/.test(trimmed) || /[\s\\?#]/.test(trimmed)) return null;
   const withScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   const url = shareableHttpUrl(withScheme);
-  return url ? url.href.replace(/\/+$/, '') : null;
+  if (!url || url.port === '0') return null;
+  const host = url.hostname.replace(/\.$/, '');
+  if (DONOR_ENDPOINTS.has(host) || (url.protocol === 'http:' && !LOCAL_HOSTS.has(host))) return null;
+  return url.href.replace(/\/+$/, '');
 }
 
 /** Only an omitted server may use the configured default. */
@@ -31,7 +43,7 @@ export function parseInvite(value: string): { code: string; serverUrl: string | 
   const server = sanitizeServerUrl(rawServer);
   if (url.username || url.password || url.searchParams.getAll('server').length > 1 ||
       (rawServer !== null && server === null)) return null;
-  if (url.protocol === 'bitchord:' && url.host.toLowerCase() === 'party') {
+  if ((url.protocol === 'breezze:' || url.protocol === 'bitchord:') && url.host.toLowerCase() === 'party') {
     const code = cleanCode(url.pathname.replace(/^\/+|\/+$/g, '') || url.searchParams.get('code') || '');
     return code ? { code, serverUrl: server } : null;
   }

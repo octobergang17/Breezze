@@ -115,6 +115,7 @@ describe('invites', () => {
   it('reads both link shapes and normalises the code', () => {
     expect(parseInvite('https://bitchord.kushagrasingh.in/invite/ab12cd')).toEqual({ code: 'AB12CD', serverUrl: null });
     expect(parseInvite('bitchord://party/AB12CD?server=jam.example.com')).toEqual({ code: 'AB12CD', serverUrl: 'https://jam.example.com' });
+    expect(parseInvite('breezze://party/AB12CD?server=jam.example.com')).toEqual({ code: 'AB12CD', serverUrl: 'https://jam.example.com' });
     expect(parseInvite('https://example.com/nope')).toBeNull();
     expect(cleanCode(' ab-12 cd ')).toBe('AB12CD');
   });
@@ -143,7 +144,9 @@ describe('party server validation', () => {
     'ftp://jam.example.com', 'https://user:secret@jam.example.com',
     'https://jam.example.com?token=private', 'https://jam.example.com#fragment',
     '//jam.example.com', 'https://jam.example.com\\other',
-    'https://jam.example.com/a b', 'https://', '',
+    'https://jam.example.com/a b', 'https://', '', 'https://jam.example.com:0',
+    'http://jam.example.com', 'https://api.bitchord.kushagrasingh.in.',
+    'https://convx-sync.cosmictaser-dev.workers.dev',
   ])('rejects invalid server %s without falling back', (server) => {
     expect(sanitizeServerUrl(server)).toBeNull();
     expect(selectPartyServer(server, 'https://default.example')).toBeNull();

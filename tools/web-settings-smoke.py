@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import time
+from urllib.parse import urlencode
 from urllib.request import urlopen
 from urllib.error import URLError
 from uuid import UUID
@@ -114,6 +115,54 @@ def check_presence_consent(browser, legacy_id=None):
         assert first.evaluate(read_stored_id) == document_id
         assert sum(request["open"] for request in requests) == opens_before_reload
         assert {request["id"] for request in requests} == {document_id}, requests
+    finally:
+        context.close()
+
+
+def check_custom_party_invite(browser):
+    context = browser.new_context(service_workers="block")
+    try:
+        contacted = []
+        backend = "https://rooms.example"
+
+        def route_request(route):
+            url = route.request.url
+            if url.startswith(BASE + "/"):
+                route.continue_()
+            elif url.startswith(backend + "/"):
+                contacted.append(url)
+                route.fulfill(
+                    status=204 if route.request.method == "OPTIONS" else 200,
+                    json=None if route.request.method == "OPTIONS" else {
+                        "code": "AB12CD", "hostName": "Invite test host", "memberCount": 1,
+                        "maxMembers": 5, "isFull": False, "members": [],
+                    },
+                    headers={
+                        "access-control-allow-origin": BASE,
+                        "access-control-allow-methods": "GET",
+                        "access-control-allow-headers": "content-type",
+                    },
+                )
+            else:
+                route.abort()
+
+        context.route("**/*", route_request)
+        page = context.new_page()
+        query = urlencode({"server": backend})
+        page.goto(f"{BASE}/invite/AB12CD?{query}", wait_until="domcontentloaded")
+        confirmation = page.get_by_role("button", name="Continue to party")
+        expect(confirmation).to_be_visible()
+        expect(page.get_by_text(backend, exact=True)).to_be_visible()
+        assert not contacted, "a custom server was contacted before consent"
+        confirmation.click()
+        expect(page.get_by_text("Invite test host’s party", exact=False)).to_be_visible()
+        assert contacted and set(contacted) == {f"{backend}/api/parties/AB12CD/preview"}
+        expect(page.get_by_role("button", name="Tap to Join")).to_be_disabled()
+
+        query = urlencode({"server": "http://rooms.example"})
+        page.goto(f"{BASE}/invite/AB12CD?{query}", wait_until="domcontentloaded")
+        expect(page.get_by_role("alert").get_by_text("This invitation contains an invalid party server.", exact=False)).to_be_visible()
+        assert set(contacted) == {f"{backend}/api/parties/AB12CD/preview"}
     finally:
         context.close()
 
@@ -326,6 +375,8 @@ with sync_playwright() as p:
     expect(page.get_by_text("No offline media yet.", exact=True)).to_be_visible()
     context.set_offline(False)
     context.close()
+    check_custom_party_invite(browser)
+    print("Chromium: Breezze confirms custom invitation endpoints before requesting the party preview")
     browser.close()
 print("Chromium: Breezze Home ambient appearance, settings, and offline audio/video playback passed")
 
