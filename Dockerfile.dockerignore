@@ -16,15 +16,6 @@ upstream/bit_chord/web/desktop
 !NOTICE
 !upstream/bit_chord/LICENSE
 !deploy/
-!LICENSE
-!NOTICE
-!upstream/bit_chord/LICENSE
 !deploy/web-preview/
-!LICENSE
-!NOTICE
-!upstream/bit_chord/LICENSE
 !deploy/web-preview/nginx.conf
-!LICENSE
-!NOTICE
-!upstream/bit_chord/LICENSE
 !deploy/web-preview/start.sh
