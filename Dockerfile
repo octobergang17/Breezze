@@ -17,7 +17,7 @@ RUN apk add --no-cache apache2-utils
 COPY --from=web --chown=101:101 /web/app/dist/ /usr/share/nginx/html/
 COPY --chmod=0644 LICENSE NOTICE /usr/share/nginx/html/licenses/
 COPY --chmod=0644 upstream/bit_chord/LICENSE /usr/share/nginx/html/licenses/BitChord.txt
-COPY deploy/web-preview/nginx.conf /etc/breezze-preview.conf
+COPY --chmod=0444 deploy/web-preview/nginx.conf /etc/breezze-preview.conf
 COPY --chmod=0555 deploy/web-preview/start.sh /usr/local/bin/start-breezze-preview
 USER 101
 ENV PORT=8080

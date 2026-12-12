@@ -24,7 +24,7 @@ container=$(docker run --detach --read-only --tmpfs /tmp --cap-drop=ALL \
     --publish 127.0.0.1::8080 --env BREEZZE_STAGING_PASSWORD "$image")
 address=$(docker port "$container" 8080/tcp)
 base=http://$address
-if ! curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 --max-time 3 "$base/health" | grep -Fxq ok; then
+if ! curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 "$base/health" | grep -Fxq ok; then
     docker logs "$container"
     exit 1
 fi
