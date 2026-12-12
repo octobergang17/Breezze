@@ -1,6 +1,7 @@
 """Audit original source inventory against Breezze's pinned imported snapshots."""
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 BASELINE = "1411cd2d65d9a6e8330819b7ae16863bfe7ee147"
 # Unreferenced copies of one artwork development screenshot.
@@ -128,6 +129,30 @@ def main():
             failed = True
     if any(p.startswith("services/ytmusicapi_gateway/") for p in after):
         print("LEGACY ROOT GATEWAY PRESENT")
+        failed = True
+    # The Android launch vector must use the exact original paths with a uniform,
+    # centered transform inside the platform splash icon's safe bounds.
+    android = "{http://schemas.android.com/apk/res/android}"
+    svg = ET.parse("public/brand/breezze-symbol-white.svg").getroot()
+    vector = ET.parse("app/src/main/res/drawable/breezze_launch_mark.xml").getroot()
+    group = vector.find("group")
+    if (group is None or
+        [p.get(android + "pathData") for p in vector.iter("path")] !=
+        [p.get("d") for p in svg.iter("{http://www.w3.org/2000/svg}path")] or
+        any(p.get(android + "fillColor") != "#FFFFFFFF" or p.get(android + "fillType") != "evenOdd"
+            for p in vector.iter("path")) or
+        any(group.get(android + k) != v for k, v in {
+            "scaleX": "0.295", "scaleY": "0.295", "translateX": "111.255", "translateY": "90.4575"
+        }.items()) or
+        any(vector.get(android + k) != "288" for k in ("viewportWidth", "viewportHeight"))):
+        print("ANDROID LAUNCH MARK MISMATCH")
+        failed = True
+    styles = ET.parse("app/src/main/res/values/styles.xml").getroot()
+    starting = styles.find("./style[@name='Theme.Convx.Starting']")
+    if (starting is None or
+        starting.findtext("./item[@name='windowSplashScreenBackground']") != "#000000" or
+        starting.findtext("./item[@name='windowSplashScreenAnimatedIcon']") != "@drawable/breezze_launch_mark"):
+        print("ANDROID LAUNCH THEME MISMATCH")
         failed = True
     # Pin the official originals and copies used by product surfaces.
     app_icon_svg = "f03421141c8486a190a93021d6e594d053dce147"
