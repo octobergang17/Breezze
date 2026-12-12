@@ -1,0 +1,38 @@
+name: Breezze protected web container
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/protected-web-container.yml'
+      - 'Dockerfile*'
+      - 'deploy/web-preview/**'
+      - 'tools/check-protected-web-container.sh'
+      - 'upstream/bit_chord/web/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/protected-web-container.yml'
+      - 'Dockerfile*'
+      - 'deploy/web-preview/**'
+      - 'tools/check-protected-web-container.sh'
+      - 'upstream/bit_chord/web/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  protected-web-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the current Breezze web and companion distribution
+        run: |
+          docker build --tag "breezze-protected-web:$GITHUB_SHA" \
+            --build-arg VITE_BREEZZE_WEB_ORIGIN=https://preview.example.test \
+            --build-arg VITE_PARTY_SERVER_URL=https://listen.example.test .
+      - name: Verify authenticated delivery and route boundaries
+        run: bash tools/check-protected-web-container.sh "breezze-protected-web:$GITHUB_SHA"
