@@ -52,10 +52,12 @@ RETIRED_FONT_ASSETS = {
     "core/design-system/src/commonMain/composeResources/font/chillax_semibold.otf",
 }
 
-# Playback adapters that lack a supported entitlement path, and their dedicated UI and test.
+# Retired runtime paths include unapproved playback, their UI and tests, and obsolete Recap sources.
 # Source and attribution remain available at BASELINE.
-RETIRED_PROVIDER_SOURCES = {
+RETIRED_RUNTIME_SOURCES = {
     "app/src/main/kotlin/com/convx/music/ui/screens/settings/JioSettings.kt",
+    "app/src/main/kotlin/com/convx/music/ui/screens/wrapped/WrappedAudioService.kt",
+    "app/src/main/kotlin/com/convx/music/ui/screens/wrapped/WrappedConstants.kt",
     "app/src/main/kotlin/com/convx/music/utils/tidal/TidalService.kt",
     "app/src/test/java/com/convx/music/utils/tidal/TidalServiceTest.kt",
     "integrations/src/main/kotlin/com/music/jiosaavn/SaavnService.kt",
@@ -102,7 +104,7 @@ def main():
                 is_duplicate = after.get(retired_drawables.get(target)) == value
                 is_retired_convx_asset = prefix == "upstream/convx/" and (
                     is_example or is_empty_asset or is_duplicate or target in RETIRED_BRAND_ALIASES
-                    or target in RETIRED_PROVIDER_SOURCES
+                    or target in RETIRED_RUNTIME_SOURCES
                 )
                 if target in RETIRED_FONT_ASSETS or is_retired_convx_asset:
                     retired.append(target)
@@ -113,14 +115,14 @@ def main():
         print(f"{prefix}: {len(original) - len(missing) - len(modified) - len(retired)} unchanged, "
               f"{len(modified)} adapted, {len(retired)} retired, {len(missing)} missing")
         for path in retired:
-            kind = "SOURCE" if path in RETIRED_PROVIDER_SOURCES else "ASSET"
+            kind = "SOURCE" if path in RETIRED_RUNTIME_SOURCES else "ASSET"
             print(f"RETIRED {kind} {path}")
         for path in modified:
             print(f"ADAPTED {path}")
         for path in missing:
             print(f"MISSING {path}")
         failed |= bool(missing)
-    for path in sorted(RETIRED_PROVIDER_SOURCES.intersection(after)):
+    for path in sorted(RETIRED_RUNTIME_SOURCES.intersection(after)):
         print(f"RETIRED PROVIDER SOURCE PRESENT {path}")
         failed = True
     # The original BitChord models must remain byte-identical at the active source paths.
