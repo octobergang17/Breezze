@@ -41,8 +41,11 @@ suspend fun Result<PlaylistPage>.completedPlaylist(): Result<PlaylistPage> = run
     )
 }
 
+suspend fun Result<LibraryPage>.completedLibrary(): Result<LibraryPage> =
+    completedLibrary { YouTube.libraryContinuation(it) }
+
 suspend fun Result<LibraryPage>.completedLibrary(
-    loadContinuation: suspend (String) -> Result<LibraryContinuationPage> = YouTube::libraryContinuation,
+    loadContinuation: suspend (String) -> Result<LibraryContinuationPage>,
 ): Result<LibraryPage> = runCatching {
     val page = getOrThrow()
     val items = page.items.toMutableList()
