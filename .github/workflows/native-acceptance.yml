@@ -107,6 +107,8 @@ jobs:
         with:
           name: breezze-android-schema-tests
           path: ${{ runner.temp }}/breezze-schema-apk
+      - name: Test recording transfer recovery
+        run: python3 tools/test-pull-android-launch-recording.py
       - name: Prepare video verification tools
         run: |
           set -euo pipefail
@@ -173,6 +175,7 @@ jobs:
             local name=$1 activity=$2 recording
             shift 2
             adb shell am force-stop "$package"
+            adb shell rm -f "/sdcard/breezze-$name.mp4"
             adb shell screenrecord --bit-rate 4000000 --time-limit 20 "/sdcard/breezze-$name.mp4" &
             recording=$!
             sleep 1
@@ -180,7 +183,7 @@ jobs:
             grep -Fx 'Status: ok' "$diag/$name-start.txt"
             grep -E '^TotalTime: [0-9]+$' "$diag/$name-start.txt"
             wait "$recording"
-            adb pull "/sdcard/breezze-$name.mp4" "$diag/$name.mp4"
+            python3 tools/pull-android-launch-recording.py "/sdcard/breezze-$name.mp4" "$diag/$name.mp4"
             adb exec-out screencap -p > "$diag/$name-after-launch.png"
             adb shell dumpsys activity activities > "$diag/$name-activities.txt"
             grep -E 'topResumedActivity|mResumedActivity' "$diag/$name-activities.txt" \
