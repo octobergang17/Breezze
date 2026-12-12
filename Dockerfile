@@ -14,9 +14,9 @@ RUN node -e 'for (const name of ["VITE_BREEZZE_WEB_ORIGIN", "VITE_PARTY_SERVER_U
 FROM nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
 USER root
 RUN apk add --no-cache apache2-utils
-COPY --from=web /web/app/dist/ /usr/share/nginx/html/
-COPY LICENSE NOTICE /usr/share/nginx/html/licenses/
-COPY upstream/bit_chord/LICENSE /usr/share/nginx/html/licenses/BitChord.txt
+COPY --from=web --chown=101:101 /web/app/dist/ /usr/share/nginx/html/
+COPY --chmod=0644 LICENSE NOTICE /usr/share/nginx/html/licenses/
+COPY --chmod=0644 upstream/bit_chord/LICENSE /usr/share/nginx/html/licenses/BitChord.txt
 COPY deploy/web-preview/nginx.conf /etc/breezze-preview.conf
 COPY --chmod=0555 deploy/web-preview/start.sh /usr/local/bin/start-breezze-preview
 USER 101
