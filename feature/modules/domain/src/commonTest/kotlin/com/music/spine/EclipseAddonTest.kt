@@ -2,6 +2,7 @@ package com.music.spine
 
 import kotlinx.serialization.json.Json
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.Test
@@ -29,6 +30,18 @@ class EclipseAddonTest {
         assertEquals("dash", stream.streamType)
         assertEquals("flac", stream.track?.codec)
         assertEquals(24, stream.track?.bitDepth)
+    }
+
+    @Test fun streamGrantMustReferToTheRequestedRecordingWhenAnIdIsReported() {
+        val url = "https://cdn.example/audio"
+        val current = EclipseAddon.parseStream(json, "42", """{"url":"$url","trackId":42,"track":{"id":"42"}}""")
+        assertEquals(url, current.streamUrl)
+        assertFailsWith<IllegalArgumentException> {
+            EclipseAddon.parseStream(json, "42", """{"url":"$url","track":{"id":"43"}}""")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            EclipseAddon.parseStream(json, "42", """{"url":"$url","trackId":43,"track":{"id":"42"}}""")
+        }
     }
 
     @Test

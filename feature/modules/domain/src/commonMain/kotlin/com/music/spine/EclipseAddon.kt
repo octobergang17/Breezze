@@ -122,6 +122,9 @@ object EclipseAddon {
         val encrypted = (s.encrypted as? JsonPrimitive)?.contentOrNull.orEmpty()
         require(encrypted.isBlank() || encrypted.lowercase() in setOf("false", "none", "0")) { "The addon returned an encrypted stream" }
         require(!s.url.isNullOrBlank()) { s.error ?: "The addon returned no playable audio" }
+        val reportedIds = listOf(s.trackId, (s.track as? JsonObject)?.get("id"))
+            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotEmpty) }
+        require(reportedIds.all { it == id }) { "The addon returned a different recording" }
         return ModuleStreamResponse(
             streamUrl = s.url,
             mimeType = s.mimeType,
@@ -177,6 +180,8 @@ object EclipseAddon {
     @Serializable
     internal data class Stream(
         val url: String? = null,
+        val trackId: JsonElement? = null,
+        val track: JsonElement? = null,
         val format: String? = null,
         val quality: String? = null,
         val streamQuality: String? = null,
