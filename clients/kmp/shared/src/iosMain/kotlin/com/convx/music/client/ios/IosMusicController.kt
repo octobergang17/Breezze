@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -14,9 +15,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
@@ -57,7 +60,7 @@ import platform.Foundation.NSHomeDirectory
 
 private val iosHostModule = module {
     single<SecureSessionStore> { IosSecureSessionStore() }
-    single<PlaybackController> {
+    single {
         IosPlaybackController(
             streamResolver = get<AudioStreamResolver>(),
             playbackSettingsRepository = get<PlaybackSettingsRepository>(),
@@ -65,6 +68,7 @@ private val iosHostModule = module {
             trackAnalysisRepository = get<PlaybackTrackAnalysisRepository>(),
         )
     }
+    single<PlaybackController> { get<IosPlaybackController>() }
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -89,9 +93,19 @@ private fun iosPlaybackSettingsDatabasePath() = iosDatabasePath("client-playback
 
 fun iosMusicController() = iosMusicController(runKeychainProbe = false)
 
+interface IosContentReadyListener {
+    fun onContentReady()
+}
+
+fun iosMusicControllerWithContentReady(listener: IosContentReadyListener) =
+    iosMusicController(runKeychainProbe = false, contentReadyListener = listener)
+
 fun iosMusicControllerWithKeychainProbe() = iosMusicController(runKeychainProbe = true)
 
-private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewController {
+private fun iosMusicController(
+    runKeychainProbe: Boolean,
+    contentReadyListener: IosContentReadyListener? = null,
+) = ComposeUIViewController {
     val offlineAudio = remember { IosOfflineAudio(iosDatabasePath("offline-audio")) }
     val moduleEnvironment = remember { ModuleEnvironment(IosModuleStore()) }
     val webPoTokenProvider = remember { IosWebPoTokenProvider() }
@@ -124,7 +138,7 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
             com.convx.music.client.watch.watchCompanionModule(),
         )
     }) {
-        val playbackController = koinInject<PlaybackController>()
+        val playbackController = koinInject<IosPlaybackController>()
         val portableStore = koinInject<com.convx.music.library.PortablePlaylistStore>()
         val portableRepository = koinInject<com.convx.music.library.PlaylistRepository>()
         val watch = koinInject<com.convx.music.client.watch.WatchCompanion>()
@@ -133,10 +147,12 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
             onDispose(connection::close)
         }
         val playback by playbackController.playbackSnapshot.collectAsState()
+        val videoPlayer by playbackController.videoPlayer.collectAsState()
         val sleepTimer = remember(playbackController) { requireNotNull(playbackController.sleepTimer) }
         val sleepTimerState by sleepTimer.state.collectAsState()
         val accountHolder = koinInject<MusicAccountStateHolder>()
         val account by accountHolder.state.collectAsState()
+        val signedInAccount = (account.account as? MusicAccountState.SignedIn)?.account
         var showSignIn by remember { mutableStateOf(false) }
         var showModules by remember { mutableStateOf(false) }
         var showOffline by remember { mutableStateOf(false) }
@@ -204,19 +220,26 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
                     onBack = { showModules = false },
                 )
             } else {
-            MusicBrowserScreen(
-                playbackController = playbackController,
-                crossfadeAvailable = true,
-                equalizerAvailable = true,
-                modifier = contentModifier,
-                isSignedIn = account.account is MusicAccountState.SignedIn,
-                isSleepTimerActive = sleepTimerState.isActive,
-                onSleepTimerRequested = { showSleepTimer = true },
-                onSignInRequested = { showSignIn = true },
-                portableStore = portableStore,
-                portableRepository = portableRepository,
-                onOfflineRequested = { showOffline = true },
-            )
+                Column(contentModifier.fillMaxWidth()) {
+                    videoPlayer?.let { player ->
+                        IosVideoSurface(player, Modifier.fillMaxWidth().height(220.dp))
+                    }
+                    key(signedInAccount?.dataSyncId, signedInAccount?.takeIf { it.dataSyncId.isBlank() }) {
+                        MusicBrowserScreen(
+                            playbackController = playbackController,
+                            crossfadeAvailable = true,
+                            equalizerAvailable = true,
+                            modifier = Modifier.weight(1f),
+                            isSignedIn = signedInAccount != null,
+                            isSleepTimerActive = sleepTimerState.isActive,
+                            onSleepTimerRequested = { showSleepTimer = true },
+                            onSignInRequested = { showSignIn = true },
+                            portableStore = portableStore,
+                            portableRepository = portableRepository,
+                            onOfflineRequested = { showOffline = true },
+                        )
+                    }
+                }
             }
         }
 
@@ -263,6 +286,13 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
                         )
                     }
                 }
+            }
+        }
+
+        LaunchedEffect(contentReadyListener) {
+            if (contentReadyListener != null) {
+                withFrameNanos { }
+                contentReadyListener.onContentReady()
             }
         }
     }
