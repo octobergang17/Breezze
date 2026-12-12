@@ -273,7 +273,7 @@ export async function identifyAddon(raw: string, existing?: AddonConfig): Promis
   try {
     await probe.probeSearch();
     trackLog.d(`addons: ${redact(base)} has no manifest, but /search answered`);
-    return { ...fromManifest({ id: base, name: '', version: '', resources: ['search', 'stream'], settings: [], downloadsAllowed: true, requiresBitChordAuth: false }), bitchordAuth: false };
+    return { ...fromManifest({ id: base, name: '', version: '', resources: ['search', 'stream'], settings: [], downloadsAllowed: false, requiresBitChordAuth: false }), bitchordAuth: false };
   } catch {
     // The manifest's failure says more than the probe's.
   }

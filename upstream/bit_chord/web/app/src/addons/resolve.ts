@@ -72,7 +72,9 @@ function malformed(url: string): boolean {
 }
 
 /** Everything between a URL the addon named and one the player may open (AddonSource.openable). */
-function openable(source: AddonConfig, trackId: string, answer: AddonStream, url: string): ResolvedAddonStream | null {
+function openable(source: AddonConfig, trackId: string, answer: AddonStream, url: string, download: boolean): ResolvedAddonStream | null {
+  const current = addonById(source.id);
+  if (!current?.enabled || current.baseUrl !== source.baseUrl) return null;
   const name = addonName(source);
   if (malformed(url)) {
     trackLog.w(`${name}: malformed URL for ${trackId}; skipping it`);
@@ -90,6 +92,11 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, url
     trackLog.w(`${name}: the stream grant has expired`);
     return null;
   }
+  const row = rows.get(trackKey(source.id, trackId));
+  if (download && (row?.downloadsAllowed === false || answer.downloadsAllowed === false ||
+      answer.transport || /\.(?:m3u8|mpd)$/i.test(new URL(url).pathname))) {
+    return null;
+  }
   const format = formatOf(answer, url);
   const refusal = unplayable(format);
   if (refusal) {
@@ -100,7 +107,7 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, url
     url,
     transport: answer.transport,
     format,
-    durationSec: rows.get(trackKey(source.id, trackId))?.durationSec ?? null,
+    durationSec: row?.durationSec ?? null,
     configId: source.id,
     sourceName: name,
     trackId,
@@ -109,33 +116,39 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, url
 }
 
 /** Resolve through the stream endpoint, or use the row grant from a declared public search-only addon. */
-async function streamOf(source: AddonConfig, trackId: string, stereoOnly = false): Promise<ResolvedAddonStream | null> {
+async function streamOf(
+  source: AddonConfig,
+  trackId: string,
+  { stereoOnly = false, download = false } = {},
+): Promise<ResolvedAddonStream | null> {
   const name = addonName(source);
   const client = clientFor(source);
-  const manifest = await client.manifest().catch(() => null);
+  const manifest = await client.manifest({ fresh: download }).catch(() => null);
+  if (download && !manifest?.downloadsAllowed) return null;
   if (manifest && declares(manifest, 'search') && !declares(manifest, 'stream') && !manifest.requiresBitChordAuth) {
     const row = rows.get(trackKey(source.id, trackId));
     if (!row?.streamURL) return null;
     trackLog.d(`${name}: using the search row's own URL for ${trackId}`);
-    return openable(source, trackId, { ...emptyStream, url: row.streamURL, format: row.format, qualityText: row.format }, row.streamURL);
+    return openable(source, trackId, { ...emptyStream, url: row.streamURL, format: row.format, qualityText: row.format }, row.streamURL, download);
   }
   let answer: AddonStream;
   try {
-    answer = await client.stream(trackId, stereoOnly);
+    answer = await client.stream(trackId, stereoOnly, { fresh: download });
   } catch (error) {
     if (!(error instanceof AddonNotFound)) trackLog.w(`${name}: unable to open the requested stream`);
     return null;
   }
-  if (!answer.url) {
+  if (!answer.url || answer.error) {
     trackLog.w(`${name}: no stream for the requested recording`);
     return null;
   }
-  return openable(source, trackId, answer, answer.url);
+  return openable(source, trackId, answer, answer.url, download);
 }
 
 const emptyStream: AddonStream = {
   url: '',
   reportedTrackIds: [],
+  downloadsAllowed: null,
   expiresAt: null,
   format: '',
   qualityText: '',
@@ -164,7 +177,9 @@ function preferred(matches: AddonTrack[]): AddonTrack[] {
 }
 
 /** One addon's copy of [target], held to the direct-stream bar (SourceResolver.matchAndStream + streamBest). */
-async function matchAndStream(source: AddonConfig, target: MatchTarget, signal?: AbortSignal): Promise<ResolvedAddonStream | null> {
+async function matchAndStream(
+  source: AddonConfig, target: MatchTarget, signal?: AbortSignal, download = false,
+): Promise<ResolvedAddonStream | null> {
   const client = clientFor(source);
   const name = addonName(source);
   // Refreshes the stored policy (auth, quality choices) from the cached manifest, as the phone does per request.
@@ -186,7 +201,7 @@ async function matchAndStream(source: AddonConfig, target: MatchTarget, signal?:
     let floor: ResolvedAddonStream | null = null;
     for (const match of preferred(matches).slice(0, STREAM_ATTEMPTS)) {
       if (signal?.aborted) return null;
-      const stream = await streamOf(source, match.id);
+      const stream = await streamOf(source, match.id, { download });
       if (!stream) continue;
       const served = stream.format;
       if (isLossless(served) === true || statesNothingLossy(served)) {
@@ -212,13 +227,13 @@ async function matchAndStream(source: AddonConfig, target: MatchTarget, signal?:
 export async function addonStreamFor(
   target: MatchTarget,
   signal?: AbortSignal,
-  { exclude = null }: { exclude?: string | null } = {},
+  { exclude = null, download = false }: { exclude?: string | null; download?: boolean } = {},
 ): Promise<ResolvedAddonStream | null> {
   await ensureAddonsLoaded();
   if (!useAddons.getState().playFromAddons || !target.title.trim() || !target.artist?.trim() || !target.durationSec || target.isVideo) return null;
   const sources = activeAddons().filter((source) => source.id !== exclude);
   if (!sources.length) return null;
-  const runs = sources.map((source) => matchAndStream(source, target, signal).catch(() => null));
+  const runs = sources.map((source) => matchAndStream(source, target, signal, download).catch(() => null));
   const answers: (ResolvedAddonStream | null | undefined)[] = sources.map(() => undefined);
   return new Promise((resolve) => {
     const settle = () => {
@@ -242,15 +257,15 @@ export async function addonStreamFor(
 }
 
 /** The stream for an addon row the listener picked (a `src:` key), or null. */
-export async function streamForKey(key: string, opts: { fresh?: boolean } = {}): Promise<ResolvedAddonStream | null> {
+export async function streamForKey(key: string, opts: { fresh?: boolean; download?: boolean } = {}): Promise<ResolvedAddonStream | null> {
   await ensureAddonsLoaded();
   const parsed = parseTrackKey(key);
   const source = parsed && addonById(parsed.configId);
-  if (!parsed || !source) return null;
+  if (!parsed || !source?.enabled) return null;
   if (opts.fresh) clientFor(source).clearCompletedTrackCalls();
   // A stereo row picked by hand stays stereo: no Atmos hint to swap it for the immersive sibling.
   const row = rows.get(key);
-  return streamOf(source, parsed.trackId, !row?.isDolbyAtmos);
+  return streamOf(source, parsed.trackId, { stereoOnly: !row?.isDolbyAtmos, download: opts.download });
 }
 
 /** Rows for the Addons search: every enabled addon at once, each addon's rows in its own order. */

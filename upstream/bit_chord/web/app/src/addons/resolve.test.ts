@@ -7,7 +7,12 @@ vi.mock('@/extension/bridge', () => ({ getBridge: () => ({ call }), waitForBridg
 
 const response = (body: unknown, status = 200) => ({ status, body: JSON.stringify(body), headers: {}, authed: false });
 
-function connect(id: string, resources: string[], stream: () => ReturnType<typeof response>) {
+function connect(
+  id: string,
+  resources: string[],
+  stream: () => ReturnType<typeof response>,
+  downloadPolicy: () => boolean | undefined = () => undefined,
+) {
   const source: AddonConfig = {
     id, label: 'Test addon', baseUrl: `https://addon.example/${id}`, enabled: true,
     qualityOptions: [], pickedQuality: null, bitchordAuth: null,
@@ -16,7 +21,7 @@ function connect(id: string, resources: string[], stream: () => ReturnType<typeo
   call.mockClear();
   call.mockImplementation(async (_method: string, { url }: { url: string }) => {
     const path = new URL(url).pathname;
-    if (path.endsWith('/manifest.json')) return response({ id, resources });
+    if (path.endsWith('/manifest.json')) return response({ id, resources, allowDownloads: downloadPolicy() });
     if (path.endsWith('/search')) {
       return response({ tracks: [{ id: 'recording', title: 'The Song', streamURL: 'https://cdn.example/search-grant.mp3' }] });
     }
@@ -78,4 +83,38 @@ it('tries the next enabled provider after the preferred provider returns a diffe
   await expect(addonStreamFor({ title: 'The Song', artist: 'The Artist', durationSec: 200 })).resolves.toMatchObject({
     configId: 'secondary', trackId: 'recording', url: 'https://cdn.example/secondary.flac',
   });
+});
+
+it('checks the current manifest before downloading and keeps permitted streaming available', async () => {
+  let allowed: boolean | undefined;
+  connect('download-policy', ['search', 'stream'], () => response({ url: 'https://cdn.example/track.mp3' }), () => allowed);
+  const [row] = await searchAddons('The Song');
+  const key = row!.key;
+  await expect(streamForKey(key, { download: true })).resolves.toBeNull();
+  expect(call.mock.calls.some(([, { url }]) => new URL(url).pathname.includes('/stream/'))).toBe(false);
+
+  allowed = true;
+  await expect(streamForKey(key, { download: true })).resolves.toMatchObject({ url: 'https://cdn.example/track.mp3' });
+  allowed = false;
+  await expect(streamForKey(key, { download: true })).resolves.toBeNull();
+  await expect(streamForKey(key)).resolves.toMatchObject({ url: 'https://cdn.example/track.mp3' });
+});
+
+it.each([
+  ['recording restriction', { url: 'https://cdn.example/track.mp3', allowDownloads: false }],
+  ['manifest URL', { url: 'https://cdn.example/track.m3u8' }],
+  ['manifest MIME type', { url: 'https://cdn.example/opaque', mimeType: 'application/dash+xml' }],
+] as const)('filters a download with a %s even when the addon allows downloads', async (name, grant) => {
+  connect(name.replaceAll(' ', '-'), ['search', 'stream'], () => response(grant), () => true);
+  const [row] = await searchAddons('The Song');
+  await expect(streamForKey(row!.key, { download: true })).resolves.toBeNull();
+});
+
+it('refuses a saved row after the listener disables its source', async () => {
+  connect('disabled', ['search', 'stream'], () => response({ url: 'https://cdn.example/track.mp3' }), () => true);
+  const [row] = await searchAddons('The Song');
+  useAddons.setState({ sources: useAddons.getState().sources.map((source) => ({ ...source, enabled: false })) });
+  await expect(streamForKey(row!.key)).resolves.toBeNull();
+  await expect(streamForKey(row!.key, { download: true })).resolves.toBeNull();
+  expect(call.mock.calls.some(([, { url }]) => new URL(url).pathname.includes('/stream/'))).toBe(false);
 });

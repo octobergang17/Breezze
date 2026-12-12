@@ -141,7 +141,8 @@ export class AddonClient {
   }
 
   /** What the addon says it is, or a failure saying why it can't be used. */
-  manifest(): Promise<AddonManifest> {
+  manifest({ fresh = false } = {}): Promise<AddonManifest> {
+    if (fresh) this.manifests.clearCompleted();
     return this.manifests.get(this.baseUrl, async () => {
       let manifest: AddonManifest;
       try {
@@ -181,7 +182,8 @@ export class AddonClient {
   }
 
   /** A playable URL for one of the addon's own ids. [stereoOnly]: a stereo row picked by hand. */
-  async stream(trackId: string, stereoOnly = false): Promise<AddonStream> {
+  async stream(trackId: string, stereoOnly = false, { fresh = false } = {}): Promise<AddonStream> {
+    if (fresh) this.streams.clearCompleted();
     const params = await this.settingsFor(stereoOnly);
     return this.streams.get(keyOf(trackId, JSON.stringify(params)), async () =>
       parseStream(await this.fetchJson(endpoint(this.baseUrl, ['stream', trackId], params))),
