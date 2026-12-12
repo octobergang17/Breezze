@@ -1,11 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { PageHeader } from '@/components/PageHeader';
+import { PrefetchLink } from '@/components/PrefetchLink';
 import { Shelves, TrackShelf } from '@/components/music/ShelfView';
 import { LoadError, LoadMoreError, NeedsExtension } from '@/components/music/States';
 import { useHome, useLibrary, useYouTubeReady } from '@/data/music/queries';
 import type { Track } from '@/data/music/types';
 import { HomeSkeleton } from '@/skeletons/PageSkeletons';
 import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
+import { moods, useDiscoveryPreferences, useDiscoveryProfile, useHasVisitedBreezze, type Selection } from '@/data/music/discoveryPreferences';
+import { DiscoveryWelcome } from './DiscoveryPreferencesPage';
 
 const RECENT_TITLE = 'Recently Played';
 const RECENT_LIMIT = 20;
@@ -23,8 +26,33 @@ function useRecentlyPlayed(): Track[] {
   return first.filter((t) => !seen.has(t.videoId) && seen.add(t.videoId)).slice(0, RECENT_LIMIT);
 }
 
-/** YouTube Music's home feed, as Apple's Home: shelf after shelf, more as you scroll. */
 export default function HomePage() {
+  const scope = useDiscoveryProfile()?.scope ?? null;
+  const preferences = useDiscoveryPreferences(scope);
+  const visited = useHasVisitedBreezze();
+  if (scope === null && !visited) return <HomeSkeleton />;
+  if (scope && (preferences?.status === 'restart' || (!preferences && !visited))) {
+    return <DiscoveryWelcome key={scope} scope={scope} />;
+  }
+  return <HomeFeed selection={preferences?.status === 'complete' ? preferences.selection : undefined} />;
+}
+
+function DiscoveryLinks({ selection }: { selection?: Selection }) {
+  if (!selection?.genre && !selection?.mood) return null;
+  const { genre, mood } = selection;
+  const query = [genre, mood && moods[mood]].filter(Boolean).join(' ');
+  return (
+    <section aria-label="Discover from your preferences" className="mx-(--body-gutter) my-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <PrefetchLink to={`/search?q=${encodeURIComponent(query)}`} className="rounded-pill bg-quaternary px-4 py-2 type-body-emphasized text-primary">
+        Explore {[genre, mood].filter(Boolean).join(' · ')}
+      </PrefetchLink>
+      <PrefetchLink to="/settings/discovery" className="type-callout text-key">Edit discovery preferences</PrefetchLink>
+    </section>
+  );
+}
+
+/** YouTube Music's home feed, as Apple's Home: shelf after shelf, more as you scroll. */
+function HomeFeed({ selection }: { selection?: Selection }) {
   const { missing } = useYouTubeReady();
   const home = useHome();
   const recent = useRecentlyPlayed();
@@ -49,6 +77,7 @@ export default function HomePage() {
     return (
       <>
         <PageHeader title="Home" />
+        <DiscoveryLinks selection={selection} />
         <NeedsExtension />
       </>
     );
@@ -58,6 +87,7 @@ export default function HomePage() {
     return (
       <>
         <PageHeader title="Home" />
+        <DiscoveryLinks selection={selection} />
         <LoadError error={home.error} onRetry={() => void home.refetch()} />
       </>
     );
@@ -71,6 +101,7 @@ export default function HomePage() {
   return (
     <>
       <PageHeader title="Home" />
+      <DiscoveryLinks selection={selection} />
       {recent.length > 0 && <TrackShelf title={RECENT_TITLE} to="/library/recent" tracks={recent} source={RECENT_SOURCE} />}
       <Shelves shelves={shelves} />
       <div ref={sentinel} />
