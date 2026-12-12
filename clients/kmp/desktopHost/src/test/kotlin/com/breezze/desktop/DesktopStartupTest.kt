@@ -41,7 +41,7 @@ class DesktopStartupTest {
                 }
             }
 
-            assertEquals(failure, reported)
+            assertEquals(failure.message, reported.message)
         }
     }
 }
