@@ -36,6 +36,12 @@ targets:
         SWIFT_VERSION: "5.0"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         BREEZZE_COMPILE_SDK: "36"
-        BREEZZE_FRAMEWORK_DIR: "$(SRCROOT)/../shared/build/bin/iosSimulatorArm64/debugFramework"
+        BREEZZE_FRAMEWORK_TARGET: iosSimulatorArm64
+        "BREEZZE_FRAMEWORK_TARGET[sdk=iphoneos*]": iosArm64
+        BREEZZE_FRAMEWORK_VARIANT: debugFramework
+        BREEZZE_FRAMEWORK_DIR: "$(SRCROOT)/../shared/build/bin/$(BREEZZE_FRAMEWORK_TARGET)/$(BREEZZE_FRAMEWORK_VARIANT)"
         FRAMEWORK_SEARCH_PATHS: "$(inherited) $(BREEZZE_FRAMEWORK_DIR)"
         OTHER_LDFLAGS: "$(inherited) -framework ConvxShared"
+      configs:
+        Release:
+          BREEZZE_FRAMEWORK_VARIANT: releaseFramework
