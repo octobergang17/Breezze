@@ -27,12 +27,14 @@ import {
   worthSwapping,
 } from '@/addons/upgrade';
 import { getInnertube, getSignedInnertube } from './innertube';
+import { YOUTUBE_MEDIA_AVAILABLE } from './mediaPolicy';
 import { premiumRouteActive } from './premium';
 import {
   CLIENT_ATTEMPTS,
   usesWebPo,
   excludeClient,
   playerRequest,
+  requireYouTubeMediaAuthorization,
   resolvePlayer,
   UnplayableError,
   type PlayerClientName,
@@ -228,6 +230,7 @@ export class YouTubeEngine {
 
   /** Pays the cold costs before the first tap (InnerTubeXResolver.warm): the session, the player script, BotGuard. */
   async warm(): Promise<void> {
+    if (!YOUTUBE_MEDIA_AVAILABLE) return;
     this.yt ??= await getInnertube();
     await botguard.init().catch((error: unknown) => trackLog.w(`BotGuard warm-up failed: ${String(error)}`));
   }
@@ -247,33 +250,39 @@ export class YouTubeEngine {
     const started = performance.now();
     trackLog.i(`loading at ${startSec.toFixed(1)}s`, videoId);
     try {
-      const player = await this.ensurePlayer();
       // An addon row the listener picked: its own stream, nothing else to fall back to.
       if (isAddonKey(videoId)) {
         const resolved = await timed('addon stream', videoId, () => streamForKey(videoId));
         this.checkCurrent(generation);
         if (!resolved) throw new UnplayableError('The addon has no stream for this track');
-        return await this.startAddonStream(player, videoId, resolved, meta, startSec, autoplay, generation);
+        return await this.startAddonStream(await this.ensurePlayer(), videoId, resolved, meta, startSec, autoplay, generation);
       }
       // A YouTube Music track: its addon copy is looked for from the start
       // (SourceResolver). A track put back on YouTube's own copy isn't.
       const lookup = meta && config.desktop && !youtubeOnly && !isVideo && !isPinned(videoId) ? this.lookUp(meta) : null;
-      const direct = useAddons.getState().directSourceStream && !inParty;
+      const direct = !YOUTUBE_MEDIA_AVAILABLE || (useAddons.getState().directSourceStream && !inParty);
       let addonFailed = false;
       if (lookup && meta && direct) {
         // Direct Source Stream: the addons are waited for, and YouTube is the fallback.
         const resolved = await Promise.race([lookup.promise, sleep(LOOKUP_TIMEOUT_MS).then(() => null)]);
         this.checkCurrent(generation);
         if (resolved) {
-          const fromAddon = await this.playAddon(player, videoId, resolved, meta, startSec, autoplay, generation, started);
+          const fromAddon = await this.playAddon(await this.ensurePlayer(), videoId, resolved, meta, startSec, autoplay, generation, started);
           if (fromAddon) return fromAddon;
           addonFailed = true;
-        } else if (!lookup.settled) {
+        } else if (!lookup.settled && YOUTUBE_MEDIA_AVAILABLE) {
           trackLog.w(`no addon answered within ${LOOKUP_TIMEOUT_MS / 1000}s; starting on YouTube, still looking`, videoId);
         }
       }
       this.proxyMedia = false;
       this.addonPlaying = null;
+      if (!YOUTUBE_MEDIA_AVAILABLE) {
+        await this.player?.unload();
+        this.checkCurrent(generation);
+        requireYouTubeMediaAuthorization();
+      }
+      const player = await this.ensurePlayer();
+      this.checkCurrent(generation);
       this.yt ??= await timed('InnerTube session', videoId, getInnertube);
       void botguard.init().catch((error: unknown) => trackLog.w(`BotGuard init failed: ${String(error)}`, videoId));
 
@@ -615,7 +624,9 @@ export class YouTubeEngine {
     autoplay: boolean,
     generation: number,
   ): Promise<LoadedTrack> {
+    this.checkCurrent(generation);
     await player.unload();
+    this.checkCurrent(generation);
     this.adapter?.dispose();
     this.adapter = null;
     this.current = null;
@@ -699,20 +710,32 @@ export class YouTubeEngine {
     this.addonPlaying = picked ? { ...playing, retried: true } : null;
     // A substitute that broke isn't offered again this launch (refuseUpgrades).
     if (!picked) refuseUpgrades(playing.key);
-    const reload: Promise<LoadedTrack> = picked
-      ? streamForKey(playing.key, { fresh: true }).then(async (resolved) => {
-          if (!resolved) throw new UnplayableError('The addon has no stream for this track');
-          const generation = ++this.generation;
-          return this.startAddonStream(await this.ensurePlayer(), playing.key, resolved, playing.meta, resumeAt, wasPlaying, generation);
-        })
+    const reload = picked
+      ? this.reloadPickedAddon(playing.key, playing.meta, resumeAt, wasPlaying)
       : this.load(playing.key, { startSec: resumeAt, autoplay: wasPlaying, meta: playing.meta, youtubeOnly: true });
+    const generation = this.generation;
     reload
-      .then((track) => this.onRecovered(track))
+      .then((track) => {
+        if (generation === this.generation) this.onRecovered(track);
+      })
       .catch((failure: unknown) => {
-        if (failure instanceof SupersededError) return;
+        if (generation !== this.generation || failure instanceof SupersededError) return;
         void this.stop();
         this.onFatal(playing.key, describe(failure), failure instanceof UnplayableError);
       });
+  }
+
+  private async reloadPickedAddon(key: string, meta: TrackMeta | null, startSec: number, autoplay: boolean): Promise<LoadedTrack> {
+    const generation = ++this.generation;
+    this.loading = true;
+    try {
+      const resolved = await streamForKey(key, { fresh: true });
+      this.checkCurrent(generation);
+      if (!resolved) throw new UnplayableError('The addon has no stream for this track');
+      return await this.startAddonStream(await this.ensurePlayer(), key, resolved, meta, startSec, autoplay, generation);
+    } finally {
+      if (generation === this.generation) this.loading = false;
+    }
   }
 
   private async startStream(
@@ -815,6 +838,7 @@ export class YouTubeEngine {
    * manifest cut down to them.
    */
   async videoStream(height: number | null = null, maxHeight: number | null = null): Promise<VideoStream | null> {
+    if (!YOUTUBE_MEDIA_AVAILABLE) return null;
     const resolved = this.direct;
     if (!resolved) return null;
     const { videoId, client, info } = resolved;
@@ -974,6 +998,7 @@ export class YouTubeEngine {
 
   async stop(): Promise<void> {
     this.generation++;
+    this.loading = false;
     this.abandonTrack();
     this.current = null;
     this.direct = null;

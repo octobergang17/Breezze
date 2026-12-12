@@ -1,7 +1,7 @@
 import { botguard } from '@/playback/youtube/botguard';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { getInnertube, getSignedInnertube } from '@/playback/youtube/innertube';
-import { resolvePlayer, UnplayableError, usesWebPo } from '@/playback/youtube/resolver';
+import { requireYouTubeMediaAuthorization, resolvePlayer, UnplayableError, usesWebPo } from '@/playback/youtube/resolver';
 
 /**
  * A picture wider than this is a music video; a square one is YouTube's art
@@ -41,6 +41,7 @@ export async function fetchTrackAudio(
   signal?: AbortSignal,
   { maxBytes = MAX_BYTES, onProgress, premium = false }: FetchAudioOptions = {},
 ): Promise<TrackAudio> {
+  requireYouTubeMediaAuthorization();
   let source = await resolveAudioUrl(videoId, undefined, premium);
   const parts: Uint8Array[] = [];
   let at = 0;
