@@ -2,9 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { config } from '@/config';
 import { useExtension } from './useExtension';
 
-/** Where a published zip is served: the site's downloads folder, its name escaped (it has spaces and brackets). */
-export function downloadUrl(name: string): string {
-  return new URL(encodeURIComponent(name), new URL(config.extensionManifestUrl, location.origin)).toString();
+/** The published version has a distinct cache key while the fallback URL stays stable. */
+export function downloadUrl(name: string, version: string): string {
+  const url = new URL(encodeURIComponent(name), new URL(config.extensionManifestUrl, location.origin));
+  url.searchParams.set('v', version);
+  return url.toString();
 }
 
 /** What `pnpm package` last published next to the zips (web/extension/scripts/publish-to-site.mjs). */

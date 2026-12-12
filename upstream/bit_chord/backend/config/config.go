@@ -89,6 +89,8 @@ var (
 	MaxParties           = getInt("JAM_MAX_PARTIES", 50)
 	CreateRatePerMinute  = getInt("JAM_CREATE_RATE_PER_MINUTE", 2)
 	RateLimitMaxEntries  = getInt("JAM_RATE_LIMIT_MAX_ENTRIES", 10000)
+	RateLimitRedisURL    = os.Getenv("JAM_RATE_LIMIT_REDIS_URL")
+	RateLimitNamespace   = strings.TrimSpace(os.Getenv("JAM_RATE_LIMIT_NAMESPACE"))
 	RequestMaxBytes      = int64(getInt("JAM_REQUEST_MAX_BYTES", 16*1024))
 	WebSocketMaxBytes    = int64(getInt("JAM_WEBSOCKET_MAX_BYTES", 16*1024))
 	ConnectionIdleMs     = int64(getInt("JAM_CONNECTION_IDLE_MS", 15*60*1000))

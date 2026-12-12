@@ -1,7 +1,7 @@
 /**
  * End-to-end protocol smoke test against a deployed Worker.
  *
- *   node test-protocol.mjs https://convx-sync.<sub>.workers.dev
+ *   node test-protocol.mjs http://127.0.0.1:8787
  *
  * Drives the real create -> join -> approve -> playback path with two sockets,
  * which is the part that cannot be checked with curl.
@@ -9,10 +9,14 @@
 
 const base = process.argv[2];
 if (!base) {
-  console.error('usage: node test-protocol.mjs <https-base-url>');
+  console.error('usage: node test-protocol.mjs <http-or-https-base-url>');
   process.exit(1);
 }
 const wsBase = base.replace(/^http/, 'ws');
+const checkLocalQuota = process.argv.includes('--check-local-quota');
+if (checkLocalQuota && new URL(base).hostname !== '127.0.0.1') {
+  throw new Error('Quota acceptance requires a fresh loopback Worker.');
+}
 
 let failures = 0;
 const check = (ok, label) => {
@@ -42,6 +46,8 @@ async function waitFor(ws, type, ms = 6000) {
   return null;
 }
 
+const testClient = await fetch(`${base}/test`);
+check(testClient.status === 404, 'production router excludes the test client');
 const room = await (await fetch(`${base}/api/rooms`, { method: 'POST' })).json();
 check(!!room.room_code, `allocate room (${room.room_code})`);
 
@@ -133,5 +139,16 @@ check(state?.payload?.is_playing === true, 'is_playing persisted in room state')
 
 host.close();
 guest.close();
+
+if (checkLocalQuota) {
+  const results = await Promise.all(Array.from({ length: 12 }, () =>
+    fetch(`${base}/api/rooms`, { method: 'POST' })));
+  const accepted = results.filter(response => response.status === 200);
+  const denied = results.filter(response => response.status === 429);
+  check(accepted.length === 9 && denied.length === 3, 'ten room allocations include the smoke room');
+  check(denied.every(response => Number(response.headers.get('Retry-After')) > 0), 'denials include a retry window');
+  await Promise.all(results.map(response => response.body.cancel()));
+}
+
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) failed.`);
 process.exit(failures === 0 ? 0 : 1);

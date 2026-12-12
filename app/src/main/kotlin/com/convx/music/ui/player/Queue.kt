@@ -90,8 +90,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -141,6 +139,7 @@ import com.convx.music.models.MediaMetadata
 import com.convx.music.playback.PlaybackRepeatMode
 import com.convx.music.playback.PlaybackController
 import com.convx.music.playback.PlaybackQueueController
+import com.convx.music.playback.SleepTimerChoices
 import com.convx.music.ui.component.ActionPromptDialog
 import com.convx.music.ui.component.BottomSheet
 import com.convx.music.ui.component.BottomSheetState
@@ -155,15 +154,12 @@ import com.convx.music.ui.menu.SelectionMediaMetadataMenu
 import com.convx.music.ui.screens.CommentSheet
 import com.convx.music.ui.utils.ShowMediaInfo
 import com.convx.music.utils.listItemShape
-import com.convx.music.utils.makeTimeString
 import com.convx.music.utils.rememberPreference
 import androidx.compose.material.icons.Icons
 import android.bluetooth.BluetoothDevice
 import com.convx.music.core.rememberHeadphoneConnected
 import com.convx.music.core.AudioDeviceMenu
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -174,7 +170,6 @@ import coil3.request.crossfade
 import com.convx.music.ui.utils.additiveChrome
 import coil3.size.Size as CoilSize
 import kotlinx.coroutines.coroutineScope
-import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @SuppressLint("UnrememberedMutableState")
@@ -299,29 +294,11 @@ fun Queue(
     val snackbarHostState = remember { SnackbarHostState() }
     var dismissJob: Job? by remember { mutableStateOf(null) }
 
-    var showSleepTimerDialog by remember { mutableStateOf(false) }
-    var sleepTimerValue by remember { mutableFloatStateOf(30f) }
-    val sleepTimerEnabled = remember(
-        playerConnection.service.sleepTimer.triggerTime,
-        playerConnection.service.sleepTimer.pauseWhenSongEnd
-    ) {
-        playerConnection.service.sleepTimer.isActive
-    }
-    var sleepTimerTimeLeft by remember { mutableLongStateOf(0L) }
+    val sleepTimerState = rememberSleepTimerState(playerConnection)
+    var showSleepTimerDialog by sleepTimerState.showDialog
+    var sleepTimerValue by sleepTimerState.value
+    val sleepTimerEnabled = sleepTimerState.enabled
     var showCommentSheet by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(sleepTimerEnabled) {
-        if (sleepTimerEnabled) {
-            while (isActive) {
-                sleepTimerTimeLeft = if (playerConnection.service.sleepTimer.pauseWhenSongEnd) {
-                    playerConnection.player.duration - playerConnection.player.currentPosition
-                } else {
-                    playerConnection.service.sleepTimer.triggerTime - System.currentTimeMillis()
-                }
-                delay(1000L)
-            }
-        }
-    }
 
     BottomSheet(
         state = state,
@@ -386,7 +363,7 @@ fun Queue(
                         modifier = Modifier.size(buttonSize),
                         textButtonColor = textButtonColor,
                         iconButtonColor = iconButtonColor,
-                        text = if (sleepTimerEnabled) makeTimeString(sleepTimerTimeLeft) else null,
+                        text = sleepTimerState.menuLabel,
                         iconSize = iconSize,
                         textBackgroundColor = TextBackgroundColor,
                         playerBackground = playerBackground
@@ -630,7 +607,7 @@ fun Queue(
                                 if (sleepTimerEnabled) {
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = makeTimeString(sleepTimerTimeLeft),
+                                        text = sleepTimerState.menuLabel.orEmpty(),
                                         style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1
                                     )
@@ -679,6 +656,7 @@ fun Queue(
             }
 
             if (showSleepTimerDialog) {
+                val sleepTimerMinutes = SleepTimerChoices.normalize(sleepTimerValue)
                 ActionPromptDialog(
                     titleBar = {
                         Row(
@@ -696,21 +674,21 @@ fun Queue(
                     onDismiss = { showSleepTimerDialog = false },
                     onConfirm = {
                         showSleepTimerDialog = false
-                        playerConnection.service.sleepTimer.start(sleepTimerValue.roundToInt())
+                        playerConnection.service.sleepTimer.start(sleepTimerMinutes)
                     },
                     onCancel = {
                         showSleepTimerDialog = false
                     },
                     onReset = {
-                        sleepTimerValue = 30f // Default value
+                        sleepTimerValue = SleepTimerChoices.DEFAULT_MINUTES.toFloat()
                     },
                     content = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = pluralStringResource(
                                     R.plurals.minute,
-                                    sleepTimerValue.roundToInt(),
-                                    sleepTimerValue.roundToInt()
+                                    sleepTimerMinutes,
+                                    sleepTimerMinutes
                                 ),
                                 style = MaterialTheme.typography.bodyLarge,
                             )
@@ -718,10 +696,10 @@ fun Queue(
                             Spacer(Modifier.height(16.dp))
 
                             Slider(
-                                value = sleepTimerValue,
-                                onValueChange = { sleepTimerValue = it },
-                                valueRange = 5f..120f,
-                                steps = (120 - 5) / 5 - 1,
+                                value = SleepTimerChoices.fractionOf(sleepTimerMinutes),
+                                onValueChange = { sleepTimerValue = SleepTimerChoices.minutesAt(it).toFloat() },
+                                valueRange = 0f..1f,
+                                steps = SleepTimerChoices.MAX_MINUTES / SleepTimerChoices.STEP_MINUTES - 2,
                                 modifier = Modifier.fillMaxWidth()
                             )
 
