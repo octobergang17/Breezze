@@ -49,11 +49,12 @@ export function parseTrackKey(key: string): { configId: string; trackId: string 
 
 export const isAddonKey = (key: string) => key.startsWith(PREFIX);
 
-/** Rows recently handed over, by key: their runtime and their own `streamURL`, needed after the fact. */
-const rows = new Map<string, AddonTrack>();
-function remember(configId: string, row: AddonTrack) {
+/** Rows recently handed over, by key, with their recording metadata and grant. */
+type SearchQuery = [query: string, title?: string, artist?: string];
+const rows = new Map<string, { row: AddonTrack; query: SearchQuery }>();
+function remember(configId: string, row: AddonTrack, query: SearchQuery) {
   if (rows.size > 256) rows.clear();
-  rows.set(trackKey(configId, row.id), row);
+  rows.set(trackKey(configId, row.id), { row, query });
 }
 
 // ── Opening a stream ───────────────────────────────────────────────────────────
@@ -71,11 +72,20 @@ function malformed(url: string): boolean {
   return url.indexOf(parsed.origin, parsed.origin.length) >= 0;
 }
 
-/** Everything between a URL the addon named and one the player may open (AddonSource.openable). */
-function openable(source: AddonConfig, trackId: string, answer: AddonStream, url: string, download: boolean): ResolvedAddonStream | null {
+function expired(answer: AddonStream): boolean {
+  return answer.expiresAt !== null && answer.expiresAt <= Date.now() / 1000;
+}
+
+/** Everything between a grant the addon returned and a URL the player may open (AddonSource.openable). */
+function openable(source: AddonConfig, trackId: string, answer: AddonStream, row: AddonTrack | undefined, download: boolean): ResolvedAddonStream | null {
   const current = addonById(source.id);
   if (!current?.enabled || current.baseUrl !== source.baseUrl) return null;
   const name = addonName(source);
+  const { url } = answer;
+  if (!url || answer.error) {
+    trackLog.w(`${name}: no stream for the requested recording`);
+    return null;
+  }
   if (malformed(url)) {
     trackLog.w(`${name}: malformed URL for ${trackId}; skipping it`);
     return null;
@@ -88,11 +98,10 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, url
     trackLog.w(`${name}: ${trackId} came back encrypted, which BitChord never asks for; passing`);
     return null;
   }
-  if (answer.expiresAt !== null && answer.expiresAt <= Date.now() / 1000) {
+  if (expired(answer)) {
     trackLog.w(`${name}: the stream grant has expired`);
     return null;
   }
-  const row = rows.get(trackKey(source.id, trackId));
   if (download && (row?.downloadsAllowed === false || answer.downloadsAllowed === false ||
       answer.transport || /\.(?:m3u8|mpd)$/i.test(new URL(url).pathname))) {
     return null;
@@ -119,50 +128,32 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, url
 async function streamOf(
   source: AddonConfig,
   trackId: string,
-  { stereoOnly = false, download = false } = {},
+  { stereoOnly = false, download = false, fresh = false } = {},
 ): Promise<ResolvedAddonStream | null> {
   const name = addonName(source);
   const client = clientFor(source);
   const manifest = await client.manifest({ fresh: download }).catch(() => null);
   if (download && !manifest?.downloadsAllowed) return null;
+  const held = rows.get(trackKey(source.id, trackId));
+  let row = held?.row;
   if (manifest && declares(manifest, 'search') && !declares(manifest, 'stream') && !manifest.requiresBitChordAuth) {
-    const row = rows.get(trackKey(source.id, trackId));
-    if (!row?.streamURL) return null;
-    trackLog.d(`${name}: using the search row's own URL for ${trackId}`);
-    return openable(source, trackId, { ...emptyStream, url: row.streamURL, format: row.format, qualityText: row.format }, row.streamURL, download);
+    if (held && (download || fresh || (held.row.stream && expired(held.row.stream)))) {
+      const [query, title, artist] = held.query;
+      const found = await client.search(query, title, artist, { fresh: true }).catch(() => []);
+      row = found.find((candidate) => candidate.id === trackId);
+      if (row) remember(source.id, row, held.query);
+    }
+    return row?.stream ? openable(source, trackId, row.stream, row, download) : null;
   }
   let answer: AddonStream;
   try {
-    answer = await client.stream(trackId, stereoOnly, { fresh: download });
+    answer = await client.stream(trackId, stereoOnly, { fresh: download || fresh });
   } catch (error) {
     if (!(error instanceof AddonNotFound)) trackLog.w(`${name}: unable to open the requested stream`);
     return null;
   }
-  if (!answer.url || answer.error) {
-    trackLog.w(`${name}: no stream for the requested recording`);
-    return null;
-  }
-  return openable(source, trackId, answer, answer.url, download);
+  return openable(source, trackId, answer, row, download);
 }
-
-const emptyStream: AddonStream = {
-  url: '',
-  reportedTrackIds: [],
-  downloadsAllowed: null,
-  expiresAt: null,
-  format: '',
-  qualityText: '',
-  statedCodec: null,
-  statedContainer: null,
-  mimeType: null,
-  transport: null,
-  isEncrypted: false,
-  sampleRateHz: null,
-  bits: null,
-  kbps: null,
-  isDolbyAtmos: false,
-  error: null,
-};
 
 // ── Matching a queued track ──────────────────────────────────────────────────────
 
@@ -194,7 +185,7 @@ async function matchAndStream(
       return null;
     }
     const usable = found.filter((r) => r.id && r.title).slice(0, MATCH_CANDIDATES);
-    usable.forEach((row) => remember(source.id, row));
+    usable.forEach((row) => remember(source.id, row, [query, target.title, target.artist ?? '']));
     const matches = rankRecordingSubstitutions(usable.map((row) => ({ ...candidate(row), row })), target, lengthSlackSec()).map((match) => match.row);
     if (!matches.length) continue;
 
@@ -262,10 +253,9 @@ export async function streamForKey(key: string, opts: { fresh?: boolean; downloa
   const parsed = parseTrackKey(key);
   const source = parsed && addonById(parsed.configId);
   if (!parsed || !source?.enabled) return null;
-  if (opts.fresh) clientFor(source).clearCompletedTrackCalls();
   // A stereo row picked by hand stays stereo: no Atmos hint to swap it for the immersive sibling.
-  const row = rows.get(key);
-  return streamOf(source, parsed.trackId, { stereoOnly: !row?.isDolbyAtmos, download: opts.download });
+  const row = rows.get(key)?.row;
+  return streamOf(source, parsed.trackId, { ...opts, stereoOnly: !row?.isDolbyAtmos });
 }
 
 /** Rows for the Addons search: every enabled addon at once, each addon's rows in its own order. */
@@ -284,7 +274,7 @@ export async function searchAddons(query: string): Promise<{ key: string; row: A
     ),
   );
   return answers.flat().map(({ row, source }) => {
-    remember(source.id, row);
+    remember(source.id, row, [query]);
     return { key: trackKey(source.id, row.id), row, source };
   });
 }

@@ -117,8 +117,8 @@ export interface AddonTrack {
   artwork: string | null;
   format: string;
   audioQuality: string;
-  /** A stream URL granted by a public search-only addon. */
-  streamURL: string | null;
+  /** The grant a public search-only addon returned with this recording. */
+  stream: AddonStream | null;
   downloadsAllowed: boolean | null;
   isDolbyAtmos: boolean;
   isHiRes: boolean;
@@ -136,6 +136,7 @@ export function parseSearch(raw: unknown): AddonTrack[] {
     const audioQuality = str(t.audioQuality);
     const format = str(t.format);
     const modes = `${str(t.audioMode)} ${strList(t.audioModes).join(' ')}`;
+    const streamURL = optStr(t.streamURL);
     return {
       id: str(t.id),
       title: str(t.title),
@@ -145,7 +146,7 @@ export function parseSearch(raw: unknown): AddonTrack[] {
       artwork: optStr(t.artworkURL) ?? optStr(t.albumArtworkURL),
       format,
       audioQuality,
-      streamURL: optStr(t.streamURL),
+      stream: streamURL ? parseStream({ ...t, url: streamURL }) : null,
       downloadsAllowed: asFlag(t.allowDownloads),
       isDolbyAtmos: t.atmos === true || ATMOS_HINT.test(`${audioQuality} ${modes} ${format}`),
       isHiRes: HI_RES_HINT.test(`${audioQuality} ${format}`),

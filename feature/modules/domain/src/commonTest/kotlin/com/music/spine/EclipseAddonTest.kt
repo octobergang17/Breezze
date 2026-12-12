@@ -44,6 +44,18 @@ class EclipseAddonTest {
         }
     }
 
+    @Test fun streamGrantHonorsExplicitErrorsAndDoesNotTreatStructuredEncryptionAsClear() {
+        val url = "https://cdn.example/audio"
+        assertFailsWith<IllegalArgumentException> {
+            EclipseAddon.parseStream(json, "42", """{"url":"$url","error":"Unavailable"}""")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            EclipseAddon.parseStream(json, "42", """{"url":"$url","encrypted":{"required":true}}""")
+        }
+        val manifest = EclipseAddon.parseStream(json, "42", """{"url":"$url","encrypted":null,"mimeType":"Application/X-MpegURL; charset=utf-8"}""")
+        assertEquals("hls", manifest.streamType)
+    }
+
     @Test
     fun manifestBecomesOneModuleWithTokenisedBase() {
         val body = """{"id":"com.x.addon","name":"X","version":"1.0.0","resources":["search","stream"],"types":["track"]}"""

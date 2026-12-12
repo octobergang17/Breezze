@@ -169,12 +169,13 @@ export class AddonClient {
   }
 
   /** Tracks the addon holds for [query]; [title] and [artist] go along apart so it can tell them from `q`. */
-  async search(query: string, title = '', artist = ''): Promise<AddonTrack[]> {
+  async search(query: string, title = '', artist = '', { fresh = false } = {}): Promise<AddonTrack[]> {
     const q = query.trim();
     if (!q) return [];
     const params = await this.settingsFor(false);
     if (title.trim()) params.title = title.trim();
     if (artist.trim()) params.artist = artist.trim();
+    if (fresh) this.searches.clearCompleted();
     return this.searches.get(keyOf(q, JSON.stringify(params)), async () => {
       trackLog.d(`addon search ${redact(this.baseUrl)} q="${q}" quality=${params[QUALITY_KEY] ?? ''}`);
       return parseSearch(await this.fetchJson(endpoint(this.baseUrl, ['search'], { ...params, q })));
