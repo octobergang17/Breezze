@@ -78,3 +78,17 @@ GitHub reported these 15 open PRs and their head and base SHAs. Bases are record
 - Verify two-account isolation, migration history and restoration with an approved database test environment or restored copy. Leave live data intact.
 - Obtain physical devices and signing identities for the target distribution channels. Produce packages and record store and rollout approval separately.
 - Verify real email delivery, alert receipt, consent-aware telemetry, quotas and failure recovery with approved service credentials. Conduct a controlled restore drill in an approved isolated environment. The directive’s 30 million users, 7.5 million simultaneous listeners, 2.4 Tbps media delivery and 250,000 nominal / 750,000 burst control requests per second are planning inputs. Capacity evidence remains outstanding.
+
+## Authorized catalog transport check
+
+Run [Breezze authorized catalog transport](../../.github/workflows/authorized-catalog-transport.yml) on `main` after verifying that the provider permits this test for the selected recordings. Configure `BREEZZE_CATALOG_MANIFEST_URL` with the approved HTTPS Eclipse add-on manifest. Configure `BREEZZE_CATALOG_RECORDINGS` as a JSON array with `id`, `query`, `title`, `artist`, and integer `durationSeconds` per recording. Use at least two recordings from different artists. Set both values as GitHub Actions secrets.
+
+The check uses the native module repository and stream resolver to enable the add-on, locate each exact recording, and resolve an eligible grant. FFmpeg decodes audio through the end of the stream and checks for the expected full duration and non-silent samples. Keep the result with the tested commit and the operator's rights documentation. Physical-device playback, seek and queue behavior, and rights-cleared offline access require separate acceptance.
+
+Before any merge, an authorized operator can run the same probe from the candidate checkout. Export the two values from the approved secret store, set `BREEZZE_CATALOG_ACCEPTANCE=live`, and run:
+
+```sh
+bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp \
+  :modules-runtime:desktopTest --rerun --tests com.convx.music.modules.AuthorizedCatalogTransportTest \
+  --no-configuration-cache --console=plain
+```
