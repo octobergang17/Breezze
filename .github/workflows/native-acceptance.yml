@@ -148,6 +148,11 @@ jobs:
           test "${#apks[@]}" -eq 1
           adb install "${apks[0]}"
           package=com.breezze.app.debug
+          # Match launcher discovery, which includes aliases without CATEGORY_DEFAULT.
+          launcher_component=$(adb shell cmd package resolve-activity --user current --components --query-flags 0 \
+            -p "$package" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER | tr -d '\r')
+          printf '%s\n' "$launcher_component" | tee "$diag/launcher-component.txt"
+          test "$launcher_component" = "$package/com.convx.music.LauncherWhite"
           check_cold_launch() {
             local name=$1 activity=$2 recording
             shift 2
@@ -167,8 +172,11 @@ jobs:
             python3 tools/check-android-launch-frame.py "$diag/$name.mp4" "$diag/$name-official-mark.pgm"
           }
           check_cold_launch launcher 'com\.convx\.music\.(WelcomeActivity|LauncherWhite)' \
-            -a android.intent.action.MAIN -c android.intent.category.LAUNCHER
+            -n "$launcher_component" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER
           check_cold_launch deep-link 'com\.convx\.music\.MainActivity' \
+            -a android.intent.action.VIEW -c android.intent.category.BROWSABLE \
+            -d 'breezze://breezze/search?q=Breezze'
+          check_cold_launch legacy-deep-link 'com\.convx\.music\.MainActivity' \
             -a android.intent.action.VIEW -c android.intent.category.BROWSABLE \
             -d 'convx://breezze/search?q=Breezze'
       - uses: actions/upload-artifact@v4
