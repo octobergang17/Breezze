@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.uikit.LocalUIViewController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.compose.ui.window.Dialog
@@ -106,6 +107,8 @@ private fun iosMusicController(
     runKeychainProbe: Boolean,
     contentReadyListener: IosContentReadyListener? = null,
 ) = ComposeUIViewController {
+    val presenter = LocalUIViewController.current
+    val portableFiles = remember(presenter) { IosPortablePlaylistFiles(presenter) }
     val offlineAudio = remember { IosOfflineAudio(iosDatabasePath("offline-audio")) }
     val moduleEnvironment = remember { ModuleEnvironment(IosModuleStore()) }
     val libraryDatabase = remember {
@@ -234,6 +237,7 @@ private fun iosMusicController(
                             onSignInRequested = { showSignIn = true },
                             portableStore = portableStore,
                             portableRepository = portableRepository,
+                            portableFiles = portableFiles,
                             onOfflineRequested = { showOffline = true },
                         )
                     }
