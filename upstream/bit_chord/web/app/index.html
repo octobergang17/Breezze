@@ -51,6 +51,12 @@
           document.getElementById('breezze-launch')?.setAttribute('data-failed', '');
         }
       }, true);
+      document.addEventListener('click', function (event) {
+        if (event.target.id === 'breezze-launch-retry') {
+          event.preventDefault();
+          window.location.reload();
+        }
+      });
       try {
         var t = localStorage.getItem('bitchord:theme');
         // Dark unless the listener chose otherwise; "system" follows the OS.
@@ -74,11 +80,11 @@
       <div id="breezze-launch-recovery" role="alert">
         <p id="breezze-launch-slow">Breezze is taking longer than expected.</p>
         <p id="breezze-launch-error">Breezze couldn’t start.</p>
-        <a href="">Retry</a>
+        <a id="breezze-launch-retry" href="">Retry</a>
       </div>
       <noscript>Enable JavaScript to open Breezze.</noscript>
     </div>
-    <div id="root"></div>
+    <div id="root" inert></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

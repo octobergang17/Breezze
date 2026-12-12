@@ -190,7 +190,8 @@ with sync_playwright() as p:
             if (this.id === 'breezze-launch') {
                 window.breezzeLaunchFade = {
                     duration: options.duration,
-                    appMounted: !!document.querySelector('#root > *'),
+                    destinationMounted: [...document.querySelectorAll('#root main h1')]
+                        .some(heading => heading.textContent === 'Home'),
                 };
             }
             return animate.call(this, frames, options);
@@ -224,7 +225,7 @@ with sync_playwright() as p:
     held_modules.pop().continue_()
     expect(launch_page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
     expect(launch).to_have_count(0)
-    assert launch_page.evaluate("window.breezzeLaunchFade") == {"duration": 160, "appMounted": True}
+    assert launch_page.evaluate("window.breezzeLaunchFade") == {"duration": 160, "destinationMounted": True}
     manifest = launch_context.new_cdp_session(launch_page).send("Page.getAppManifest")
     assert not manifest["errors"], manifest["errors"]
     identity = json.loads(manifest["data"])
@@ -253,15 +254,37 @@ with sync_playwright() as p:
     launch_page.clock.fast_forward(30000)
     expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible()
     expect(launch.get_by_role("link", name="Retry")).to_be_visible()
-    held_modules[0].abort()
+    held_modules.pop().abort()
     expect(launch.get_by_role("alert").get_by_text("Breezze couldn’t start.", exact=True)).to_be_visible()
     launch_context.unroute(entry_script)
     launch.get_by_role("link", name="Retry").click()
     expect(launch_page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
     expect(launch).to_have_count(0)
     expect(launch_page.locator("html")).to_have_attribute("data-theme", "light")
+
+    # The shell can mount before the lazy destination is ready. A failing
+    # destination still uses startup recovery and retries the complete URL.
+    account_chunk = re.compile(r"/assets/AccountSettingsPage-[^/]+\.js$")
+    launch_context.route(account_chunk, lambda route: held_modules.append(route))
+    deep_link = BASE + "/settings/account?from=cold-start#account"
+    with launch_page.expect_request(account_chunk):
+        launch_page.goto(deep_link, wait_until="domcontentloaded")
+    expect(launch_page.locator("#root main")).to_have_count(1)
+    assert len(held_modules) == 1
+    assert launch_page.locator("#root").evaluate("root => root.inert")
+    expect(launch).to_be_visible()
+    assert not launch_page.evaluate("performance.getEntriesByName('breezze:app-ready').length")
+    launch_page.clock.fast_forward(30000)
+    expect(launch.get_by_role("alert").get_by_text("Breezze is taking longer than expected.", exact=True)).to_be_visible()
+    held_modules.pop().abort()
+    expect(launch.get_by_role("alert").get_by_text("Breezze couldn’t start.", exact=True)).to_be_visible()
+    launch_context.unroute(account_chunk)
+    launch.get_by_role("link", name="Retry").click()
+    expect(launch_page.get_by_role("heading", name="Account & Integrations", exact=True)).to_be_visible(timeout=30000)
+    expect(launch_page).to_have_url(deep_link)
+    expect(launch).to_have_count(0)
     launch_context.close()
-    print("Chromium: Breezze OLED launch sizes, animation, reduced motion, recovery, and light theme handoff passed")
+    print("Chromium: Breezze OLED launch, reduced motion, theme handoff, and deep-link recovery passed")
 
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     # Settings are local; no credentials, third-party calls, or licensed streams are needed.
@@ -311,6 +334,7 @@ with sync_playwright() as p:
     # A narrow browser must still render the same settings hierarchy.
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(BASE + "/home", wait_until="domcontentloaded")
+    expect(page.locator("#breezze-launch")).to_have_count(0)
     expect(ambient).to_be_visible()
     expect(ambient).to_have_css("left", "0px")
     menu = page.get_by_role("button", name="Open menu")
