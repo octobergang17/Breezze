@@ -155,12 +155,11 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
                 keychainProbeMessage = verifyIosSecureSessionStoreRoundTrip()
             }
         }
-        DisposableEffect(playbackController, accountHolder, webPoTokenProvider) {
+        DisposableEffect(playbackController, accountHolder) {
             onDispose {
                 moduleEnvironment.close()
                 accountHolder.close()
                 playbackController.release()
-                webPoTokenProvider.close()
             }
         }
 

@@ -143,12 +143,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                DisposableEffect(playbackController, accountHolder, webPoTokenProvider) {
+                DisposableEffect(playbackController, accountHolder) {
                     onDispose {
                         moduleEnvironment.close()
                         accountHolder.close()
                         playbackController.release()
-                        webPoTokenProvider.close()
                     }
                 }
 
