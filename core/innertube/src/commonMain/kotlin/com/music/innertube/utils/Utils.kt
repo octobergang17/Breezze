@@ -40,7 +40,9 @@ suspend fun Result<PlaylistPage>.completedPlaylist(): Result<PlaylistPage> = run
     )
 }
 
-suspend fun Result<LibraryPage>.completedLibrary(): Result<LibraryPage> = runCatching {
+suspend fun Result<LibraryPage>.completedLibrary(
+    loadContinuation: suspend (String) -> Result<LibraryPage> = YouTube::libraryContinuation,
+): Result<LibraryPage> = runCatching {
     val page = getOrThrow()
     val items = page.items.toMutableList()
     var continuation = page.continuation
@@ -56,7 +58,7 @@ suspend fun Result<LibraryPage>.completedLibrary(): Result<LibraryPage> = runCat
         seenContinuations.add(continuation)
         requestCount++
         
-        val continuationPage = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+        val continuationPage = loadContinuation(continuation).getOrNull() ?: break
         
         if (continuationPage.items.isEmpty()) {
             consecutiveEmptyResponses++
