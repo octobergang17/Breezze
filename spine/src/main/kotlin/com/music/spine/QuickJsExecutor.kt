@@ -231,27 +231,15 @@ internal object QuickJsExecutor {
     }
 
     private fun bindConsole(qjs: QuickJs) {
+        // Module-authored messages can include access tokens, URLs and listening activity.
+        val discard = object : FunctionBinding<Unit> {
+            override fun invoke(args: Array<Any?>) = Unit
+        }
         qjs.define("console") {
-            function("log", object : FunctionBinding<Unit> {
-                override fun invoke(args: Array<Any?>) {
-                    Log.d(TAG, "[JS] ${args.joinToString(" ") { it?.toString() ?: "null" }}")
-                }
-            })
-            function("error", object : FunctionBinding<Unit> {
-                override fun invoke(args: Array<Any?>) {
-                    Log.e(TAG, "[JS-ERR] ${args.joinToString(" ") { it?.toString() ?: "null" }}")
-                }
-            })
-            function("warn", object : FunctionBinding<Unit> {
-                override fun invoke(args: Array<Any?>) {
-                    Log.w(TAG, "[JS-WARN] ${args.joinToString(" ") { it?.toString() ?: "null" }}")
-                }
-            })
-            function("info", object : FunctionBinding<Unit> {
-                override fun invoke(args: Array<Any?>) {
-                    Log.i(TAG, "[JS-INFO] ${args.joinToString(" ") { it?.toString() ?: "null" }}")
-                }
-            })
+            function("log", discard)
+            function("error", discard)
+            function("warn", discard)
+            function("info", discard)
         }
     }
 
@@ -398,7 +386,7 @@ internal object QuickJsExecutor {
         } catch (error: CancellationException) {
             throw error
         } catch (e: Exception) {
-            Log.e(TAG, "    fetch FAILED: $method $url — ${e.message}", e)
+            Log.w(TAG, "Module fetch failed (${e.javaClass.simpleName})")
             throw e
         }
     }

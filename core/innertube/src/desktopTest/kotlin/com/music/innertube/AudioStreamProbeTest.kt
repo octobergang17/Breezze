@@ -44,7 +44,7 @@ class AudioStreamProbeTest {
 
     @Test fun refusedUrlsHtmlPagesAndIncorrectRangesAreRejected() = runBlocking {
         serve { server, client ->
-            server.createContext("/refused") { exchange -> exchange.sendResponseHeaders(403, -1); exchange.close() }
+            server.createContext("/not-found") { exchange -> exchange.sendResponseHeaders(404, -1); exchange.close() }
             server.createContext("/html") { exchange ->
                 exchange.responseHeaders.set("Content-Type", "text/html")
                 exchange.sendResponseHeaders(200, 0)
@@ -57,8 +57,20 @@ class AudioStreamProbeTest {
                 try { exchange.responseBody.use { it.write(ByteArray(1024)) } }
                 catch (_: Exception) { exchange.close() }
             }
-            for (path in listOf("refused", "html", "wrong-range")) {
+            for (path in listOf("not-found", "html", "wrong-range")) {
                 assertEquals(AudioStreamProbeResult.REFUSED, probeAudioStream(client, server.url(path), 4194304), path)
+            }
+        }
+    }
+
+    @Test fun authorizationFailuresAreNotOrdinaryFormatRefusals() = runBlocking {
+        serve { server, client ->
+            for (code in listOf(401, 403, 451)) {
+                server.createContext("/$code") { exchange ->
+                    exchange.sendResponseHeaders(code, -1)
+                    exchange.close()
+                }
+                assertEquals(AudioStreamProbeResult.AUTHORIZATION_DENIED, probeAudioStream(client, server.url("$code"), 4194304))
             }
         }
     }
