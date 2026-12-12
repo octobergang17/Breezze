@@ -1,0 +1,85 @@
+name: Breezze iOS device build acceptance
+on:
+  pull_request:
+    paths:
+      - 'clients/kmp/**'
+      - 'core/**'
+      - 'feature/**'
+      - 'canvas/**'
+      - 'public/brand/**'
+      - 'tools/run-gradle-acceptance.sh'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradle.properties'
+      - '.github/workflows/ios-device-build-acceptance.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'clients/kmp/**'
+      - 'core/**'
+      - 'feature/**'
+      - 'canvas/**'
+      - 'public/brand/**'
+      - 'tools/run-gradle-acceptance.sh'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradle.properties'
+      - '.github/workflows/ios-device-build-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-device-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  ios-device-release:
+    name: Unsigned arm64 iPhone Release build
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Link physical-device Kotlin Release framework
+        run: bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp :shared:linkReleaseFrameworkIosArm64 --no-configuration-cache --console=plain
+      - run: brew install xcodegen
+      - name: Compile unsigned physical-device host
+        working-directory: clients/kmp/iosHost
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          xcodebuild -project Breezze.xcodeproj -scheme Breezze -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/breezze-ios-device" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Verify actual device binary and bundled resources
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/breezze-ios-device/Build/Products/Release-iphoneos/Breezze.app"
+          test -f "$app/Breezze"
+          test "$(xcrun lipo -archs "$app/Breezze")" = arm64
+          xcrun vtool -show-build "$app/Breezze" | tee "$RUNNER_TEMP/breezze-ios-device-platform.txt"
+          grep -Eq '^[[:space:]]*platform[[:space:]]+IOS[[:space:]]*$' "$RUNNER_TEMP/breezze-ios-device-platform.txt"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.breezze.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :UILaunchStoryboardName' "$app/Info.plist")" = LaunchScreen
+          test -d "$app/LaunchScreen.storyboardc" || test -d "$app/Base.lproj/LaunchScreen.storyboardc"
+          source_resources=core/design-system/src/commonMain/composeResources
+          app_resources="$app/compose-resources/composeResources/com.convx.music.designsystem.resources"
+          cmp public/brand/breezze-logo-white.png "$app_resources/drawable/breezze_logo_white.png"
+          for weight in regular medium semibold bold; do
+            cmp "$source_resources/font/dm_sans_${weight}.ttf" "$app_resources/font/dm_sans_${weight}.ttf"
+          done
+          cmp "$source_resources/files/ofl_dm_sans.txt" "$app_resources/files/ofl_dm_sans.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: breezze-ios-device-build-platform
+          path: ${{ runner.temp }}/breezze-ios-device-platform.txt
+          if-no-files-found: warn
