@@ -71,18 +71,30 @@ object DownloadDuplicates {
 /** The key a download's bytes live under; differs from its id when it shares another song's file. */
 internal fun DownloadRequest.storageKey(): String = customCacheKey ?: id
 
+internal fun DownloadRequest.hasOfflineAuthorization(): Boolean =
+    canDownloadOwnedMedia(id, uri.toString(), storageKey())
+
 /**
- * Lets a download that shares another song's bytes finish without fetching, and keeps the shared
- * bytes until the last download that points at them is removed.
+ * Checks authorization for every new or resumed copy and preserves shared bytes until their last
+ * legacy download entry is removed.
  */
 @UnstableApi
 internal class SharedKeyDownloaderFactory(
     private val delegate: DownloaderFactory,
     private val index: WritableDownloadIndex,
+    private val deniedMessage: String,
+    private val isOwnedLibraryItem: (String) -> Boolean,
 ) : DownloaderFactory {
     override fun createDownloader(request: DownloadRequest): Downloader {
         val inner = delegate.createDownloader(request)
         return object : Downloader by inner {
+            override fun download(progressListener: Downloader.ProgressListener?) {
+                if (!request.hasOfflineAuthorization() || !isOwnedLibraryItem(request.id)) {
+                    throw SecurityException(deniedMessage)
+                }
+                inner.download(progressListener)
+            }
+
             override fun remove() {
                 val key = request.storageKey()
                 val stillShared = index.getDownloads().use { cursor ->

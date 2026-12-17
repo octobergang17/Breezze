@@ -6,26 +6,16 @@
 package com.convx.music.playback
 import com.convx.music.models.toMediaMetadata
 import timber.log.Timber
-import coil3.SingletonImageLoader
-import coil3.request.CachePolicy
-import coil3.request.ImageRequest
 
 import android.content.Context
-import android.net.ConnectivityManager
 import android.os.Handler
-import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import androidx.media3.database.DatabaseProvider
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.common.util.Util
-import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.SimpleCache
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
 import androidx.media3.exoplayer.offline.Download
@@ -33,18 +23,13 @@ import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
-import com.convx.music.constants.AudioQuality
-import com.convx.music.constants.AudioQualityKey
+import com.convx.music.R
 import com.convx.music.db.MusicDatabase
-import com.convx.music.db.entities.FormatEntity
 import com.convx.music.db.entities.SongEntity
-import com.convx.music.ui.utils.resize
 import com.convx.music.constants.AutoDownloadOnLikeKey
 import com.convx.music.constants.UnmeteredDownloadsKey
 import kotlinx.coroutines.isActive
 import com.convx.music.constants.SaveDownloadsToMusicFolderKey
-import com.convx.music.utils.YTPlayerUtils
-import com.convx.music.utils.enumPreference
 import com.convx.music.utils.get
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
@@ -61,20 +46,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
-import com.convx.music.applecanvas.AppleMusicCanvasProvider
-import com.convx.music.utils.SpotifyCanvasLookup
-import com.convx.music.canvas.AppleMusicArtistBackgroundProvider
-import com.convx.music.constants.CanvasSource
-import com.convx.music.constants.CanvasSourceKey
-import com.convx.music.ui.player.normalizeCanvasArtistName
-import com.convx.music.ui.player.normalizeCanvasSongTitle
 import com.convx.music.utils.dataStore
-import com.convx.music.convxcanvas.ConvxCanvasProvider
-import com.convx.music.canvas.TidalCanvasProvider
-import java.util.Locale
+import com.convx.storage.data.NetworkMusicRepository
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import java.time.LocalDateTime
 import java.util.concurrent.Executor
 
@@ -84,15 +59,11 @@ class DownloadUtil(
     val database: MusicDatabase,
     val databaseProvider: DatabaseProvider,
     val downloadCache: SimpleCache,
-    val playerCache: SimpleCache,
     private val lyricsHelper: com.convx.music.lyrics.LyricsHelper,
+    private val networkRepository: NetworkMusicRepository,
 ) {
-    private val connectivityManager = context.getSystemService<ConnectivityManager>()!!
-    private val audioQuality by enumPreference(context, AudioQualityKey, AudioQuality.AUTO)
-    private val songUrlCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
     private val autoDownloadRequests = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val appContext: Context = context
-    private val pendingUpgrades = java.util.concurrent.ConcurrentHashMap<String, FormatEntity>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -132,6 +103,7 @@ class DownloadUtil(
     private fun queueAutoDownload(songId: String) {
         scope.launch {
             if (!appContext.dataStore.get(AutoDownloadOnLikeKey, false)) return@launch
+            if (!canDownloadOwnedMedia(songId, songId)) return@launch
             if (!autoDownloadRequests.add(songId)) return@launch
 
             val existing = runCatching { downloadManager.downloadIndex.getDownload(songId) }.getOrNull()
@@ -158,180 +130,20 @@ class DownloadUtil(
                 )
             }.onFailure {
                 autoDownloadRequests.remove(songId)
-                Timber.e(it, "Auto-download on like failed for $songId")
+                Timber.w("Auto-download on like failed (%s)", it.javaClass.simpleName)
             }
         }
     }
 
-    private val dataSourceFactory =
-        ResolvingDataSource.Factory(
-            CacheDataSource
-                .Factory()
-                .setCache(playerCache)
-                .setUpstreamDataSourceFactory(
-                    DataSource.Factory {
-                        HlsJoinDataSource(
-                            YTPlayerUtils.httpClient,
-                            RangedUpstreamDataSource(OkHttpDataSource.Factory(YTPlayerUtils.httpClient)),
-                            java.io.File(appContext.cacheDir, "hlsjoin"),
-                        )
-                    },
-                ),
-        ) { dataSpec ->
-            val mediaId = dataSpec.key ?: error("No media id")
-            // A quality upgrade is stored under "<id>#hq" and resolves the same video at the best quality.
-            val videoId = mediaId.removeSuffix(UPGRADE_SUFFIX)
-            val upgrade = videoId != mediaId
-
-            // Open-ended downloads must resolve beyond a cached header.
-            if (dataSpec.length >= 0 && playerCache.isCached(mediaId, dataSpec.position, dataSpec.length)) {
-                return@Factory dataSpec
-            }
-
-            songUrlCache[mediaId]?.takeIf { it.second > System.currentTimeMillis() }?.let {
-                return@Factory dataSpec.withStream(it.first)
-            }
-
-            val preferAac = appContext.dataStore.get(SaveDownloadsToMusicFolderKey, true)
-            val playbackData = resolvePlaybackData(videoId, preferAac, if (upgrade) AudioQuality.HIGH else audioQuality)
-            // The stored format and song row keep describing the current copy until the upgrade completes.
-            if (upgrade) pendingUpgrades[videoId] = formatEntity(videoId, playbackData)
-            else saveResolvedMetadata(mediaId, playbackData)
-            val streamUrl = downloadStreamUrl(playbackData)
-
-            songUrlCache[mediaId] =
-                streamUrl to System.currentTimeMillis() + (playbackData.streamExpiresInSeconds * 1000L)
-            dataSpec.withStream(streamUrl)
+    private val dataSourceFactory = ResolvingDataSource.Factory(
+        networkRepository.dataSourceFactory(DefaultDataSource.Factory(appContext)),
+    ) { dataSpec ->
+        val mediaId = dataSpec.key
+        if (mediaId == null || !canDownloadOwnedMedia(mediaId, dataSpec.uri.toString())) {
+            throw SecurityException(appContext.getString(R.string.offline_download_unavailable))
         }
-
-    private fun resolvePlaybackData(
-        mediaId: String,
-        preferAac: Boolean,
-        quality: AudioQuality = audioQuality,
-    ): YTPlayerUtils.PlaybackData =
-        runBlocking(Dispatchers.IO) {
-            YTPlayerUtils.playerResponseForPlayback(
-                mediaId,
-                audioQuality = quality,
-                connectivityManager = connectivityManager,
-                context = appContext,
-                allowLossless = true,
-                preferAac = preferAac,
-            )
-        }.getOrThrow()
-
-    private fun formatEntity(mediaId: String, playbackData: YTPlayerUtils.PlaybackData): FormatEntity {
-        val format = playbackData.format
-        return FormatEntity(
-            id = mediaId,
-            itag = format.itag,
-            mimeType = format.mimeType.substringBefore(';'),
-            codecs = format.mimeType.split("codecs=").getOrNull(1)?.removeSurrounding("\"") ?: "mp4a.40.2",
-            bitrate = format.bitrate,
-            sampleRate = format.audioSampleRate,
-            contentLength = format.contentLength ?: 0L,
-            loudnessDb = playbackData.audioConfig?.loudnessDb,
-            perceptualLoudnessDb = playbackData.audioConfig?.perceptualLoudnessDb,
-            playbackUrl = playbackData.playbackTracking?.videostatsPlaybackUrl?.baseUrl,
-        )
+        dataSpec
     }
-
-    private fun saveResolvedMetadata(mediaId: String, playbackData: YTPlayerUtils.PlaybackData) {
-        database.query {
-            upsert(formatEntity(mediaId, playbackData))
-
-            val existing = getSongByIdBlocking(mediaId)?.song
-            val thumbnailUrl = existing?.thumbnailUrl ?: playbackData.videoDetails?.thumbnail?.thumbnails
-                ?.lastOrNull()?.url?.resize(1200, 1200)
-            val updatedSong = if (existing != null) {
-                existing.copy(thumbnailUrl = thumbnailUrl)
-            } else {
-                SongEntity(
-                    id = mediaId,
-                    title = playbackData.videoDetails?.title ?: "Unknown",
-                    duration = playbackData.videoDetails?.lengthSeconds?.toIntOrNull() ?: 0,
-                    thumbnailUrl = thumbnailUrl,
-                    isDownloaded = false,
-                )
-            }
-
-            upsert(updatedSong)
-            prefetchThumbnail(updatedSong.thumbnailUrl)
-            cacheCanvas(mediaId, playbackData)
-        }
-    }
-
-    private fun prefetchThumbnail(url: String?) {
-        if (url == null) return
-
-        // Cache the original bytes on disk without retaining a full-size decoded bitmap.
-        val request = ImageRequest.Builder(appContext)
-            .data(url)
-            .diskCacheKey(url)
-            .size(256)
-            .memoryCachePolicy(CachePolicy.DISABLED)
-            .diskCachePolicy(CachePolicy.ENABLED)
-            .build()
-        SingletonImageLoader.get(appContext).enqueue(request)
-    }
-
-    private fun cacheCanvas(mediaId: String, playbackData: YTPlayerUtils.PlaybackData) {
-        scope.launch {
-            val sourceName = appContext.dataStore.data
-                .map { it[CanvasSourceKey] ?: CanvasSource.AUTO.name }
-                .first()
-            val canvasSource = CanvasSource.entries.firstOrNull { it.name == sourceName } ?: CanvasSource.AUTO
-
-            val storefront = Locale.getDefault().country.lowercase(Locale.ROOT).takeIf { it.length == 2 } ?: "us"
-            val requestedTitle = playbackData.videoDetails?.title.orEmpty()
-            val requestedArtist = playbackData.videoDetails?.author.orEmpty()
-            val title = normalizeCanvasSongTitle(requestedTitle)
-            val artist = normalizeCanvasArtistName(requestedArtist)
-
-            val canvasUrl = when (canvasSource) {
-                CanvasSource.AUTO ->
-                    SpotifyCanvasLookup.getBySongArtist(appContext, requestedTitle, requestedArtist)?.preferredAnimationUrl
-                        ?: AppleMusicCanvasProvider.getBySongArtist(title, artist, "", storefront)?.preferredAnimationUrl
-                        ?: ConvxCanvasProvider.getBySongArtist(title, artist)?.preferredAnimationUrl
-                        ?: TidalCanvasProvider.getBySongArtist(title, artist, "")?.preferredAnimationUrl
-                CanvasSource.APPLE_MUSIC ->
-                    AppleMusicCanvasProvider.getBySongArtist(title, artist, "", storefront)?.preferredAnimationUrl
-                CanvasSource.CONVX -> ConvxCanvasProvider.getBySongArtist(title, artist)?.preferredAnimationUrl
-                CanvasSource.TIDAL -> TidalCanvasProvider.getBySongArtist(title, artist, "")?.preferredAnimationUrl
-                CanvasSource.SPOTIFY ->
-                    SpotifyCanvasLookup.getBySongArtist(appContext, requestedTitle, requestedArtist)?.preferredAnimationUrl
-            } ?: return@launch
-
-            val dataSpec = DataSpec.Builder()
-                .setUri(canvasUrl.toUri())
-                .setKey("$mediaId#canvas")
-                .setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION)
-                .build()
-            val dataSource = CacheDataSource.Factory()
-                .setCache(downloadCache)
-                .setUpstreamDataSourceFactory(DefaultDataSource.Factory(appContext))
-                .createDataSource()
-
-            currentCoroutineContext().ensureActive()
-            runCatching { CacheWriter(dataSource, dataSpec, null, null).cache() }
-                .onSuccess { Timber.tag("CanvasDownload").d("Successfully cached canvas for $mediaId") }
-                .onFailure { Timber.tag("CanvasDownload").e(it, "Failed to cache canvas for $mediaId") }
-        }
-    }
-
-    private fun downloadStreamUrl(playbackData: YTPlayerUtils.PlaybackData): String = when {
-        playbackData.isHlsStream || playbackData.isDashStream -> HlsJoinDataSource.uriFor(playbackData.streamUrl).toString()
-        playbackData.isSaavnStream || playbackData.isTidalStream || playbackData.isSpineStream -> playbackData.streamUrl
-        else -> "${playbackData.streamUrl}&range=0-${playbackData.format.contentLength ?: 10_000_000}"
-    }
-
-    // Separate joined HLS bytes from any cached YouTube rendition.
-    private fun DataSpec.withStream(url: String): DataSpec =
-        if (url.startsWith(HlsJoinDataSource.SCHEME + ":")) {
-            // "#hlsjoin2": joins cached before seek indexes were written must not be reused.
-            buildUpon().setUri(url.toUri()).setKey("$key#hlsjoin2")
-                .setFlags(flags or DataSpec.FLAG_DONT_CACHE_IF_LENGTH_UNKNOWN).build()
-        } else withUri(url.toUri())
 
     val downloadNotificationHelper =
         DownloadNotificationHelper(context, ExoDownloadService.CHANNEL_ID)
@@ -345,10 +157,13 @@ class DownloadUtil(
             downloadIndex,
             SharedKeyDownloaderFactory(
                 DefaultDownloaderFactory(
-                    CacheDataSource.Factory().setCache(downloadCache).setUpstreamDataSourceFactory(dataSourceFactory),
+                    CacheDataSource.Factory().setCache(downloadCache)
+                        .setUpstreamDataSourceFactory(dataSourceFactory),
                     Executor(Runnable::run),
                 ),
                 downloadIndex,
+                context.getString(R.string.offline_download_unavailable),
+                isOwnedLibraryItem = { id -> database.getSongByIdBlocking(id)?.song?.isLocal == true },
             ),
         ).apply {
             // Fail closed until the persisted preference is read.
@@ -372,26 +187,11 @@ class DownloadUtil(
                         publishDownload(download.request.id, download)
 
                         if (download.state == Download.STATE_FAILED) {
-                            // A retry must resolve a fresh URL after a CDN error or expired signature.
-                            songUrlCache.remove(download.request.id)
-                            Timber.e(
-                                finalException,
-                                "Download failed: id=%s title=%s reason=%d",
-                                download.request.id,
-                                Util.fromUtf8Bytes(download.request.data),
-                                download.failureReason,
-                            )
+                            Timber.e("Download failed (%d, %s)", download.failureReason, finalException?.javaClass?.simpleName)
                         }
 
-                        // An upgrade copy never touches the song's own downloaded flag.
-                        if (download.request.id.endsWith(UPGRADE_SUFFIX)) {
-                            val base = download.request.id.removeSuffix(UPGRADE_SUFFIX)
-                            when (download.state) {
-                                Download.STATE_COMPLETED -> scope.launch { finishUpgrade(base) }
-                                Download.STATE_FAILED -> pendingUpgrades.remove(base)
-                            }
-                            return
-                        }
+                        // Legacy upgrade entries do not own the recording's downloaded flag.
+                        if (download.request.id.endsWith(UPGRADE_SUFFIX)) return
 
                         val shared = download.request.storageKey() != download.request.id
                         when (download.state) {
@@ -415,7 +215,6 @@ class DownloadUtil(
                     }
 
                     override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
-                        songUrlCache.remove(download.request.id)
                         DownloadDuplicates.unregister(download.request.id)
                         autoDownloadRequests.remove(download.request.id)
                         publishDownload(download.request.id, null)
@@ -478,51 +277,23 @@ class DownloadUtil(
 
     fun getDownload(songId: String): Flow<Download?> = downloads.map { it[songId] }.distinctUntilChanged()
 
-    /** Queues a best-quality copy of a downloaded song; the current copy stays until it is complete. */
-    fun upgradeQuality(songId: String) {
-        val title = runBlocking(Dispatchers.IO) { database.songTitle(songId).orEmpty() }
-        val key = songId + UPGRADE_SUFFIX
-        DownloadService.sendAddDownload(
-            appContext,
-            ExoDownloadService::class.java,
-            DownloadRequest.Builder(key, key.toUri()).setCustomCacheKey(key).setData(title.toByteArray()).build(),
-            false,
-        )
-    }
-
-    /** Swaps the finished upgrade in only when it is better than what is stored; otherwise drops it. */
-    private suspend fun finishUpgrade(songId: String) {
-        val key = songId + UPGRADE_SUFFIX
-        val better = pendingUpgrades.remove(songId)
-        val current = database.format(songId).first()
-        if (better == null || (current != null && better.bitrate <= current.bitrate)) {
-            DownloadService.sendRemoveDownload(appContext, ExoDownloadService::class.java, key, false)
-            return
-        }
-        database.query { upsert(better) }
-        downloadCache.removeResource(songId)
-        if (appContext.dataStore.get(SaveDownloadsToMusicFolderKey, true)) exportToMusicFolder(songId, key)
-    }
-
-    private suspend fun exportToMusicFolder(songId: String, cacheKey: String = songId) {
+    private suspend fun exportToMusicFolder(songId: String) {
         val song = database.song(songId).first() ?: return
         val format = database.format(songId).first()
         val lyrics = database.lyrics(songId).first()?.lyrics
             ?: optionalSidecar { lyricsHelper.getLyrics(song.toMediaMetadata()).lyrics }
-        val video = if (song.song.isLocal) null else optionalSidecar { YTPlayerUtils.videoStream(songId) }
         currentCoroutineContext().ensureActive()
         DownloadExporter.export(
             context = appContext,
             cache = downloadCache,
             pkg = DownloadExporter.Package(
-                songId = cacheKey,
+                songId = songId,
                 title = song.song.title,
                 artist = song.artists.joinToString { it.name },
                 album = song.album?.title,
                 audioMimeType = format?.mimeType,
                 lyrics = lyrics?.takeUnless { it == com.convx.music.db.entities.LyricsEntity.LYRICS_NOT_FOUND },
                 coverUrl = song.song.thumbnailUrl,
-                video = video,
             ),
         )
     }
@@ -539,6 +310,3 @@ class DownloadUtil(
         scope.cancel()
     }
 }
-
-/** Cache key suffix for a quality-upgrade copy of a download. */
-const val UPGRADE_SUFFIX = "#hq"

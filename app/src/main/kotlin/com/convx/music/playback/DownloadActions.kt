@@ -6,11 +6,13 @@
 package com.convx.music.playback
 
 import android.content.Context
+import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
+import com.convx.music.R
 
 data class DownloadTarget(
     val id: String,
@@ -90,19 +92,21 @@ fun downloadSongs(
     songs: List<DownloadTarget>,
     downloads: Map<String, Download>,
 ) {
-    com.convx.music.utils.ArtistWordmarkAssets.prefetch(context, songs.map { it.artist })
-    val queuedIds = HashSet<String>()
-    songs.forEach { song ->
-        if (!queuedIds.add(song.id) || !shouldQueueDownload(downloads[song.id]?.state)) return@forEach
-        val owner = DownloadDuplicates.ownerOf(song.id, song.title, song.artist, song.durationSeconds) { candidate ->
-            downloads[candidate]?.let { it.state == Download.STATE_COMPLETED && it.request.storageKey() == candidate } == true
-        }
+    val candidates = songs.distinctBy { it.id }.filter { shouldQueueDownload(downloads[it.id]?.state) }
+    val eligible = candidates.filter { canDownloadOwnedMedia(it.id, it.id) }
+    if (eligible.size < candidates.size) {
+        Toast.makeText(context, R.string.offline_download_unavailable, Toast.LENGTH_SHORT).show()
+    }
+    if (eligible.isEmpty()) return
+
+    com.convx.music.utils.ArtistWordmarkAssets.prefetch(context, eligible.map { it.artist })
+    eligible.forEach { song ->
         DownloadService.sendAddDownload(
             context,
             ExoDownloadService::class.java,
             DownloadRequest
                 .Builder(song.id, song.id.toUri())
-                .setCustomCacheKey(owner ?: song.id)
+                .setCustomCacheKey(song.id)
                 .setData(song.title.toByteArray())
                 .build(),
             false,

@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,7 +26,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +36,6 @@ import com.composables.sfsymbols.SfSymbols
 import com.composables.sfsymbols.monochrome.SFECircle
 import com.composables.sfsymbols.monochrome.SFShuffle
 import com.convx.music.R
-import com.convx.music.constants.EnableTidalStreamingKey
 import com.convx.music.ui.component.shapes.ContinuousRoundedRectangle
 import com.convx.music.ui.ios.compat.AppTheme
 import com.convx.music.ui.ios.compat.Icon
@@ -47,8 +43,6 @@ import com.convx.music.ui.ios.compat.LocalContentColor
 import com.convx.music.ui.ios.compat.Text
 import com.convx.music.ui.theme.AppleTokens
 import com.convx.music.ui.utils.bounceClick
-import com.convx.music.utils.readLocalAudioProperties
-import com.convx.music.utils.rememberPreference
 
 /*
  * The Apple-Music album/playlist detail header, in three pieces:
@@ -249,15 +243,4 @@ fun DetailActionRow(
 
         if (trailing != null) trailing() else Spacer(Modifier.size(DetailActionHeight))
     }
-}
-
-/** True when a local file or enabled Tidal streaming can provide lossless audio. */
-@Composable
-fun rememberLosslessBadge(localSongId: String?): Boolean {
-    val tidalLossless by rememberPreference(EnableTidalStreamingKey, defaultValue = false)
-    val context = LocalContext.current
-    val localIsLossless by produceState(false, localSongId) {
-        value = localSongId?.let { readLocalAudioProperties(context, it)?.isLossless } == true
-    }
-    return tidalLossless || localIsLossless
 }

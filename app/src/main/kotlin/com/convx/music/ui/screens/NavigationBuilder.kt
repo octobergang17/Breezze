@@ -84,7 +84,6 @@ import com.convx.music.ui.screens.settings.PlayerSettings
 import com.convx.music.ui.screens.settings.PlayerAdvancedSettings
 import com.convx.music.ui.screens.settings.AppearanceAdvancedSettings
 import com.convx.music.ui.screens.settings.ContentAdvancedSettings
-import com.convx.music.ui.screens.settings.JioSettings
 import com.convx.music.ui.screens.settings.LocalFoldersSettingsScreen
 import com.convx.music.ui.screens.settings.ScanMusicScreen
 import com.convx.music.ui.screens.settings.SongTransitionsScreen
@@ -560,10 +559,6 @@ fun NavGraphBuilder.navigationBuilder(
 
     sharedComposable("settings/player/advanced") {
         PlayerAdvancedSettings(navController, scrollBehavior)
-    }
-
-    sharedComposable("settings/player/jio") {
-        JioSettings(navController, scrollBehavior)
     }
 
     sharedComposable("settings/scan_music") {

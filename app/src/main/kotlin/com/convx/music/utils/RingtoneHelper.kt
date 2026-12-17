@@ -27,8 +27,11 @@ import java.io.File
 import java.nio.ByteBuffer
 
 object RingtoneHelper {
+    // A playback grant alone does not authorize making a ringtone copy.
+    const val PROVIDER_RINGTONE_EXPORT_ENABLED = false
 
     suspend fun getStreamUrl(context: Context, songId: String): String? = withContext(Dispatchers.IO) {
+        if (!PROVIDER_RINGTONE_EXPORT_ENABLED) return@withContext null
         try {
             val connectivityManager = context.getSystemService<ConnectivityManager>()!!
             val audioQuality = AudioQuality.LOW

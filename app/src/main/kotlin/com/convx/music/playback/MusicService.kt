@@ -101,16 +101,10 @@ import com.convx.music.constants.AudioNormalizationKey
 import com.convx.music.constants.AudioOffload
 import com.convx.music.constants.AudioQualityKey
 import com.convx.music.constants.AutoDownloadOnLikeKey
-import com.convx.music.constants.EnableTidalStreamingKey
 import com.convx.music.constants.EnabledModulesKey
 import com.convx.music.constants.ModuleSettingsKey
 import com.convx.music.constants.ModuleSourcesKey
 import com.convx.music.constants.ForceSelectedQualityKey
-import com.convx.music.constants.EnableSaavnStreamingKey
-import com.convx.music.constants.SaavnAudioQualityKey
-import com.convx.music.constants.SaavnFallbackToYouTubeKey
-import com.convx.music.constants.TidalQualityKey
-import com.convx.music.constants.TidalInstanceUrlKey
 import com.convx.music.constants.AutoLoadMoreKey
 import com.convx.music.constants.AutoSkipNextOnErrorKey
 import com.convx.music.constants.AutoDjMixingEnabledKey
@@ -231,6 +225,8 @@ import com.convx.music.utils.NetworkConnectivityObserver
 import com.convx.music.utils.ScrobbleManager
 import com.convx.music.utils.SyncUtils
 import com.convx.music.utils.YTPlayerUtils
+import com.music.innertube.YouTubeNativeMediaUnavailable
+import com.music.innertube.YouTubePlaybackDenied
 import com.convx.music.constants.StopMusicOnTaskClearKey
 import com.convx.music.utils.dataStore
 import com.convx.music.utils.get
@@ -3066,7 +3062,7 @@ class MusicService :
         }
     }
 
-    /** Add HTTP, network, retry, source, and cause details to playback error logs. */
+    /** Log bounded playback diagnostics without media identifiers, URLs or raw exception messages. */
     private fun logPlayerErrorDetail(error: PlaybackException, mediaId: String?) {
         val httpCode = PlaybackErrorClassifier.getHttpResponseCode(error)?.toString() ?: "-"
         val transport = runCatching {
@@ -3082,20 +3078,17 @@ class MusicService :
                 }
             }
         }.getOrDefault("unknown")
-        val source = player.currentMediaItem?.localConfiguration?.uri?.let { uri ->
-            "${uri.host ?: "?"}(${uri.path?.length ?: 0}p,${uri.query?.length ?: 0}q)"
-        } ?: "?"
         val retries = mediaId?.let { currentMediaIdRetryCount[it] ?: 0 } ?: 0
 
         Timber.tag(TAG).w(
-            "Player error detail | mediaId=$mediaId | errorCode=${error.errorCode} | http=$httpCode | " +
+            "Player error | errorCode=${error.errorCode} | http=$httpCode | " +
                 "net=${if (isNetworkConnected.value) "connected" else "disconnected"}/$transport | " +
-                "retries=$retries | source=$source | state=${player.playbackState}"
+                "retries=$retries | state=${player.playbackState}"
         )
         var cause = error.cause
         var depth = 0
         while (cause != null && depth < 6) {
-            Timber.tag(TAG).w("Player error cause #$depth: ${cause::class.java.simpleName}: ${cause.message}")
+            Timber.tag(TAG).w("Player error cause #%d (%s)", depth, cause.javaClass.simpleName)
             cause = cause.cause
             depth++
         }
@@ -3106,14 +3099,12 @@ class MusicService :
 
         // Ignore delayed errors after the player has been released.
         if (!playerInitialized.value) {
-            Timber.tag(TAG).e(error, "Player error occurred but player not initialized")
+            Timber.tag(TAG).w("Ignoring player error %d while player is inactive", error.errorCode)
             return
         }
 
         val mediaId = player.currentMediaItem?.mediaId
         logPlayerErrorDetail(error, mediaId)
-        Timber.tag(TAG).w(error, "Player error occurred for $mediaId: errorCode=${error.errorCode}, message=${error.message}")
-        reportException(error)
 
         if (roomPlaybackBridge.jamActive.value) {
             recoverJamAudio(error, mediaId)
@@ -3123,7 +3114,7 @@ class MusicService :
         if (recoverCodecFailure(error, mediaId)) return
 
         if (mediaId != null && errorRecovery.hasExceededRetryLimit(mediaId)) {
-            Timber.tag(TAG).w("Song $mediaId has exceeded retry limit, skipping")
+            Timber.tag(TAG).w("Skipping after playback retry limit")
             errorRecovery.markSongAsFailed(mediaId)
             errorRecovery.handleFinalFailure()
             return
@@ -3477,12 +3468,6 @@ class MusicService :
         prefs[EnabledModulesKey] ?: "[]",
         prefs[ModuleSourcesKey] ?: "[]",
         prefs[ModuleSettingsKey] ?: "{}",
-        (prefs[EnableSaavnStreamingKey] ?: false).toString(),
-        prefs[SaavnAudioQualityKey].orEmpty(),
-        (prefs[SaavnFallbackToYouTubeKey] ?: true).toString(),
-        (prefs[EnableTidalStreamingKey] ?: false).toString(),
-        prefs[TidalQualityKey].orEmpty(),
-        prefs[TidalInstanceUrlKey].orEmpty(),
         (prefs[ForceSelectedQualityKey] ?: false).toString(),
     )
 
@@ -3506,9 +3491,7 @@ class MusicService :
             val fallbackSuffix = if (forceAacAudioMediaIds.contains(mediaId)) "#aac" else ""
             val videoMode = mediaId in videoModeMediaIds
             val forceStandard = mediaId in forceStandardAudioMediaIds
-            if (!hasModules && prefs[EnableTidalStreamingKey] != true && prefs[EnableSaavnStreamingKey] != true &&
-                !videoMode && !forceStandard
-            ) return "$mediaId$fallbackSuffix"
+            if (!hasModules && !videoMode && !forceStandard) return "$mediaId$fallbackSuffix"
             val fingerprint = (streamSourcePreferences(prefs) + listOf(
                 prefs[AudioQualityKey].orEmpty(), (prefs[DataSaverEnabledKey] ?: false).toString(),
                 videoMode.toString(), forceStandard.toString(),
@@ -3539,7 +3522,7 @@ class MusicService :
                 throw PlaybackException("Audio source is temporarily unavailable. Retry shortly.", null,
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
             }
-            Timber.tag("MusicService").i("FETCHING STREAM: $mediaId | quality=$audioQuality")
+            Timber.tag(TAG).i("Resolving media stream at quality %s", audioQuality)
             // Fail immediately offline; stream resolution requires a network connection.
             if (connectivityManager.activeNetwork == null) {
                 throw PlaybackException(
@@ -3562,7 +3545,7 @@ class MusicService :
                     throw playbackResolutionException(throwable)
                 }
             } finally {
-                Timber.tag(TAG).i("Stream fetch for $mediaId took ${SystemClock.elapsedRealtime() - fetchStart}ms")
+                Timber.tag(TAG).i("Stream resolution took %d ms", SystemClock.elapsedRealtime() - fetchStart)
             }
 
             if (effKey != effectiveCacheKey(mediaId)) throw java.io.IOException("Playback source changed during resolution")
@@ -3571,9 +3554,8 @@ class MusicService :
             val loudnessDb = playbackData.audioConfig?.loudnessDb
             val perceptualLoudnessDb = playbackData.audioConfig?.perceptualLoudnessDb
 
-            Timber.tag(TAG).d("Storing format for $mediaId with loudnessDb: $loudnessDb, perceptualLoudnessDb: $perceptualLoudnessDb")
             if (loudnessDb == null && perceptualLoudnessDb == null) {
-                Timber.tag(TAG).w("No loudness data available from YouTube for video: $mediaId")
+                Timber.tag(TAG).d("Stream has no loudness metadata")
             }
 
             database.query {
@@ -3595,15 +3577,13 @@ class MusicService :
             scope.launch(Dispatchers.IO) { recoverSong(mediaId, playbackData) }
 
             // Clear bypass flag now that we've fetched fresh stream
-            if (bypassCacheForQualityChange.remove(mediaId)) {
-                Timber.tag(TAG).d("Cleared bypass cache flag for $mediaId after fresh fetch")
-            }
+            bypassCacheForQualityChange.remove(mediaId)
 
             val streamUrl = playbackData.streamUrl
             if (playbackData.isHlsStream) hlsStreamKeys.add(effKey) else hlsStreamKeys.remove(effKey)
-            Timber.tag("SpineDebug").d("DataSourceResolver: resolved mediaId=$mediaId isSpineStream=${playbackData.isSpineStream} isTidalStream=${playbackData.isTidalStream} hls=${playbackData.isHlsStream}")
+            Timber.tag(TAG).d("Resolved stream (module=%b, HLS=%b)", playbackData.isSpineStream, playbackData.isHlsStream)
 
-            if (playbackData.isTidalStream || playbackData.isSpineStream) {
+            if (playbackData.isSpineStream) {
                 losslessStreamMediaIds.add(mediaId)
             } else {
                 losslessStreamMediaIds.remove(mediaId)
@@ -3614,13 +3594,16 @@ class MusicService :
 
             return ResolvedStream(
                 uri = streamUrl.toUri(),
-                directFile = playbackData.isTidalStream || playbackData.isSpineStream,
+                directFile = playbackData.isSpineStream,
                 hls = playbackData.isHlsStream,
             )
         }
 
         private fun playbackResolutionException(cause: Throwable): PlaybackException = when (cause) {
             is PlaybackException -> cause
+            is YouTubePlaybackDenied, is YouTubeNativeMediaUnavailable -> PlaybackException(
+                cause.message, cause, PlaybackException.ERROR_CODE_REMOTE_ERROR,
+            )
             is java.net.ConnectException, is java.net.UnknownHostException -> PlaybackException(
                 getString(R.string.error_no_internet),
                 cause,
@@ -3705,7 +3688,7 @@ class MusicService :
                         runCatching { source.close() }
                     }
                 } catch (e: Exception) {
-                    Timber.tag(TAG).d("Head prefetch failed for $mediaId: ${e.message}")
+                    Timber.tag(TAG).d("Media prefetch failed (%s)", e.javaClass.simpleName)
                 } finally {
                     headPrefetchInFlight.remove(mediaId)
                 }
@@ -3738,7 +3721,6 @@ class MusicService :
 
                 // Streaming formats use separate cache keys.
                 val effKey = effectiveCacheKey(mediaId)
-                Timber.tag("SpineDebug").d("DataSourceResolver: mediaId=$mediaId effKey=$effKey")
                 val spec = if (effKey == mediaId) dataSpec else dataSpec.buildUpon().setKey(effKey).build()
 
                 val shouldBypassCache = bypassCacheForQualityChange.contains(mediaId)
@@ -3762,7 +3744,7 @@ class MusicService :
                         return@Factory spec.withUri(it.first.toUri())
                     }
                 } else {
-                    Timber.tag("MusicService").i("BYPASSING CACHE for $mediaId due to quality change")
+                    Timber.tag(TAG).d("Bypassing stream cache after a quality change")
                 }
 
                 // This synchronous API may block; prefetch usually resolves the URL first.

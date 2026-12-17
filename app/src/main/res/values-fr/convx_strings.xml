@@ -1302,7 +1302,7 @@
     <string name="saavn_fallback_to_youtube">Réessayer sur YouTube si Saavn échoue</string>
     <string name="saavn_fallback_to_youtube_desc">Activé : si aucun titre ou flux correspondant n\'est trouvé sur JioSaavn, la lecture bascule sur YouTube. Désactivé : la lecture échoue au lieu de basculer silencieusement sur l\'audio YouTube.</string>
     <string name="force_selected_quality">Forcer cette qualité</string>
-    <string name="force_selected_quality_desc">Activé : utilise toujours la qualité sélectionnée ci-dessus, même si un module sans perte ou Tidal l\'améliorerait normalement en FLAC.</string>
+    <string name="force_selected_quality_desc">Utilise la qualité audio sélectionnée et ignore les améliorations sans perte et Dolby Atmos des modules connectés.</string>
     <string name="login_validation_failed_retrying">Impossible de confirmer la connexion, nouvelle tentative…</string>
     <string name="login_validation_failed_final">Échec de la connexion. Revenez en arrière et réessayez.</string>
     <string name="support_section">Assistance</string>

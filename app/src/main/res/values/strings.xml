@@ -252,6 +252,7 @@
     <string name="demucs_notice">Needs an htdemucs ONNX model file, usually 80 MB or more, and four stem files per song instead of two. Splitting is slow and heavy on the battery; leave the phone charging and the app closed. The model is tested after download and removed if it is not compatible.</string>
     <string name="demucs_ready">Demucs model is ready</string>
     <string name="demucs_download_failed">Could not download the model</string>
+    <string name="offline_download_unavailable">This source does not allow offline copies.</string>
     <string name="demucs_incompatible">This model is not compatible and was removed</string>
     <string name="demucs_corrupt">The download was damaged and was removed. Try again.</string>
     <string name="demucs_notice_default">Leave the link as it is to download htdemucs (%1$s), or paste another htdemucs ONNX link. Meta\'s Demucs weights are licensed CC BY-NC 4.0, for non-commercial use only. Splitting is slow and heavy on the battery, and makes four stem files per song instead of two; leave the phone charging. The model is checked after download and removed if it doesn\'t work.</string>

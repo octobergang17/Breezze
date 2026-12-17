@@ -1303,7 +1303,7 @@
     <string name="saavn_fallback_to_youtube">Retry on YouTube if Saavn fails</string>
     <string name="saavn_fallback_to_youtube_desc">On: if no matching track or stream is found on JioSaavn, plays from YouTube instead. Off: playback fails instead of silently swapping to YouTube audio.</string>
     <string name="force_selected_quality">Force this quality</string>
-    <string name="force_selected_quality_desc">On: always use the quality selected above, even if a lossless module or Tidal would otherwise upgrade it to FLAC.</string>
+    <string name="force_selected_quality_desc">Use the selected audio quality and skip lossless and Dolby Atmos upgrades from connected modules.</string>
     <string name="login_validation_failed_retrying">Couldn\'t confirm sign-in, retrying…</string>
     <string name="login_validation_failed_final">Sign-in failed. Go back and try again.</string>
     <string name="support_section">Support</string>
