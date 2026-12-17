@@ -83,6 +83,8 @@ internal class IosPlaybackController(
     private var standbyPlayer = secondaryPlayer
     private val _playbackSnapshot = MutableStateFlow(PlaybackSnapshot.EMPTY)
     override val playbackSnapshot: StateFlow<PlaybackSnapshot> = _playbackSnapshot.asStateFlow()
+    private val mutableVideoPlayer = MutableStateFlow<AVPlayer?>(null)
+    val videoPlayer: StateFlow<AVPlayer?> = mutableVideoPlayer.asStateFlow()
     override val sleepTimer = PlaybackSleepTimer(
         scope = scope,
         nowMillis = { Clock.System.now().toEpochMilliseconds() },
@@ -412,6 +414,7 @@ internal class IosPlaybackController(
     override fun release() {
         if (released) return
         released = true
+        mutableVideoPlayer.value = null
         val finalCheckpoint = currentCheckpoint()
         resolveJob?.cancel()
         startupTimeoutJob?.cancel()
@@ -554,6 +557,9 @@ internal class IosPlaybackController(
         ) ?: return null
         if (incomingIndex == currentIndex) return null
         val incoming = queue.getOrNull(incomingIndex) ?: return null
+        if (outgoing.providerId == IosOfflineAudio.VIDEO_PROVIDER_ID || incoming.providerId == IosOfflineAudio.VIDEO_PROVIDER_ID) {
+            return null
+        }
         val outgoingIdentity = outgoing.analysisIdentity
         val incomingIdentity = incoming.analysisIdentity
         trackAnalysisCache.preload(outgoingIdentity)
@@ -694,6 +700,14 @@ internal class IosPlaybackController(
 
     private fun publish() {
         val track = currentRequest
+        // The offline resolver has already matched the video provider and media type.
+        // Attach the layer as soon as its item is installed, before AVPlayer starts.
+        // presentationSize is asynchronous and must not gate creation of the view
+        // that is responsible for displaying the first frame.
+        mutableVideoPlayer.value = activePlayer.takeIf {
+            !released && track?.providerId == IosOfflineAudio.VIDEO_PROVIDER_ID &&
+                activeStream != null
+        }
         _playbackSnapshot.value = if (track == null) PlaybackSnapshot.EMPTY else PlaybackSnapshot(
             track = PlaybackTrackSnapshot(
                 id = track.id,
@@ -837,6 +851,15 @@ internal class IosPlaybackController(
 
     private fun applyEqualizer(player: AVPlayer, settings: PlaybackSettings) {
         if (convx_av_player_item_status(player) != AVPlayerItemStatusReadyToPlay) return
+        // The native simulator crashed in ProcessingTapManager after installing
+        // an audio processing tap on a local video. Keep audiovisual playback
+        // on AVPlayer's native audio path until video DSP has runtime acceptance.
+        // Video items are never preloaded on the standby deck (see crossfade policy).
+        if (player === activePlayer && currentRequest?.providerId == IosOfflineAudio.VIDEO_PROVIDER_ID) {
+            trackAnalysisCollector.invalidate(player)
+            trackAnalysisCollector.markProcessingInstalled(player)
+            return
+        }
         if (trackAnalysisCollector.hasActiveRun(player)) {
             trackAnalysisCollector.invalidate(player)
         }

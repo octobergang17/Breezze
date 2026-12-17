@@ -21,9 +21,10 @@ import platform.Foundation.NSURL
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UniformTypeIdentifiers.UTTypeAudio
+import platform.UniformTypeIdentifiers.UTTypeMovie
 import platform.darwin.NSObject
 
-private class AudioPickerDelegate(
+private class OfflineMediaPickerDelegate(
     private val selected: (NSURL?) -> Unit,
 ) : NSObject(), UIDocumentPickerDelegateProtocol {
     override fun documentPicker(controller: UIDocumentPickerViewController, didPickDocumentsAtURLs: List<*>) {
@@ -46,14 +47,14 @@ internal fun IosOfflineDialog(
     var tracks by remember { mutableStateOf(emptyList<PlaybackRequestTrack>()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var delegate by remember { mutableStateOf<AudioPickerDelegate?>(null) }
+    var delegate by remember { mutableStateOf<OfflineMediaPickerDelegate?>(null) }
     var confirmRemove by remember { mutableStateOf<PlaybackRequestTrack?>(null) }
     fun runOperation(block: suspend () -> Unit) {
         busy = true
         scope.launch {
             try { block(); tracks = store.list() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { message = "Operation failed. Check the audio file and available device storage." }
+            catch (_: Exception) { message = "Operation failed. Check the media file and available device storage." }
             finally { busy = false }
         }
     }
@@ -62,19 +63,22 @@ internal fun IosOfflineDialog(
         Column(Modifier.fillMaxWidth().background(Color(0xFF151515)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                OfflineText("Offline audio")
+                OfflineText("Offline media")
                 OfflineText("Done", Modifier.clickable(enabled = !busy, onClick = onDismiss))
             }
-            OfflineText("Save your own audio files. No fixed storage quota.")
+            OfflineText("Save your own audio or video files. No fixed storage quota.")
             OfflineText("Import from Files…", Modifier.clickable(enabled = !busy) {
                 busy = true
-                val picker = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeAudio), asCopy = false)
-                val retained = AudioPickerDelegate { url ->
+                val picker = UIDocumentPickerViewController(
+                    forOpeningContentTypes = listOf(UTTypeAudio, UTTypeMovie),
+                    asCopy = false,
+                )
+                val retained = OfflineMediaPickerDelegate { url ->
                     delegate = null
                     if (url == null) busy = false
                     else runOperation {
                         val granted = url.startAccessingSecurityScopedResource()
-                        try { store.importFile(url); message = "Audio saved for offline listening." }
+                        try { store.importFile(url); message = "Media saved for offline playback." }
                         finally { if (granted) url.stopAccessingSecurityScopedResource() }
                     }
                 }
