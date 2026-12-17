@@ -115,7 +115,7 @@ val androidAppDependenciesModule = module {
     single { SyncUtils(androidContext(), get(), get(), get()) }
     single { EqualizerService() }
     single { EQProfileRepository(androidContext()) }
-    single { WrappedManager(get(), androidContext()) }
+    single { WrappedManager(get()) }
     single {
         DownloadUtil(
             context = androidContext(),

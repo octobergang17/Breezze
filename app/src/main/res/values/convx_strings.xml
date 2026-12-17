@@ -598,6 +598,14 @@
     <string name="wrapped_end_playlist_saved">Playlist Saved</string>
     <string name="wrapped_logo_content_description">Breezze logo</string>
     <string name="wrapped_year">2025</string>
+    <string name="recap_year_title">Breezze Recap %1$d</string>
+    <string name="recap_home_subtitle">See the year’s listening history from this device.</string>
+    <string name="recap_loading">Loading your Recap…</string>
+    <string name="recap_empty">There’s no listening history for this Recap yet.</string>
+    <string name="recap_load_failed">Your listening history couldn’t be loaded.</string>
+    <string name="recap_summary_title">Your Recap</string>
+    <string name="recap_add_playlist">Add Recap Playlist</string>
+    <string name="recap_minutes_story">%1$s minutes listened on this device.</string>
     <string name="wrapped_ready_title">YOUR WRAPPED IS READY!</string>
     <string name="wrapped_ready_subtitle">Time to see what you loved this year.</string>
     <string name="wrapped_thank_you">Thank you for listening</string>
