@@ -135,6 +135,24 @@ class ModulePreferredPlaybackTest {
         assertEquals(0, fallbackCalls)
     }
 
+    @Test fun malformedAndRemovedExplicitProvidersNeverInvokeCatalogFallback() = runTest {
+        val repository = ModuleRepository(ModuleClient(FixtureTransport(), FixtureScripts()), FixtureStore())
+        var fallbackCalls = 0
+        val resolver = ModuleAudioStreamResolver(repository, object : AudioStreamResolver {
+            override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
+                fallbackCalls++
+                return Result.success(PlaybackAudioStream("https://other.example/audio", "audio/mp4", null, 0))
+            }
+        })
+        val malformed = request.copy(providerId = "spine:!")
+        val removed = ModuleTrack("removed-source", "Removed", ModuleSearchResult(id = "song")).playbackRequest()
+        assertTrue(resolver.resolve(malformed).isFailure)
+        assertTrue(resolver.resolve(removed).isFailure)
+        val rejected = PlaybackAudioStream("https://old.example/audio", "audio/mp4", null, 0)
+        assertTrue(resolver.resolveAfterFailure(removed, rejected).isFailure)
+        assertEquals(0, fallbackCalls)
+    }
+
     @Test fun incompatiblePreferredFormatFallsBackWithoutChangingRecordingIdentity() = runTest {
         val transport = FixtureTransport().apply {
             respond(source, """{"category:modules":[{"id":"m","name":"Module","download":"main.js"}]}""")
