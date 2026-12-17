@@ -34,7 +34,7 @@ import com.convx.music.constants.InnerTubeCookieKey
 import com.convx.music.constants.QuickPicks
 import com.convx.music.constants.QuickPicksKey
 import com.convx.music.constants.ShowWrappedCardKey
-import com.convx.music.constants.WrappedSeenKey
+import com.convx.music.constants.RecapSeenYearKey
 import com.convx.music.R
 import com.convx.music.db.MusicDatabase
 import com.convx.music.history.ListenHistoryRepository
@@ -48,6 +48,7 @@ import com.convx.music.db.entities.SpeedDialItem
 import com.convx.music.extensions.filterVideoSongs
 import com.convx.music.extensions.toEnum
 import com.convx.music.models.SimilarRecommendation
+import com.convx.music.ui.screens.wrapped.RecapPeriod
 import com.convx.music.ui.screens.wrapped.WrappedManager
 import com.convx.music.utils.SyncUtils
 import com.convx.music.utils.dataStore
@@ -351,14 +352,10 @@ class HomeViewModel(
 
     val showWrappedCard: StateFlow<Boolean> = context.dataStore.data.map { prefs ->
         val showWrappedPref = prefs[ShowWrappedCardKey] ?: false
-        val seen = prefs[WrappedSeenKey] ?: false
-        val isBeforeDate = LocalDate.now().isBefore(LocalDate.of(2026, 2, 1))
+        val today = LocalDate.now()
+        val seen = prefs[RecapSeenYearKey] == RecapPeriod.forDate(today).year
 
-        isBeforeDate && (!seen || showWrappedPref)
-    }.stateIn(viewModelScope, SharingStarted.Lazily, false)
-
-    val wrappedSeen: StateFlow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[WrappedSeenKey] ?: false
+        showWrappedPref || (RecapPeriod.isSeason(today) && !seen)
     }.stateIn(viewModelScope, SharingStarted.Lazily, false)
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -419,9 +416,12 @@ class HomeViewModel(
     }
 
     fun markWrappedAsSeen() {
+        val recap = wrappedManager.state.value
+        val year = recap.year ?: return
+        if (recap.topSongs.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
             context.dataStore.edit {
-                it[WrappedSeenKey] = true
+                it[RecapSeenYearKey] = year
             }
         }
     }

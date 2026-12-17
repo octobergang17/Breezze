@@ -62,6 +62,8 @@ RETIRED_FONT_ASSETS = {
 # Source and attribution remain available at BASELINE.
 RETIRED_PROVIDER_SOURCES = {
     "app/src/main/kotlin/com/convx/music/ui/screens/settings/JioSettings.kt",
+    "app/src/main/kotlin/com/convx/music/ui/screens/wrapped/WrappedAudioService.kt",
+    "app/src/main/kotlin/com/convx/music/ui/screens/wrapped/WrappedConstants.kt",
     "app/src/main/kotlin/com/convx/music/utils/tidal/TidalService.kt",
     "app/src/test/java/com/convx/music/utils/tidal/TidalServiceTest.kt",
     "integrations/src/main/kotlin/com/music/jiosaavn/SaavnService.kt",
