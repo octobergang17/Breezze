@@ -33,6 +33,7 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.koin.compose)
     implementation(libs.kotlinx.coroutines.swing)
+    if (os.startsWith("windows")) implementation(libs.jnaPlatform) else compileOnly(libs.jnaPlatform)
     implementation(libs.ktor.client.okhttp)
     listOf("base", "graphics", "media", "swing").forEach {
         implementation("org.openjfx:javafx-$it:" + libs.versions.javafx.get() + ":$fxPlatform")
