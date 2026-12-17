@@ -289,16 +289,16 @@ static inline void convx_eq_tap_process(
     MTAudioProcessingTapFlags *flagsOut
 ) {
     (void)flags;
-    CMTimeRange sourceTimeRange;
+    if (bufferListInOut == NULL || numberFramesOut == NULL) return;
     const OSStatus status = MTAudioProcessingTapGetSourceAudio(
         tap,
         numberFrames,
         bufferListInOut,
         flagsOut,
-        numberFramesOut,
-        &sourceTimeRange
+        NULL,
+        numberFramesOut
     );
-    if (status != noErr || bufferListInOut == NULL || numberFramesOut == NULL) return;
+    if (status != noErr) return;
 
     ConvxEqualizerTapState *state = (ConvxEqualizerTapState *)MTAudioProcessingTapGetStorage(tap);
     if (state == NULL || state->format.mChannelsPerFrame == 0 || state->format.mChannelsPerFrame > 2) return;

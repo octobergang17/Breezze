@@ -682,6 +682,8 @@ class MusicService :
         )
         player = createExoPlayer()
         player.addListener(this@MusicService)
+        sleepTimer = SleepTimer(scope, player)
+        player.addListener(sleepTimer)
 
         AudioCache.init(playerCache, downloadCache)
         AudioCache.prefetchHead = streamResolver::prefetchAnalysisHead
@@ -713,7 +715,7 @@ class MusicService :
             },
             djEngine = djEngine,
             warmUpcoming = streamResolver::prefetchUpcoming,
-            allowed = { !roomPlaybackBridge.jamActive.value },
+            allowed = { !roomPlaybackBridge.jamActive.value && sleepTimer.allowsCrossfade },
         )
         crossfade?.start()
 
@@ -726,9 +728,6 @@ class MusicService :
                 cachedPersistentQueue = prefs[PersistentQueueKey] ?: true
             }
         }
-        sleepTimer = SleepTimer(scope, player)
-        player.addListener(sleepTimer)
-
         playerInitialized.value = true
         Timber.tag(TAG).d("Player successfully initialized")
 
@@ -4306,7 +4305,6 @@ class MusicService :
             applyShuffleOrder(incoming.currentMediaItemIndex, incoming.mediaItemCount, shufflePlaylistFirst)
         }
 
-        sleepTimer.notifySongTransition()
         if (player.isPlaying) audioResources.acquireWifiLock()
     }
 

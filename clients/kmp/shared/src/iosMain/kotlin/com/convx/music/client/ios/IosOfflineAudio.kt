@@ -32,9 +32,15 @@ internal class IosOfflineAudio(private val root: String) {
         "wav" -> "audio/wav"
         "m4a", "aac" -> "audio/mp4"
         "aif", "aiff" -> "audio/aiff"
+        "mp4", "m4v" -> "video/mp4"
+        "mov" -> "video/quicktime"
         else -> null
     }
-    private fun track(id: String, name: String) = PlaybackRequestTrack(PROVIDER_ID, id, name, emptyList())
+    private fun provider(mimeType: String) =
+        if (mimeType.startsWith("video/")) VIDEO_PROVIDER_ID else PROVIDER_ID
+
+    private fun track(id: String, name: String) =
+        PlaybackRequestTrack(provider(requireNotNull(mime(name))), id, name, emptyList())
 
     private fun record(id: String): String? {
         if (!validId(id)) return null
@@ -55,20 +61,20 @@ internal class IosOfflineAudio(private val root: String) {
             val source = attributes(path)
             require(source?.get(NSFileType) == NSFileTypeRegular)
             val size = (source?.get(NSFileSize) as? NSNumber)?.longLongValue ?: 0L
-            require(size > 0L) { "Audio file is empty" }
+            require(size > 0L) { "Media file is empty" }
             val free = (files.attributesOfFileSystemForPath(root, error = null)?.get(NSFileSystemFreeSize) as? NSNumber)?.longLongValue
             require(free == null || size <= free) { "Not enough device storage" }
             val id = NSUUID().UUIDString.lowercase()
             val temporary = "$root/.import-$id"
             check(files.createDirectoryAtPath(temporary, withIntermediateDirectories = false, attributes = null, error = null))
             try {
-                check(files.copyItemAtPath(path, toPath = "$temporary/$name", error = null)) { "Audio copy failed" }
+                check(files.copyItemAtPath(path, toPath = "$temporary/$name", error = null)) { "Media copy failed" }
                 val copied = attributes("$temporary/$name")
                 check(copied?.get(NSFileType) == NSFileTypeRegular)
                 val copiedSize = (copied?.get(NSFileSize) as? NSNumber)?.longLongValue
                 val currentSize = (attributes(path)?.get(NSFileSize) as? NSNumber)?.longLongValue
-                require(copiedSize == size && currentSize == size) { "Audio file changed during import" }
-                check(files.moveItemAtPath(temporary, toPath = "$root/$id", error = null)) { "Could not publish offline audio" }
+                require(copiedSize == size && currentSize == size) { "Media file changed during import" }
+                check(files.moveItemAtPath(temporary, toPath = "$root/$id", error = null)) { "Could not publish offline media" }
                 track(id, name)
             } finally {
                 if (files.fileExistsAtPath(temporary)) files.removeItemAtPath(temporary, error = null)
@@ -93,15 +99,21 @@ internal class IosOfflineAudio(private val root: String) {
 
     suspend fun resolve(request: PlaybackRequestTrack): PlaybackAudioStream? = withContext(Dispatchers.Default) {
         lock.withLock {
-            if (request.providerId != PROVIDER_ID) return@withLock null
+            if (!supportsProvider(request.providerId)) return@withLock null
             directory()
             val path = record(request.id) ?: return@withLock null
-            PlaybackAudioStream(NSURL.fileURLWithPath(path).absoluteString.orEmpty(),
-                requireNotNull(mime(path)), null, 0)
+            val mimeType = requireNotNull(mime(path))
+            if (request.providerId != provider(mimeType)) return@withLock null
+            PlaybackAudioStream(NSURL.fileURLWithPath(path).absoluteString.orEmpty(), mimeType, null, 0)
         }
     }
 
-    companion object { const val PROVIDER_ID = "breezze_ios_offline_audio" }
+    companion object {
+        const val PROVIDER_ID = "breezze_ios_offline_audio"
+        const val VIDEO_PROVIDER_ID = "breezze_ios_offline_video"
+
+        fun supportsProvider(id: String) = id == PROVIDER_ID || id == VIDEO_PROVIDER_ID
+    }
 }
 
 /** Only the managed offline provider can supply a file URL. */
@@ -111,7 +123,7 @@ internal class IosOfflineResolver(
 ) : AudioStreamResolver {
     override suspend fun resolveAfterFailure(track: PlaybackRequestTrack, failed: PlaybackAudioStream): Result<PlaybackAudioStream> =
         try {
-            require(track.providerId != IosOfflineAudio.PROVIDER_ID) { "Offline files cannot use remote failover" }
+            require(!IosOfflineAudio.supportsProvider(track.providerId)) { "Offline files cannot use remote failover" }
             Result.success(requireRemote(upstream.resolveAfterFailure(track, failed).getOrThrow()))
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -127,8 +139,8 @@ internal class IosOfflineResolver(
 
     override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
         return try {
-            if (track.providerId == IosOfflineAudio.PROVIDER_ID) {
-                Result.success(offline.resolve(track) ?: error("Offline audio missing"))
+            if (IosOfflineAudio.supportsProvider(track.providerId)) {
+                Result.success(offline.resolve(track) ?: error("Offline media missing"))
             } else {
                 Result.success(requireRemote(upstream.resolve(track).getOrThrow()))
             }

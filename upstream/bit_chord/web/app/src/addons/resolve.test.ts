@@ -1,13 +1,20 @@
 import { expect, it, vi } from 'vitest';
-import { searchAddons, streamForKey } from './resolve';
+import { addonStreamFor, searchAddons, streamForKey } from './resolve';
 import { useAddons, type AddonConfig } from './store';
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('@/extension/bridge', () => ({ getBridge: () => ({ call }), waitForBridge: async () => ({ call }) }));
 
 const response = (body: unknown, status = 200) => ({ status, body: JSON.stringify(body), headers: {}, authed: false });
+const searchRow = { id: 'recording', title: 'The Song', streamURL: 'https://cdn.example/search-grant.mp3' };
 
-function connect(id: string, resources: string[], stream: () => ReturnType<typeof response>) {
+function connect(
+  id: string,
+  resources: string[],
+  stream: () => ReturnType<typeof response>,
+  downloadPolicy: () => boolean | undefined = () => undefined,
+  search: () => unknown[] = () => [searchRow],
+) {
   const source: AddonConfig = {
     id, label: 'Test addon', baseUrl: `https://addon.example/${id}`, enabled: true,
     qualityOptions: [], pickedQuality: null, bitchordAuth: null,
@@ -16,9 +23,9 @@ function connect(id: string, resources: string[], stream: () => ReturnType<typeo
   call.mockClear();
   call.mockImplementation(async (_method: string, { url }: { url: string }) => {
     const path = new URL(url).pathname;
-    if (path.endsWith('/manifest.json')) return response({ id, resources });
+    if (path.endsWith('/manifest.json')) return response({ id, resources, allowDownloads: downloadPolicy() });
     if (path.endsWith('/search')) {
-      return response({ tracks: [{ id: 'recording', title: 'The Song', streamURL: 'https://cdn.example/search-grant.mp3' }] });
+      return response({ tracks: search() });
     }
     return stream();
   });
@@ -38,6 +45,49 @@ it('can still play row grants expressly offered by a public search-only addon', 
   expect(call.mock.calls.some(([, { url }]) => new URL(url).pathname.endsWith('/stream/recording'))).toBe(false);
 });
 
+it('renews an expired search grant for the exact selected recording', async () => {
+  let nextExpiry = 1;
+  connect('expiring-search-grant', ['search'], () => { throw new Error('No stream endpoint declared'); },
+    undefined, () => [{ ...searchRow, expiresAt: nextExpiry }]);
+  const [row] = await searchAddons('original query');
+  const key = row!.key;
+  await expect(streamForKey(key)).resolves.toBeNull();
+  nextExpiry = 4_102_444_800;
+  await expect(streamForKey(key)).resolves.toMatchObject({ url: searchRow.streamURL });
+  const queries = call.mock.calls.map(([, { url }]) => new URL(url)).filter((url) => url.pathname.endsWith('/search'));
+  expect(queries.map((url) => url.searchParams.get('q'))).toEqual(['original query', 'original query', 'original query']);
+});
+
+it.each([
+  { trackId: 'another-recording' },
+  { encrypted: true },
+  { error: 'Not available' },
+])('rejects restricted search grants (%o)', async (details) => {
+  const id = `restricted-search-${Object.keys(details)[0]}`;
+  connect(id, ['search'], () => { throw new Error('No stream endpoint declared'); },
+    undefined, () => [{ ...searchRow, ...details }]);
+  const [row] = await searchAddons('The Song');
+  await expect(streamForKey(row!.key)).resolves.toBeNull();
+});
+
+it('uses current search grants when downloading and never saves another recording', async () => {
+  let tracks: unknown[] = [searchRow];
+  connect('search-download', ['search'], () => { throw new Error('No stream endpoint declared'); },
+    () => true, () => tracks);
+  const [row] = await searchAddons('The Song');
+  const key = row!.key;
+
+  tracks = [{ ...searchRow, allowDownloads: false }];
+  await expect(streamForKey(key, { download: true })).resolves.toBeNull();
+  tracks = [{ ...searchRow, id: 'another-recording' }];
+  await expect(streamForKey(key, { download: true })).resolves.toBeNull();
+  tracks = [{ ...searchRow, mimeType: 'application/dash+xml' }];
+  await expect(streamForKey(key, { download: true })).resolves.toBeNull();
+  tracks = [{ ...searchRow, streamURL: 'https://cdn.example/current-grant.mp3' }];
+  await expect(streamForKey(key, { download: true })).resolves.toMatchObject({ url: 'https://cdn.example/current-grant.mp3' });
+  expect(call.mock.calls.some(([, { url }]) => new URL(url).pathname.includes('/stream/'))).toBe(false);
+});
+
 it('rejects expired grants and requests a fresh grant on the next lookup', async () => {
   let nextExpiry = 1;
   connect('expiring', ['search', 'stream'], () => response({ url: 'https://cdn.example/stream.mp3', expiresAt: nextExpiry }));
@@ -46,4 +96,70 @@ it('rejects expired grants and requests a fresh grant on the next lookup', async
   nextExpiry = 4_102_444_800;
   await expect(streamForKey(row!.key)).resolves.toMatchObject({ url: 'https://cdn.example/stream.mp3' });
   expect(call.mock.calls.filter(([, { url }]) => new URL(url).pathname.endsWith('/stream/recording'))).toHaveLength(2);
+});
+
+it('rejects a stream grant whose recording differs from the selected row', async () => {
+  let grant: unknown = { url: 'https://cdn.example/stream.mp3', track: { id: 'another-recording' } };
+  connect('wrong-recording', ['search', 'stream'], () => response(grant));
+  const [row] = await searchAddons('The Song');
+  const key = row!.key;
+  await expect(streamForKey(key, { fresh: true })).resolves.toBeNull();
+
+  grant = { url: 'https://cdn.example/stream.mp3', trackId: 'another-recording', track: { id: 'recording' } };
+  await expect(streamForKey(key, { fresh: true })).resolves.toBeNull();
+
+  grant = { url: 'https://cdn.example/stream.mp3', trackId: 'recording', track: { id: 'recording' } };
+  await expect(streamForKey(key, { fresh: true })).resolves.toMatchObject({ trackId: 'recording' });
+});
+
+it('tries the next enabled provider after the preferred provider returns a different recording', async () => {
+  const sources: AddonConfig[] = ['primary', 'secondary'].map((id) => ({
+    id, label: id, baseUrl: `https://addon.example/${id}`, enabled: true,
+    qualityOptions: [], pickedQuality: null, bitchordAuth: null,
+  }));
+  useAddons.setState({ sources, playFromAddons: true });
+  call.mockImplementation(async (_method: string, { url }: { url: string }) => {
+    const [, source, endpoint] = new URL(url).pathname.split('/');
+    if (endpoint === 'manifest.json') return response({ id: source, resources: ['search', 'stream'] });
+    if (endpoint === 'search') return response({ tracks: [{ id: 'recording', title: 'The Song', artist: 'The Artist', duration: 200 }] });
+    return response({ url: `https://cdn.example/${source}.flac`, track: { id: source === 'primary' ? 'wrong' : 'recording' } });
+  });
+
+  await expect(addonStreamFor({ title: 'The Song', artist: 'The Artist', durationSec: 200 })).resolves.toMatchObject({
+    configId: 'secondary', trackId: 'recording', url: 'https://cdn.example/secondary.flac',
+  });
+});
+
+it('checks the current manifest before downloading and keeps permitted streaming available', async () => {
+  let allowed: boolean | undefined;
+  connect('download-policy', ['search', 'stream'], () => response({ url: 'https://cdn.example/track.mp3' }), () => allowed);
+  const [row] = await searchAddons('The Song');
+  const key = row!.key;
+  await expect(streamForKey(key, { download: true })).resolves.toBeNull();
+  expect(call.mock.calls.some(([, { url }]) => new URL(url).pathname.includes('/stream/'))).toBe(false);
+
+  allowed = true;
+  await expect(streamForKey(key, { download: true })).resolves.toMatchObject({ url: 'https://cdn.example/track.mp3' });
+  allowed = false;
+  await expect(streamForKey(key, { download: true })).resolves.toBeNull();
+  await expect(streamForKey(key)).resolves.toMatchObject({ url: 'https://cdn.example/track.mp3' });
+});
+
+it.each([
+  ['recording restriction', { url: 'https://cdn.example/track.mp3', allowDownloads: false }],
+  ['manifest URL', { url: 'https://cdn.example/track.m3u8' }],
+  ['manifest MIME type', { url: 'https://cdn.example/opaque', mimeType: 'application/dash+xml' }],
+] as const)('filters a download with a %s even when the addon allows downloads', async (name, grant) => {
+  connect(name.replaceAll(' ', '-'), ['search', 'stream'], () => response(grant), () => true);
+  const [row] = await searchAddons('The Song');
+  await expect(streamForKey(row!.key, { download: true })).resolves.toBeNull();
+});
+
+it('refuses a saved row after the listener disables its source', async () => {
+  connect('disabled', ['search', 'stream'], () => response({ url: 'https://cdn.example/track.mp3' }), () => true);
+  const [row] = await searchAddons('The Song');
+  useAddons.setState({ sources: useAddons.getState().sources.map((source) => ({ ...source, enabled: false })) });
+  await expect(streamForKey(row!.key)).resolves.toBeNull();
+  await expect(streamForKey(row!.key, { download: true })).resolves.toBeNull();
+  expect(call.mock.calls.some(([, { url }]) => new URL(url).pathname.includes('/stream/'))).toBe(false);
 });
