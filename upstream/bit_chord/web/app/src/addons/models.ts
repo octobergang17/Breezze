@@ -56,7 +56,7 @@ export interface AddonManifest {
   version: string;
   resources: string[];
   settings: AddonSetting[];
-  /** `allowDownloads`; the desktop app has no downloads, but it is kept with the source. */
+  /** `allowDownloads`; the provider explicitly allows saving media files. */
   downloadsAllowed: boolean;
   /** `bitchordAuth`: every request has to carry addon auth's token and proof. */
   requiresBitChordAuth: boolean;
@@ -82,7 +82,7 @@ export function parseManifest(raw: unknown): AddonManifest {
     version: str(o.version),
     resources: strList(o.resources),
     settings,
-    downloadsAllowed: asFlag(o.allowDownloads) ?? true,
+    downloadsAllowed: asFlag(o.allowDownloads) === true,
     requiresBitChordAuth: asFlag(o.bitchordAuth) ?? false,
   };
 }
@@ -117,8 +117,9 @@ export interface AddonTrack {
   artwork: string | null;
   format: string;
   audioQuality: string;
-  /** A stream URL on the row itself: the fallback when `/stream` has nothing. */
-  streamURL: string | null;
+  /** The grant a public search-only addon returned with this recording. */
+  stream: AddonStream | null;
+  downloadsAllowed: boolean | null;
   isDolbyAtmos: boolean;
   isHiRes: boolean;
 }
@@ -135,6 +136,7 @@ export function parseSearch(raw: unknown): AddonTrack[] {
     const audioQuality = str(t.audioQuality);
     const format = str(t.format);
     const modes = `${str(t.audioMode)} ${strList(t.audioModes).join(' ')}`;
+    const streamURL = optStr(t.streamURL);
     return {
       id: str(t.id),
       title: str(t.title),
@@ -144,7 +146,8 @@ export function parseSearch(raw: unknown): AddonTrack[] {
       artwork: optStr(t.artworkURL) ?? optStr(t.albumArtworkURL),
       format,
       audioQuality,
-      streamURL: optStr(t.streamURL),
+      stream: streamURL ? parseStream({ ...t, url: streamURL }) : null,
+      downloadsAllowed: asFlag(t.allowDownloads),
       isDolbyAtmos: t.atmos === true || ATMOS_HINT.test(`${audioQuality} ${modes} ${format}`),
       isHiRes: HI_RES_HINT.test(`${audioQuality} ${format}`),
     };
@@ -155,6 +158,9 @@ export function parseSearch(raw: unknown): AddonTrack[] {
 
 export interface AddonStream {
   url: string;
+  /** Recording identifiers echoed by the provider, when present. */
+  reportedTrackIds: string[];
+  downloadsAllowed: boolean | null;
   /** The provider's grant deadline in Unix epoch seconds. */
   expiresAt: number | null;
   format: string;
@@ -179,20 +185,20 @@ const KHZ_LABEL = /([\d.]+)\s*kHz/i;
 const BIT_DEPTH_LABEL = /(\d{1,2})\s*-?\s*bit/i;
 
 function transportOf(o: Json): AddonStream['transport'] {
-  const stated = optStr(o.manifest) ?? optStr(o.mediaType) ?? optStr(o.format);
-  switch (stated?.toLowerCase()) {
-    case 'hls':
-    case 'm3u8':
-    case 'application/x-mpegurl':
-    case 'application/vnd.apple.mpegurl':
-      return 'hls';
-    case 'dash':
-    case 'mpd':
-    case 'application/dash+xml':
-      return 'dash';
-    default:
-      return null;
+  for (const value of [o.manifest, o.mediaType, o.mimeType, o.format]) {
+    switch (optStr(value)?.split(';')[0]?.trim().toLowerCase()) {
+      case 'hls':
+      case 'm3u8':
+      case 'application/x-mpegurl':
+      case 'application/vnd.apple.mpegurl':
+        return 'hls';
+      case 'dash':
+      case 'mpd':
+      case 'application/dash+xml':
+        return 'dash';
+    }
   }
+  return null;
 }
 
 export function parseStream(raw: unknown): AddonStream {
@@ -215,6 +221,8 @@ export function parseStream(raw: unknown): AddonStream {
 
   return {
     url: str(o.url),
+    reportedTrackIds: [optStr(o.trackId), isObject(o.track) ? optStr(o.track.id) : null].filter((id): id is string => id !== null),
+    downloadsAllowed: asFlag(o.allowDownloads),
     expiresAt: num(o.expiresAt),
     format,
     qualityText,

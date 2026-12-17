@@ -1,25 +1,14 @@
 import { create } from 'zustand';
 import { proxied } from '@/addons/media';
-import { addonStreamFor, streamForKey, type ResolvedAddonStream } from '@/addons/resolve';
+import { addonStreamFor, isAddonKey, streamForKey, type ResolvedAddonStream } from '@/addons/resolve';
 import { isLossless } from '@/addons/format';
-import { useAddons } from '@/addons/store';
 import type { Track } from '@/data/music/types';
 import { desktop } from '@/desktop';
-import { fetchTrackAudio } from '@/playback/automix/fetchAudio';
-import { premiumRouteActive } from '@/playback/youtube/premium';
 import { trackLog } from '@/playback/trackLog';
 import { toast } from '@/state/toast';
 
-/**
- * Saving a song for offline (the phone's Download row). On the desktop app the
- * file goes to Music/BitChord/downloads; in a browser, to its own downloads.
- *
- * Quality, as on the phone's Downloads settings:
- *  - Lossless: an addon's lossless file, else YouTube's best.
- *  - Auto: an addon's file when one answers (whatever it serves), else YouTube.
- *  - High: YouTube's best audio (Opus ~160 kbps).
- */
-export type DownloadQuality = 'auto' | 'high' | 'lossless';
+/** Selects an eligible copy from connected sources. */
+export type DownloadQuality = 'auto' | 'lossless';
 
 interface DownloadSettings {
   quality: DownloadQuality;
@@ -30,7 +19,7 @@ const PREFS_KEY = 'bitchord:downloads';
 function loadSettings(): DownloadSettings {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<DownloadSettings>;
-    const quality = saved.quality === 'high' || saved.quality === 'lossless' ? saved.quality : 'auto';
+    const quality = saved.quality === 'lossless' ? 'lossless' : 'auto';
     return { quality };
   } catch {
     return { quality: 'auto' };
@@ -92,6 +81,11 @@ async function fetchAddonFile(stream: ResolvedAddonStream, onProgress: (f: numbe
   if (stream.transport) return null;
   const response = await fetch(proxied(stream.url), { credentials: 'omit' });
   if (!response.ok || !response.body) throw new Error(`addon file HTTP ${response.status}`);
+  const mime = response.headers.get('content-type');
+  if (response.status === 206 || /mpegurl|dash\+xml/i.test(mime ?? '')) {
+    await response.body.cancel();
+    throw new Error('The provider did not return a complete downloadable file');
+  }
   const total = Number(response.headers.get('content-length')) || 0;
   const reader = response.body.getReader();
   const parts: Uint8Array[] = [];
@@ -110,18 +104,17 @@ async function fetchAddonFile(stream: ResolvedAddonStream, onProgress: (f: numbe
     bytes.set(part, at);
     at += part.byteLength;
   }
-  return { bytes, ext: extensionFor(response.headers.get('content-type'), stream.format.codec) };
+  return { bytes, ext: extensionFor(mime, stream.format.codec) };
 }
 
 async function addonCopy(track: Track, quality: DownloadQuality): Promise<ResolvedAddonStream | null> {
-  if (track.videoId.startsWith('src:')) return streamForKey(track.videoId, { fresh: true });
-  if (quality === 'high' || !useAddons.getState().playFromAddons) return null;
+  if (isAddonKey(track.videoId)) return streamForKey(track.videoId, { download: true });
   const stream = await addonStreamFor({
     title: track.title,
     artist: track.artists.map((a) => a.name).join(', '),
     album: track.album?.name ?? null,
     durationSec: track.durationSec,
-  });
+  }, undefined, { download: true });
   if (!stream || stream.transport) return null;
   return quality === 'lossless' && isLossless(stream.format) !== true ? null : stream;
 }
@@ -154,25 +147,14 @@ export async function downloadTrack(track: Track): Promise<void> {
   setProgress(id, 0);
   toast(`Downloading “${track.title}”…`);
   try {
-    let file: { bytes: Uint8Array; ext: string } | null = null;
-    const stream = await addonCopy(track, quality).catch((error: unknown) => {
-      trackLog.w(`download: addon lookup failed: ${String(error)}`, id);
-      return null;
-    });
-    if (stream) {
-      trackLog.i(`download: from ${stream.sourceName}`, id);
-      file = await fetchAddonFile(stream, (f) => setProgress(id, f));
+    const stream = await addonCopy(track, quality);
+    if (!stream) {
+      toast('Your connected sources haven’t granted a download for this recording');
+      return;
     }
-    if (!file) {
-      if (id.startsWith('src:')) throw new Error('this addon only streams the track');
-      if (quality === 'lossless') trackLog.i('download: no lossless copy; saving YouTube’s best audio', id);
-      const audio = await fetchTrackAudio(id, undefined, {
-        maxBytes: Number.POSITIVE_INFINITY,
-        premium: premiumRouteActive(),
-        onProgress: (read, total) => total && setProgress(id, read / total),
-      });
-      file = { bytes: new Uint8Array(audio.bytes), ext: extensionFor(audio.mime, null) };
-    }
+    trackLog.i(`download: from ${stream.sourceName}`, id);
+    const file = await fetchAddonFile(stream, (fraction) => setProgress(id, fraction));
+    if (!file) throw new Error('The provider did not return a downloadable file');
     await save(name, file.ext, file.bytes);
     trackLog.i(`download: saved ${(file.bytes.byteLength / 1048576).toFixed(1)} MB .${file.ext}`, id);
   } catch (error) {

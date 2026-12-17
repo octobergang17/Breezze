@@ -141,7 +141,8 @@ export class AddonClient {
   }
 
   /** What the addon says it is, or a failure saying why it can't be used. */
-  manifest(): Promise<AddonManifest> {
+  manifest({ fresh = false } = {}): Promise<AddonManifest> {
+    if (fresh) this.manifests.clearCompleted();
     return this.manifests.get(this.baseUrl, async () => {
       let manifest: AddonManifest;
       try {
@@ -168,12 +169,13 @@ export class AddonClient {
   }
 
   /** Tracks the addon holds for [query]; [title] and [artist] go along apart so it can tell them from `q`. */
-  async search(query: string, title = '', artist = ''): Promise<AddonTrack[]> {
+  async search(query: string, title = '', artist = '', { fresh = false } = {}): Promise<AddonTrack[]> {
     const q = query.trim();
     if (!q) return [];
     const params = await this.settingsFor(false);
     if (title.trim()) params.title = title.trim();
     if (artist.trim()) params.artist = artist.trim();
+    if (fresh) this.searches.clearCompleted();
     return this.searches.get(keyOf(q, JSON.stringify(params)), async () => {
       trackLog.d(`addon search ${redact(this.baseUrl)} q="${q}" quality=${params[QUALITY_KEY] ?? ''}`);
       return parseSearch(await this.fetchJson(endpoint(this.baseUrl, ['search'], { ...params, q })));
@@ -181,7 +183,8 @@ export class AddonClient {
   }
 
   /** A playable URL for one of the addon's own ids. [stereoOnly]: a stereo row picked by hand. */
-  async stream(trackId: string, stereoOnly = false): Promise<AddonStream> {
+  async stream(trackId: string, stereoOnly = false, { fresh = false } = {}): Promise<AddonStream> {
+    if (fresh) this.streams.clearCompleted();
     const params = await this.settingsFor(stereoOnly);
     return this.streams.get(keyOf(trackId, JSON.stringify(params)), async () =>
       parseStream(await this.fetchJson(endpoint(this.baseUrl, ['stream', trackId], params))),
