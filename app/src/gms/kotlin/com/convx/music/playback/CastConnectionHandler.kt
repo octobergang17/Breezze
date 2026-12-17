@@ -120,6 +120,9 @@ class CastConnectionHandler(
     }
     
     private var syncResetJob: Job? = null
+    private var resumeHereOnEnd = false
+    private var endPositionMs = 0L
+    private var endWasPlaying = false
     
     /**
      * Handle when Cast changes to a different item (user pressed next/prev on Cast widget)
@@ -376,13 +379,8 @@ class CastConnectionHandler(
         
         override fun onSessionEnding(session: CastSession) {
             Timber.d("Cast session ending")
-            // Capture Cast position before session ends
-            val castPosition = remoteMediaClient?.approximateStreamPosition ?: _castPosition.value
-            if (castPosition > 0) {
-                // Seek local player to Cast position so playback can continue from there
-                musicService.player.seekTo(castPosition)
-                Timber.d("Saved Cast position: $castPosition")
-            }
+            endPositionMs = (remoteMediaClient?.approximateStreamPosition ?: _castPosition.value).coerceAtLeast(0L)
+            endWasPlaying = _castIsPlaying.value
         }
         
         override fun onSessionEnded(session: CastSession, error: Int) {
@@ -396,9 +394,17 @@ class CastConnectionHandler(
             remoteMediaClient = null
             
             stopPositionUpdates()
-            
-            // Pause local playback when disconnecting from Cast
-            musicService.player.pause()
+
+            val handoff = decideCastHandoff(resumeHereOnEnd, endWasPlaying, endPositionMs)
+            musicService.player.seekTo(handoff.positionMs)
+            if (handoff.resumeLocalPlayback) {
+                musicService.player.play()
+            } else {
+                musicService.player.pause()
+            }
+            resumeHereOnEnd = false
+            endPositionMs = 0L
+            endWasPlaying = false
         }
         
         override fun onSessionResuming(session: CastSession, sessionId: String) {
@@ -468,6 +474,7 @@ class CastConnectionHandler(
     }
     
     fun disconnect() {
+        resumeHereOnEnd = true
         sessionManager?.endCurrentSession(true)
     }
     
