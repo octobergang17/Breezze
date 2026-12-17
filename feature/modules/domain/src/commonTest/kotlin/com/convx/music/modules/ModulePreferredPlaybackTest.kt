@@ -5,6 +5,7 @@ import com.convx.music.playback.PlaybackAudioStream
 import com.convx.music.playback.PlaybackRequestTrack
 import com.music.spine.ModuleSearchResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
@@ -15,6 +16,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ModulePreferredPlaybackTest {
     private val request = PlaybackRequestTrack("youtube_music", "video", "Song", listOf("Artist"), 200_000L)
     private val source = "https://source.example/index.json"
@@ -88,6 +90,67 @@ class ModulePreferredPlaybackTest {
         assertEquals("https://cdn.example/fast", resolver.resolve(request).getOrThrow().url)
         assertEquals(5_000L, testScheduler.currentTime)
         assertEquals(listOf("slow", "fast"), scripts.calls.filter { it.first == "searchTracks" }.map { quality(it.second) })
+    }
+
+    @Test fun stalledExplicitModuleReturnsFailureWithoutSubstitutionAndCanBeRetried() = runTest {
+        val transport = FixtureTransport().apply {
+            respond(source, """{"category:modules":[{"id":"m","name":"Module","download":"main.js"}]}""")
+            respond("https://source.example/main.js", "source")
+        }
+        var stalled = true
+        val scripts = FixtureScripts().apply {
+            responseFor = { _, _ ->
+                if (stalled) delay(60_000L)
+                """{"streamUrl":"https://cdn.example/audio","mimeType":"audio/flac"}"""
+            }
+        }
+        val repository = ModuleRepository(ModuleClient(transport, scripts), FixtureStore())
+        repository.addSource(source)
+        val key = repository.preferences.value.key(repository.preferences.value.modules.single())
+        repository.setEnabled(key, true)
+        var fallbackCalls = 0
+        val resolver = ModuleAudioStreamResolver(repository, object : AudioStreamResolver {
+            override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
+                fallbackCalls++
+                return Result.success(PlaybackAudioStream("https://other.example/audio", "audio/mp4", null, 0))
+            }
+        })
+        val explicit = ModuleTrack(key, "Module", ModuleSearchResult(id = "song")).playbackRequest()
+        val failed = resolver.resolve(explicit)
+        assertTrue(failed.isFailure)
+        assertEquals("The selected module did not resolve playback in time", failed.exceptionOrNull()?.message)
+        assertEquals(15_000L, testScheduler.currentTime)
+        assertEquals(0, fallbackCalls)
+
+        // Caller cancellation is not converted into a playback failure or swallowed.
+        assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> {
+            kotlinx.coroutines.withTimeout(100L) { resolver.resolve(explicit) }
+        }
+        assertEquals(15_100L, testScheduler.currentTime)
+        assertEquals(0, fallbackCalls)
+
+        // A timed-out or cancelled resolution must release the repository mutex.
+        stalled = false
+        assertEquals("https://cdn.example/audio", resolver.resolve(explicit).getOrThrow().url)
+        assertEquals(0, fallbackCalls)
+    }
+
+    @Test fun malformedAndRemovedExplicitProvidersNeverInvokeCatalogFallback() = runTest {
+        val repository = ModuleRepository(ModuleClient(FixtureTransport(), FixtureScripts()), FixtureStore())
+        var fallbackCalls = 0
+        val resolver = ModuleAudioStreamResolver(repository, object : AudioStreamResolver {
+            override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
+                fallbackCalls++
+                return Result.success(PlaybackAudioStream("https://other.example/audio", "audio/mp4", null, 0))
+            }
+        })
+        val malformed = request.copy(providerId = "spine:!")
+        val removed = ModuleTrack("removed-source", "Removed", ModuleSearchResult(id = "song")).playbackRequest()
+        assertTrue(resolver.resolve(malformed).isFailure)
+        assertTrue(resolver.resolve(removed).isFailure)
+        val rejected = PlaybackAudioStream("https://old.example/audio", "audio/mp4", null, 0)
+        assertTrue(resolver.resolveAfterFailure(removed, rejected).isFailure)
+        assertEquals(0, fallbackCalls)
     }
 
     @Test fun incompatiblePreferredFormatFallsBackWithoutChangingRecordingIdentity() = runTest {
@@ -201,7 +264,49 @@ class ModulePreferredPlaybackTest {
         assertTrue(resolver.resolve(explicit).isFailure)
     }
 
-    @Test fun decoderRecoveryUsesOnlyOriginalCatalogAndRejectsRepeatedUrl() = runTest {
+    @Test fun decoderRecoveryRejectsTheFailedGrantAndTriesTheNextExactRecording() = runTest {
+        val transport = FixtureTransport().apply {
+            respond(source, """{"category:modules":[
+                {"id":"primary","name":"Primary","download":"primary.js"},
+                {"id":"cover","name":"Different version","download":"cover.js"},
+                {"id":"fallback","name":"Fallback","download":"fallback.js"}
+            ]}""")
+            listOf("primary", "cover", "fallback").forEach { respond("https://source.example/$it.js", it) }
+        }
+        val scripts = FixtureScripts().apply {
+            manifest = moduleJson.decodeFromString("""{"settings":{"quality":{"defaultValue":"default"}}}""")
+            responseFor = { export, arguments ->
+                val provider = quality(arguments)
+                when {
+                    export == "searchTracks" && provider == "cover" ->
+                        """{"tracks":[{"id":"live","title":"Song (Live)","artist":"Artist","duration":200}]}"""
+                    export == "searchTracks" ->
+                        """{"tracks":[{"id":"song","title":"Song","artist":"Artist","duration":200}]}"""
+                    else -> """{"streamUrl":"https://cdn.example/$provider.mp3","track":{"id":"song"}}"""
+                }
+            }
+        }
+        val repository = ModuleRepository(ModuleClient(transport, scripts), FixtureStore())
+        repository.addSource(source)
+        for (module in repository.preferences.value.modules) {
+            val key = repository.preferences.value.key(module)
+            repository.setEnabled(key, true)
+            repository.saveSettings(key, mapOf("quality" to module.id))
+        }
+        val resolver = ModuleAudioStreamResolver(repository, object : AudioStreamResolver {
+            override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> =
+                error("Both exact versions are available through approved modules")
+        })
+        val failed = resolver.resolve(request).getOrThrow()
+        assertEquals("https://cdn.example/primary.mp3", failed.url)
+        scripts.calls.clear()
+
+        val recovered = resolver.resolveAfterFailure(request, failed).getOrThrow()
+        assertEquals("https://cdn.example/fallback.mp3", recovered.url)
+        assertEquals(listOf("primary", "fallback"), scripts.calls.filter { it.first == "getTrackStreamUrl" }.map { quality(it.second) })
+    }
+
+    @Test fun decoderRecoveryConsultsTheOriginalResolverWhenNoAddonsAreEnabledAndRejectsRepeatedUrl() = runTest {
         var calls = 0
         var originalUrl = "https://original.example/audio"
         val repository = ModuleRepository(ModuleClient(FixtureTransport(), FixtureScripts()), FixtureStore())
