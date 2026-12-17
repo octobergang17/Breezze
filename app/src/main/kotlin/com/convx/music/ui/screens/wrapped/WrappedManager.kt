@@ -108,7 +108,7 @@ class WrappedManager(
         }
 
         withContext(Dispatchers.IO) {
-            val playlistMap = mutableMapOf<WrappedScreenType, String>()
+            val playlistMap = mutableMapOf<WrappedScreenType, String?>()
 
             // Intro Part: Random song from top 6-30. A library with fewer than
             // 6 top songs has no "rest of the top 30" to pick from -- the pool
@@ -178,7 +178,6 @@ class WrappedManager(
             playlistMap[WrappedScreenType.Playlist] = endSong
             playlistMap[WrappedScreenType.Conclusion] = wrappedConclusionTrack(topSongs.map { it.id })
 
-            Timber.tag("WrappedManager").d("Generated Playlist Map: $playlistMap")
             _state.update { it.copy(trackMap = playlistMap) }
         }
     }

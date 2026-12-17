@@ -78,7 +78,7 @@ class WrappedAudioService(
                 initPlayer()
                 player?.apply {
                     setMediaItem(MediaItem.Builder().setUri(songUri).setMediaId(songId).build())
-                    seekTo(if (songId == "2-p9DM2Xvsc") 0L else 30_000L)
+                    if (songUri.scheme != "content") seekTo(30_000L)
                     prepare()
                     if (!paused) play()
                 }
@@ -91,6 +91,11 @@ class WrappedAudioService(
     }
 
     private suspend fun getSongUri(songId: String): Uri? {
+        when (wrappedClipSource(songId)) {
+            WrappedClipSource.MEDIA_STORE -> return songId.toUri()
+            WrappedClipSource.YOUTUBE -> Unit
+            null -> return null
+        }
         return try {
             val audioQuality = context.dataStore.get(com.convx.music.constants.AudioQualityKey).let {
                 AudioQuality.valueOf(it ?: AudioQuality.AUTO.name)
