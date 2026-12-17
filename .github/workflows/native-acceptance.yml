@@ -170,17 +170,36 @@ jobs:
           printf '%s\n' "$launcher_component" | tee "$diag/launcher-component.txt"
           test "$launcher_component" = "$package/com.convx.music.LauncherWhite"
           check_cold_launch() {
-            local name=$1 activity=$2 recording
+            local name=$1 activity=$2 recording remote_video attempt
+            remote_video="/data/local/tmp/breezze-$name.mp4"
             shift 2
             adb shell am force-stop "$package"
-            adb shell screenrecord --bit-rate 4000000 --time-limit 20 "/sdcard/breezze-$name.mp4" &
+            adb shell rm -f "$remote_video"
+            adb shell screenrecord --bit-rate 4000000 --time-limit 20 "$remote_video" > "$diag/$name-recording.txt" 2>&1 &
             recording=$!
             sleep 1
             timeout 180 adb shell am start -W -p "$package" "$@" | tee "$diag/$name-start.txt"
             grep -Fx 'Status: ok' "$diag/$name-start.txt"
             grep -E '^TotalTime: [0-9]+$' "$diag/$name-start.txt"
-            wait "$recording"
-            adb pull "/sdcard/breezze-$name.mp4" "$diag/$name.mp4"
+            if ! wait "$recording"; then
+              cat "$diag/$name-recording.txt"
+              echo "::error::Cold launch recording failed for $name"
+              return 1
+            fi
+            for attempt in 1 2 3; do
+              if timeout 30 adb pull "$remote_video" "$diag/$name.mp4" && test -s "$diag/$name.mp4"; then
+                break
+              fi
+              rm -f "$diag/$name.mp4"
+              sleep 2
+            done
+            if ! test -s "$diag/$name.mp4"; then
+              cat "$diag/$name-recording.txt"
+              adb shell ls -l "$remote_video" || true
+              echo "::error::Cold launch video retrieval failed for $name"
+              return 1
+            fi
+            adb shell rm -f "$remote_video"
             adb exec-out screencap -p > "$diag/$name-after-launch.png"
             adb shell dumpsys activity activities > "$diag/$name-activities.txt"
             grep -E 'topResumedActivity|mResumedActivity' "$diag/$name-activities.txt" \
