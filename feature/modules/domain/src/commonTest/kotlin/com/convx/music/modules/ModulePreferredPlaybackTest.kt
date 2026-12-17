@@ -5,6 +5,7 @@ import com.convx.music.playback.PlaybackAudioStream
 import com.convx.music.playback.PlaybackRequestTrack
 import com.music.spine.ModuleSearchResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
@@ -15,6 +16,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ModulePreferredPlaybackTest {
     private val request = PlaybackRequestTrack("youtube_music", "video", "Song", listOf("Artist"), 200_000L)
     private val source = "https://source.example/index.json"
