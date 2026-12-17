@@ -121,6 +121,8 @@ Bug reports, fixes, and feature contributions are welcome. Start with the [upstr
 
 AI agents should also follow the [Agent Contribution Guide](AGENT_CONTRIBUTION_GUIDE.md). Its Android, animation, code review, and requirement discovery skills are bundled under [`contributor/skills/`](contributor/skills/) and work offline.
 
+**Agent contributor:** GitHub Copilot coding agent (`copilot-swe-agent[bot]`), which contributes isolated, tested engineering changes for review and Breezze integration.
+
 ## Legal
 
 Breezze is independent and is not affiliated with, endorsed by, or connected to YouTube, Google, or their affiliates. Third-party interfaces may change or stop working. Follow applicable laws and service terms.
