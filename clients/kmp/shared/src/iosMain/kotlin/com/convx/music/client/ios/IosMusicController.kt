@@ -94,7 +94,6 @@ fun iosMusicControllerWithKeychainProbe() = iosMusicController(runKeychainProbe 
 private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewController {
     val offlineAudio = remember { IosOfflineAudio(iosDatabasePath("offline-audio")) }
     val moduleEnvironment = remember { ModuleEnvironment(IosModuleStore()) }
-    val webPoTokenProvider = remember { IosWebPoTokenProvider() }
     val libraryDatabase = remember {
         buildMusicLibraryDatabase(Room.databaseBuilder<MusicLibraryDatabase>(iosLibraryDatabasePath()))
     }
@@ -114,7 +113,7 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
             libraryDataModule(libraryDatabase),
             playbackDataModule(playbackSettingsDatabase),
             playbackPresentationModule(),
-            innertubeDataModule(webPoTokenProvider) {
+            innertubeDataModule {
                 IosOfflineResolver(offlineAudio, ModuleAudioStreamResolver(moduleEnvironment.repository, it, com.convx.music.playback.NativeAudioCapabilities::ios))
             },
             libraryCoreModule,
@@ -156,12 +155,11 @@ private fun iosMusicController(runKeychainProbe: Boolean) = ComposeUIViewControl
                 keychainProbeMessage = verifyIosSecureSessionStoreRoundTrip()
             }
         }
-        DisposableEffect(playbackController, accountHolder, webPoTokenProvider) {
+        DisposableEffect(playbackController, accountHolder) {
             onDispose {
                 moduleEnvironment.close()
                 accountHolder.close()
                 playbackController.release()
-                webPoTokenProvider.close()
             }
         }
 

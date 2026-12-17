@@ -7,6 +7,7 @@ import { ensureYtAuth } from '@/extension/useYtAuth';
 import { queryClient } from '@/lib/queryClient';
 import { getAudio, onTrackEnded, usePlayer } from '@/state/player';
 import { getSignedInnertube } from './youtube/innertube';
+import { YOUTUBE_MEDIA_AVAILABLE } from './youtube/mediaPolicy';
 import { trackLog } from './trackLog';
 
 /** Settings › Share Listening Activity: whether plays go to the account's YouTube Music history. On by default, as on the phone. */
@@ -240,6 +241,7 @@ function sample(): void {
 
 /** Runs for the app's lifetime (AppShell). */
 export function startHistoryReporting(): () => void {
+  if (!YOUTUBE_MEDIA_AVAILABLE) return () => {};
   const offPlayer = usePlayer.subscribe((state, before) => {
     if (state.nowPlaying?.videoId !== before.nowPlaying?.videoId || state.status !== before.status) sample();
   });
