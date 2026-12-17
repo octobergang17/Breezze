@@ -48,13 +48,7 @@ fun main() {
                 DisposableEffect(moduleEnvironment) { onDispose { moduleEnvironment.close() } }
                 val guestModule = remember {
                     module {
-                        single<SecureSessionStore> {
-                            object : SecureSessionStore {
-                                override suspend fun read(): String? = null
-                                override suspend fun write(value: String) { error("Desktop secure storage unavailable") }
-                                override suspend fun clear() = Unit
-                            }
-                        }
+                        single<SecureSessionStore> { DesktopSecureSessionStore(directory) }
                     }
                 }
                 KoinApplication(application = {
