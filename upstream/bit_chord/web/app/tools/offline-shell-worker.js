@@ -28,10 +28,11 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.search) return;
-  if (request.mode === 'navigate' && url.pathname === '/offline') {
+  if (request.mode === 'navigate' && (url.pathname === '/' || url.pathname === '/offline')) {
     event.respondWith((async () => {
-      try { return await fetch(request); }
+      try { return await fetch(request, { cache: 'no-store' }); }
       catch {
+        if (url.pathname === '/') return Response.redirect(new URL('/offline', url));
         return (await caches.open(CACHE)).match('/index.html').then(response => response ?? Response.error());
       }
     })());

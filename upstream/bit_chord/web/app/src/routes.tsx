@@ -6,7 +6,7 @@ export const routes: RouteObject[] = [
   {
     element: <AppShell />,
     children: [
-      { index: true, element: <Navigate to="/home" replace /> },
+      { index: true, element: <Navigate to={navigator.onLine ? '/home' : '/offline'} replace /> },
       ...pages.map((page) => ({ path: page.path, element: pageElement(page) })),
       { path: notFound.path, element: pageElement(notFound) },
     ],

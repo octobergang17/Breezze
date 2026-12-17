@@ -11,8 +11,8 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 
 internal class DesktopPlaylistFiles(private val owner: Frame) : PortablePlaylistFileActions {
-    override suspend fun readJspf(): String? {
-        val file = choose(FileDialog.LOAD, "Open playlist metadata", "*.jspf") ?: return null
+    override suspend fun readMetadata(): String? {
+        val file = choose(FileDialog.LOAD, "Open JSPF or CSV playlist", null) ?: return null
         return withContext(Dispatchers.IO) { readBoundedPlaylist(file) }
     }
 
@@ -25,7 +25,7 @@ internal class DesktopPlaylistFiles(private val owner: Frame) : PortablePlaylist
         }
     }
 
-    private suspend fun choose(mode: Int, title: String, filename: String): Path? =
+    private suspend fun choose(mode: Int, title: String, filename: String?): Path? =
         withContext(Dispatchers.Main) {
             val dialog = FileDialog(owner, title, mode)
             try {

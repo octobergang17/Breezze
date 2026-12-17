@@ -1,5 +1,6 @@
 package com.convx.music.jam
 
+import com.convx.music.listentogether.ListeningServerUrls
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
@@ -19,10 +20,14 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Talks to a real party server with two devices. Off unless `JAM_LIVE_TEST` is set, because it needs
- * the network and a server that may be asleep: `JAM_LIVE_TEST=1 gradlew testUniversalFossDebugUnitTest`.
+ * an explicitly configured Breezze or self-hosted `JAM_SERVER` endpoint.
  */
 class JamLiveProbeTest {
-    private val server = System.getenv("JAM_SERVER") ?: JamManager.DEFAULT_SERVER
+    private val server by lazy {
+        requireNotNull(ListeningServerUrls.party(System.getenv("JAM_SERVER"))) {
+            "Set JAM_SERVER to the authorized test server before enabling JAM_LIVE_TEST"
+        }
+    }
     private val client = JamClient()
 
     private class Device(val frames: LinkedBlockingQueue<kotlinx.serialization.json.JsonObject> = LinkedBlockingQueue()) {
