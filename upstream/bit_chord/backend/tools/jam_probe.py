@@ -11,6 +11,7 @@ rooms after everybody disconnects.
 import argparse
 import asyncio
 import json
+import time
 import uuid
 
 import websockets
@@ -57,53 +58,52 @@ class Member:
         self.ws_url = base.replace("https://", "wss://").replace("http://", "ws://")
         self.ws = None
         self.state = None
-        self.queue = None
-        self.member_list = None
-        self.errors = []
 
     async def connect(self):
         self.ws = await websockets.connect(
             f"{self.ws_url}/ws/parties/{self.code}",
             additional_headers={"Authorization": f"Bearer {self.token}"},
         )
-        asyncio.create_task(self._read())
-        await asyncio.sleep(0.6)
-
-    async def _read(self):
         try:
-            async for raw in self.ws:
-                frame = json.loads(raw)
-                kind = frame.get("type")
-                if kind in ("welcome", "state"):
-                    if frame.get("playback"):
-                        self.state = frame["playback"]
-                    elif frame.get("party"):
-                        self.state = frame["party"].get("playback")
-                if kind == "queue":
-                    self.queue = frame.get("queue")
-                if kind == "members":
-                    self.member_list = frame.get("members")
-                if kind == "welcome":
-                    self.member_list = frame.get("party", {}).get("members")
-                if kind == "error":
-                    self.errors.append((frame.get("error"), frame.get("message")))
-        except Exception:
-            pass
+            welcome = await self.wait_for("welcome")
+            self.state = welcome["party"]["playback"]
+        except BaseException:
+            await self.close()
+            raise
 
-    async def control(self, action, **fields):
-        self.errors.clear()
+    async def wait_for(self, kind, matches=lambda frame: True, *, allow_error=False):
+        """Adapt Convx's bounded test-protocol waitFor to BitChord's wire frames."""
+        async def receive():
+            while True:
+                frame = json.loads(await self.ws.recv())
+                if frame["type"] == "error" and not allow_error:
+                    raise RuntimeError(f"unexpected error waiting for {kind}: {frame['error']}")
+                if frame["type"] == "error" or (frame["type"] == kind and matches(frame)):
+                    return frame
+
+        try:
+            return await asyncio.wait_for(receive(), timeout=6)
+        except asyncio.TimeoutError as exc:
+            raise TimeoutError(f"no {kind} frame within six seconds") from exc
+
+    async def drain_until_pong(self):
+        # A matching pong is ordered after earlier broadcasts on the same socket.
+        marker = time.time_ns() // 1_000_000
+        await self.ws.send(json.dumps({"type": "ping", "clientMs": marker}))
+        await self.wait_for("pong", lambda frame: frame["clientMs"] == marker)
+
+    async def control(self, action, *, allow_error=False, **fields):
         await self.ws.send(json.dumps({"type": "control", "action": action, **fields}))
-        await asyncio.sleep(0.8)
-        return list(self.errors)
-
-    async def members(self):
-        await asyncio.sleep(0.3)
-        return self.member_list or []
+        # The server publishes activity after all queue and state broadcasts.
+        reply = await self.wait_for(
+            "activity", lambda frame: frame["action"] == action, allow_error=allow_error,
+        )
+        return [(reply["error"], reply["message"])] if reply["type"] == "error" else []
 
     async def sync_queue(self):
+        await self.drain_until_pong()
         await self.ws.send(json.dumps({"type": "syncQueue"}))
-        await asyncio.sleep(0.8)
-        return self.queue
+        return (await self.wait_for("queue"))["queue"]
 
     async def close(self):
         if self.ws:
@@ -124,14 +124,11 @@ async def join(base, code, name):
     return guest
 
 
-def upcoming_of(queue, index):
-    items = (queue or {}).get("items", [])
-    if index is None or index < 0:
-        return len(items)
-    return max(len(items) - 1 - index, 0)
+def matches_queue(queue, index, numbers):
+    return queue["index"] == index and [item["videoId"] for item in queue["items"]] == [
+        track(i)["videoId"] for i in numbers
+    ]
 
-
-# ---------------------------------------------------------------- the probes --
 
 async def probe_normal(base, report):
     """The happy path, so a failure below means something other than the setup."""
@@ -144,7 +141,7 @@ async def probe_normal(base, report):
         )
         errs = await host.control("queueAdd", tracks=[track(100 + i, True) for i in range(10)])
         q = await host.sync_queue()
-        report("top-up with room to spare", not errs and len(q["items"]) == 15,
+        report("top-up with room to spare", not errs and matches_queue(q, 0, [*range(5), *range(100, 110)]),
                f"errors={errs} len={len(q['items'])}")
     finally:
         await host.close()
@@ -162,7 +159,8 @@ async def probe_queue_index_lost(base, report):
         q = await host.sync_queue()
         errs = await host.control("queueAdd", tracks=[track(200 + i, True) for i in range(10)])
         after = await host.sync_queue()
-        report("top-up after queueIndex -1", not errs and len(after["items"]) == 25,
+        report("top-up after queueIndex -1", not errs and matches_queue(q, -1, range(20)) and
+               matches_queue(after, -1, [*range(20), *range(200, 205)]),
                f"errors={errs} before={len(q['items'])} after={len(after['items'])}")
     finally:
         await host.close()
@@ -173,9 +171,10 @@ async def probe_full_queue(base, report):
     host = await make_party(base)
     try:
         await host.control("setQueue", queue=[track(i) for i in range(26)], queueIndex=0)
-        errs = await host.control("queueAdd", tracks=[track(300 + i, True) for i in range(10)])
+        errs = await host.control("queueAdd", allow_error=True, tracks=[track(300 + i, True) for i in range(10)])
         q = await host.sync_queue()
-        report("full queue rejects an AutoPlay top-up", [code for code, _ in errs] == ["queue_full"] and len(q["items"]) == 26,
+        report("full queue rejects an AutoPlay top-up", [code for code, _ in errs] == ["queue_full"] and
+               matches_queue(q, 0, range(26)),
                f"errors={errs} len={len(q['items'])}")
     finally:
         await host.close()
@@ -191,12 +190,16 @@ async def probe_listener_supplier(base, report):
         await host.control("setHostOnlyControl", enabled=True)
         # Disconnect the host while retaining its membership and control policy.
         await host.ws.close()
-        await asyncio.sleep(1.5)
-        members = await guest.members()
+        status = await guest.wait_for("members", lambda frame: any(
+            m["isHost"] and not m["connected"] for m in frame["members"]
+        ))
+        members = status["members"]
         host_connected = [m["connected"] for m in members if m["isHost"]]
-        errs = await guest.control("queueAdd", tracks=[track(400 + i, True) for i in range(5)])
+        errs = await guest.control("queueAdd", allow_error=True, tracks=[track(400 + i, True) for i in range(5)])
+        q = await guest.sync_queue()
         report("locked party rejects guest top-up while the host is offline",
-               host_connected == [False] and [code for code, _ in errs] == ["host_only"],
+               host_connected == [False] and [code for code, _ in errs] == ["host_only"] and
+               matches_queue(q, 0, range(3)),
                f"errors={errs} hostConnected={host_connected}")
     finally:
         if guest:
@@ -221,11 +224,11 @@ async def probe_autoplay_flag_on_join(base, report):
         )
         guest = Member(gbody["code"], gbody["token"], gbody["you"], base)
         await guest.connect()
+        await host.drain_until_pong()
         await host.ws.send(json.dumps({"type": "sync"}))
-        await asyncio.sleep(0.8)
-        after = (host.state or {}).get("autoplayEnabled")
+        after = (await host.wait_for("state"))["playback"]["autoplayEnabled"]
         report("joining with AutoPlay off leaves the party's setting alone",
-               before is True and after is True, f"before={before} after={after}")
+               before is True and after is True and guest.state["autoplayEnabled"] is True, f"before={before} after={after}")
     finally:
         if guest:
             await guest.close()
