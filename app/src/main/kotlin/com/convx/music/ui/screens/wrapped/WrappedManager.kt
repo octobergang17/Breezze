@@ -176,7 +176,7 @@ class WrappedManager(
             val endSongPool = topSongs.subList(minOf(2, topSongs.size), minOf(5, topSongs.size))
             val endSong = endSongPool.randomOrNull()?.id ?: topSongs.getOrNull(2)?.id ?: topSong.id
             playlistMap[WrappedScreenType.Playlist] = endSong
-            playlistMap[WrappedScreenType.Conclusion] = "2-p9DM2Xvsc"
+            playlistMap[WrappedScreenType.Conclusion] = wrappedConclusionTrack(topSongs.map { it.id })
 
             Timber.tag("WrappedManager").d("Generated Playlist Map: $playlistMap")
             _state.update { it.copy(trackMap = playlistMap) }
