@@ -1,0 +1,53 @@
+name: Breezze authorized catalog transport
+on:
+  workflow_dispatch:
+    inputs:
+      rights_verified:
+        description: I verified that the configured catalog and recordings are authorized for this test
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  authorized-catalog-transport:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Require operator confirmation
+        env:
+          BREEZZE_RIGHTS_VERIFIED: ${{ inputs.rights_verified }}
+        run: test "$BREEZZE_RIGHTS_VERIFIED" = true
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Prepare the transport test
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp :modules-runtime:desktopTestClasses --no-configuration-cache --console=plain
+      - name: Resolve and decode the approved recordings
+        env:
+          BREEZZE_CATALOG_ACCEPTANCE: live
+          BREEZZE_CATALOG_MANIFEST_URL: ${{ secrets.BREEZZE_CATALOG_MANIFEST_URL }}
+          BREEZZE_CATALOG_RECORDINGS: ${{ secrets.BREEZZE_CATALOG_RECORDINGS }}
+        run: |
+          bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp :modules-runtime:desktopTest --rerun --tests com.convx.music.modules.AuthorizedCatalogTransportTest --no-configuration-cache --console=plain
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          report = 'feature/modules/data/build/test-results/desktopTest/TEST-com.convx.music.modules.AuthorizedCatalogTransportTest.xml'
+          suite = ET.parse(report).getroot()
+          expected = {'tests': '1', 'skipped': '0', 'failures': '0', 'errors': '0'}
+          assert all(suite.get(key) == value for key, value in expected.items())
+          PY

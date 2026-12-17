@@ -148,6 +148,19 @@ fun iosLocalMediaProbeController(
                 check(activeSurface.isReadyFor(active))
                 advance("video-completion")
                 awaitProbe { controller.playbackSnapshot.value.phase == PlaybackPhase.ENDED }
+                advance("seek-after-completion")
+                controller.seekTo(5_000L)
+                val scrubbed = controller.playbackSnapshot.value
+                check(scrubbed.phase == PlaybackPhase.READY && !scrubbed.playWhenReady && !scrubbed.isPlaying)
+                check(scrubbed.positionMs == 5_000L && controller.videoPlayer.value === active)
+                awaitProbe { abs(convx_av_player_current_time_seconds(active) - 5.0) < 0.25 }
+                controller.play()
+                check(controller.playbackSnapshot.value.phase == PlaybackPhase.READY)
+                awaitProbe {
+                    val snapshot = controller.playbackSnapshot.value
+                    snapshot.isPlaying && snapshot.positionMs > 5_500L &&
+                        convx_av_player_current_time_seconds(active) > 5.5 && activeSurface.isReadyFor(active)
+                }
                 advance("audio-switch")
                 probeLog("BREEZZE_LOCAL_MEDIA_AUDIO_SWITCH")
                 controller.playTrack(audio)
@@ -159,7 +172,7 @@ fun iosLocalMediaProbeController(
                 }
                 controller.pause()
                 message = "Local media probe passed"
-                probeLog("BREEZZE_LOCAL_MEDIA_PROBE PASS video-ready clock pause seek resume completion audio-switch release audio-analysis")
+                probeLog("BREEZZE_LOCAL_MEDIA_PROBE PASS video-ready clock pause seek resume completion seek-after-completion audio-switch release audio-analysis")
             }
         } catch (timeout: TimeoutCancellationException) {
             message = "Local media probe timed out"

@@ -252,7 +252,7 @@ export class YouTubeEngine {
     try {
       // An addon row the listener picked: its own stream, nothing else to fall back to.
       if (isAddonKey(videoId)) {
-        const resolved = await timed('addon stream', videoId, () => streamForKey(videoId));
+        const resolved = await timed('addon stream', videoId, () => this.pickedStream(videoId));
         this.checkCurrent(generation);
         if (!resolved) throw new UnplayableError('The addon has no stream for this track');
         return await this.startAddonStream(await this.ensurePlayer(), videoId, resolved, meta, startSec, autoplay, generation);
@@ -277,6 +277,7 @@ export class YouTubeEngine {
       this.proxyMedia = false;
       this.addonPlaying = null;
       if (!YOUTUBE_MEDIA_AVAILABLE) {
+        this.abandonTrack();
         await this.player?.unload();
         this.checkCurrent(generation);
         requireYouTubeMediaAuthorization();
@@ -370,6 +371,22 @@ export class YouTubeEngine {
 
   private checkCurrent(generation: number) {
     if (generation !== this.generation) throw new SupersededError('Replaced by a newer load');
+  }
+
+  /** Apply the same deadline to a selected source and its one permitted refresh. */
+  private async pickedStream(key: string, fresh = false): Promise<ResolvedAddonStream | null> {
+    const abort = new AbortController();
+    this.trackAbort = abort;
+    const timeout = setTimeout(() => abort.abort(), LOOKUP_TIMEOUT_MS);
+    try {
+      return await Promise.race([
+        streamForKey(key, { fresh, signal: abort.signal }),
+        new Promise<null>((resolve) => abort.signal.addEventListener('abort', () => resolve(null), { once: true })),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+      if (this.trackAbort === abort) this.trackAbort = null;
+    }
   }
 
   /** Starts the track's addon lookup. It runs to an answer, whether or not playback waits for it. */
@@ -729,7 +746,7 @@ export class YouTubeEngine {
     const generation = ++this.generation;
     this.loading = true;
     try {
-      const resolved = await streamForKey(key, { fresh: true });
+      const resolved = await this.pickedStream(key, true);
       this.checkCurrent(generation);
       if (!resolved) throw new UnplayableError('The addon has no stream for this track');
       return await this.startAddonStream(await this.ensurePlayer(), key, resolved, meta, startSec, autoplay, generation);

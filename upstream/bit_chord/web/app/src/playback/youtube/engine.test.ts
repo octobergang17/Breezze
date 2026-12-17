@@ -80,7 +80,7 @@ it.each(['replaced', 'stopped'] as const)('ignores an addon grant that arrives a
   const late = pendingGrant();
   streamForKey.mockReturnValueOnce(late.promise);
   failStream();
-  expect(streamForKey).toHaveBeenLastCalledWith('src:test::old', { fresh: true });
+  expect(streamForKey).toHaveBeenLastCalledWith('src:test::old', { fresh: true, signal: expect.anything() });
 
   if (action === 'replaced') {
     streamForKey.mockResolvedValue(grant('https://cdn.example/new.mp3'));
@@ -157,4 +157,20 @@ it('waits for a configured desktop add-on instead of using the undocumented prov
   expect(track).toMatchObject({ videoId: 'catalog-id', addon: { configId: 'test' } });
   expect(getInnertube).not.toHaveBeenCalled();
   expect(player.load).toHaveBeenCalledWith('bitchord-media://cdn.example/eligible.mp3', 0, 'audio/mpeg');
+});
+
+it('expires an explicit source lookup after 15 seconds without loading a late grant or substituting', async () => {
+  vi.useFakeTimers();
+  const engine = new YouTubeEngine(document.createElement('audio'));
+  const late = pendingGrant();
+  streamForKey.mockReturnValueOnce(late.promise);
+  const failure = expect(engine.load('src:test::slow')).rejects.toThrow('no stream');
+  await vi.advanceTimersByTimeAsync(15_000);
+  await failure;
+  expect(streamForKey.mock.calls[0]![1].signal.aborted).toBe(true);
+  late.resolve(grant('https://cdn.example/too-late.mp3'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(player.load).not.toHaveBeenCalled();
+  expect(addonStreamFor).not.toHaveBeenCalled();
+  expect(getInnertube).not.toHaveBeenCalled();
 });

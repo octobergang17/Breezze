@@ -182,6 +182,34 @@ with sync_playwright() as p:
     check_presence_consent(browser)
     check_presence_consent(browser, "93ee206d-6292-4657-bda6-292faf215bf0")
     print("Chromium: Breezze presence is opt-in, persists, and revokes across tabs")
+    # Vary only the companion's advertised capability. No catalog or media
+    # responses are simulated and third-party requests stay disabled.
+    for capabilities, path, message in [
+        ([], "/search?q=catalog", "Install or update the Breezze extension to browse this catalog."),
+        (["yt"], "/extension", "Catalog connected"),
+    ]:
+        catalog_context = browser.new_context(service_workers="block")
+        catalog_context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
+        catalog_context.add_init_script(f"""(() => {{
+            const chrome = window.chrome ??= {{}};
+            Object.defineProperty(chrome, 'runtime', {{value: {{
+                sendMessage(_extension, request, reply) {{
+                    if (request.method !== 'ping') return;
+                    reply({{
+                        channel: 'bitchord-bridge', protocol: 1, direction: 'to-page',
+                        id: request.id, ok: true,
+                        result: {{version: '0.0.0', protocol: 1, browser: 'chromium', capabilities: {json.dumps(capabilities)}}}
+                    }});
+                }},
+            }}}});
+        }})()""")
+        catalog_page = catalog_context.new_page()
+        catalog_page.goto(BASE + path, wait_until="domcontentloaded")
+        expect(catalog_page.get_by_text(message, exact=True)).to_be_visible()
+        expect(catalog_page.get_by_text("Playback ready", exact=False)).to_have_count(0)
+        catalog_context.close()
+    print("Chromium: catalog connection and missing capability report accurate availability")
+
     launch_context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
     launch_context.add_init_script("""(() => {
         localStorage.setItem('bitchord:theme', 'light');
@@ -292,7 +320,35 @@ with sync_playwright() as p:
     page = context.new_page()
     page.goto(BASE, wait_until="domcontentloaded")
     expect(page).to_have_url(BASE + "/home")
+    welcome = page.get_by_role("heading", name="Welcome to Breezze", exact=True)
+    expect(welcome).to_be_visible(timeout=30000)
+    page.get_by_role("searchbox", name="Find a genre").fill("jazz")
+    expect(page.get_by_role("button", name="Afrobeats", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Jazz", exact=True).click()
+    page.get_by_role("combobox", name="What’s your mood?").select_option(label="Focus")
+    page.get_by_role("button", name="Continue to Home").click()
+    explore = page.get_by_role("link", name="Explore Jazz · Focus")
+    expect(explore).to_be_visible()
+    page.reload(wait_until="domcontentloaded")
+    expect(explore).to_be_visible()
+    expect(welcome).to_have_count(0)
+    explore.click()
+    expect(page).to_have_url(BASE + "/search?q=Jazz%20focus%20instrumental%20music")
+    page.goto(BASE + "/settings/discovery", wait_until="domcontentloaded")
+    expect(page.get_by_role("button", name="Jazz", exact=True)).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name="Restart discovery setup").click()
+    dialog = page.get_by_role("alertdialog", name="Restart discovery setup?")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(page.get_by_role("button", name="Jazz", exact=True)).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name="Restart discovery setup").click()
+    dialog.get_by_role("button", name="Restart setup").click()
+    expect(welcome).to_be_visible()
+    expect(page.get_by_role("button", name="Jazz", exact=True)).to_have_attribute("aria-pressed", "false")
+    page.get_by_role("button", name="Skip for now").click()
+    page.reload(wait_until="domcontentloaded")
     expect(page.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=30000)
+    expect(explore).to_have_count(0)
+    print("Chromium: first-run discovery, saved preferences, confirmed restart, and skip passed")
     ambient = page.locator(".home-ambient")
     expect(ambient).to_be_visible()
     assert ambient.evaluate("(el) => getComputedStyle(el.parentElement).backgroundColor") == "rgb(0, 0, 0)"
