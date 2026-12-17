@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { config } from '@/config';
 import { getBridge } from '@/extension/bridge';
 import { trackLog } from '@/playback/trackLog';
-import { AddonClient, AddonNotFound, AddonRejected, AddonUnavailable, endpoint, manifestUrl, normalizeBase, redact } from './client';
+import { AddonAccessDenied, AddonClient, AddonNotFound, AddonRejected, AddonUnavailable, endpoint, manifestUrl, normalizeBase, redact } from './client';
 import { displayNameOf, isPlayable, parseManifest, qualityOptions, type AddonManifest, type AddonQualityOption } from './models';
 
 /**
@@ -258,6 +258,7 @@ export async function identifyAddon(raw: string, existing?: AddonConfig): Promis
   try {
     return fromManifest(await probe.manifest());
   } catch (error) {
+    if (error instanceof AddonAccessDenied) throw error;
     firstFailure = error;
   }
   // A manifest under another name: the document that was pasted.
@@ -266,7 +267,8 @@ export async function identifyAddon(raw: string, existing?: AddonConfig): Promis
     try {
       const document = parseManifest(await probe.fetchDocument(endpoint(base, [pasted])));
       if (document.id && isPlayable(document)) return fromManifest(document);
-    } catch {
+    } catch (error) {
+      if (error instanceof AddonAccessDenied) throw error;
       // Falls through to the search probe.
     }
   }
@@ -321,6 +323,7 @@ export async function checkHealth(source: AddonConfig): Promise<AddonHealth> {
     // The name is the row's title already; the version is what's new here.
     return { kind: 'ok', detail: manifest.version ? `v${manifest.version}` : null };
   } catch (failure) {
+    if (failure instanceof AddonAccessDenied) return { kind: 'rejected', reason: failure.message };
     if (failure instanceof AddonRejected) recordPolicy(source.id, null);
     try {
       await client.probeSearch();

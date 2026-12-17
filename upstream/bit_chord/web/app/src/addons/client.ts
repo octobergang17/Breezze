@@ -14,6 +14,14 @@ export class AddonRejected extends Error {
   override readonly name = 'AddonRejected';
 }
 
+/** A provider decision must survive best-effort manifest and recording lookups. */
+export class AddonAccessDenied extends AddonRejected {}
+
+export function allowMissingManifest(error: unknown): null {
+  if (error instanceof AddonAccessDenied) throw error;
+  return null;
+}
+
 /** The addon is briefly not answering: down, overloaded, rate limiting. */
 export class AddonUnavailable extends Error {
   override readonly name = 'AddonUnavailable';
@@ -199,7 +207,7 @@ export class AddonClient {
    * read best-effort, so an addon whose manifest is briefly down still searches.
    */
   private async settingsFor(stereoOnly: boolean): Promise<Record<string, string>> {
-    const manifest = await this.manifest().catch(() => null);
+    const manifest = await this.manifest().catch(allowMissingManifest);
     const declared = manifest?.settings ?? [];
     const params: Record<string, string> = {};
     for (const setting of declared) if (setting.key && setting.defaultValue !== null) params[setting.key] = setting.defaultValue;
@@ -228,7 +236,7 @@ export class AddonClient {
         response = await bridge.call('addon.fetch', { url, auth: this.authRequired }, { timeoutMs: CALL_TIMEOUT_MS });
       } catch (error) {
         if (error instanceof BridgeCallError) {
-          if (error.code === 'unauthenticated' || error.code === 'forbidden') throw new AddonRejected(error.message);
+          if (error.code === 'unauthenticated' || error.code === 'forbidden') throw new AddonAccessDenied(error.message);
           throw new AddonUnavailable(error.message);
         }
         throw error;
@@ -243,6 +251,7 @@ export class AddonClient {
           throw new AddonRejected('The addon didn’t answer with JSON');
         }
       }
+      if (status === 401 || status === 403 || status === 451) throw new AddonAccessDenied(`HTTP ${status}`);
       if (status === 404) throw new AddonNotFound();
       // A 5xx is a bad minute, worth asking again next track; a 4xx won't change by retrying.
       if (status >= 500) throw new AddonUnavailable(`HTTP ${status}`);

@@ -163,3 +163,68 @@ it('refuses a saved row after the listener disables its source', async () => {
   await expect(streamForKey(row!.key, { download: true })).resolves.toBeNull();
   expect(call.mock.calls.some(([, { url }]) => new URL(url).pathname.includes('/stream/'))).toBe(false);
 });
+
+it('does not replay a cached search grant after editing the provider address', async () => {
+  connect('edited', ['search'], () => response({}));
+  const [row] = await searchAddons('The Song');
+  useAddons.setState({ sources: [{ ...row!.source, baseUrl: 'https://other.example/catalog' }] });
+  await expect(streamForKey(row!.key)).resolves.toBeNull();
+});
+
+const target = { title: 'The Song', artist: 'The Artist', durationSec: 200 };
+
+function twoProviders(id: string, answer: (endpoint: string) => Promise<ReturnType<typeof response> | null>) {
+  const sources = ['first', 'second'].map((name) => ({
+    id: id + name, label: name, baseUrl: 'https://addon.example/' + name, enabled: true,
+    qualityOptions: [], pickedQuality: null, bitchordAuth: null,
+  }));
+  useAddons.setState({ sources, playFromAddons: true });
+  call.mockClear();
+  call.mockImplementation(async (_method: string, { url }: { url: string }) => {
+    if (_method === 'addon.saveSources') return {};
+    const [, name, endpoint] = new URL(url).pathname.split('/');
+    if (name === 'first') {
+      const result = await answer(endpoint!);
+      if (result) return result;
+    }
+    if (endpoint === 'manifest.json') return response({ id: name, resources: ['search', 'stream'] });
+    if (endpoint === 'search') return response({ tracks: [{ id: 'recording', ...target, duration: 200 }] });
+    return response({ url: 'https://cdn.example/' + name + '.flac' });
+  });
+}
+
+it.each([
+  ['manifest.json', 401], ['search', 403], ['stream', 451],
+] as const)('stops automatic selection on %s denial (%i)', async (endpoint, status) => {
+  twoProviders('denied-' + status, async (path) => path === endpoint ? response({}, status) : null);
+  await expect(addonStreamFor(target)).resolves.toBeNull();
+  if (endpoint === 'manifest.json') {
+    expect(call.mock.calls.some(([, { url }]) => url?.includes('/first/search'))).toBe(false);
+  }
+});
+
+it('allows an eligible equivalent after a temporary provider outage', async () => {
+  twoProviders('outage', async (path) => path === 'stream' ? response({}, 503) : null);
+  await expect(addonStreamFor(target)).resolves.toMatchObject({ configId: 'outagesecond' });
+});
+
+it('cancels a pending stream without selecting another provider or breaking shared calls', async () => {
+  let complete!: (value: ReturnType<typeof response>) => void;
+  let markStarted!: () => void;
+  const pending = new Promise<ReturnType<typeof response>>((resolve) => { complete = resolve; });
+  const started = new Promise<void>((resolve) => { markStarted = resolve; });
+  twoProviders('abort', async (path) => {
+    if (path !== 'stream') return null;
+    markStarted();
+    return pending;
+  });
+  const controller = new AbortController();
+  const cancelled = addonStreamFor(target, controller.signal);
+  const active = addonStreamFor(target);
+  await started;
+  controller.abort();
+  const outcome = await Promise.race([cancelled, new Promise((resolve) => setTimeout(() => resolve('pending'), 100))]);
+  complete(response({ url: 'https://cdn.example/first.flac' }));
+  await expect(active).resolves.toMatchObject({ configId: 'abortfirst' });
+  expect(outcome).toBeNull();
+});

@@ -1,6 +1,6 @@
 import { queries, rankRecordingSubstitutions, type MatchTarget } from '@/data/match/trackMatcher';
 import { trackLog } from '@/playback/trackLog';
-import { AddonNotFound } from './client';
+import { AddonAccessDenied, AddonNotFound, allowMissingManifest } from './client';
 import { formatOf, isBetter, isLossless, qualityTier, statesNothingLossy, summary, unplayable, type StreamFormat } from './format';
 import { declares, type AddonStream, type AddonTrack } from './models';
 import { activeAddons, addonById, addonName, clientFor, ensureAddonsLoaded, lengthSlackSec, recordPolicy, useAddons, type AddonConfig } from './store';
@@ -17,6 +17,7 @@ import { activeAddons, addonById, addonName, clientFor, ensureAddonsLoaded, leng
 /** An addon stream, ready for the player. */
 export interface ResolvedAddonStream {
   url: string;
+  expiresAt: number | null;
   transport: 'hls' | 'dash' | null;
   format: StreamFormat;
   /** The addon row's runtime, to catch a preview served under a full-length row. */
@@ -51,10 +52,16 @@ export const isAddonKey = (key: string) => key.startsWith(PREFIX);
 
 /** Rows recently handed over, by key, with their recording metadata and grant. */
 type SearchQuery = [query: string, title?: string, artist?: string];
-const rows = new Map<string, { row: AddonTrack; query: SearchQuery }>();
-function remember(configId: string, row: AddonTrack, query: SearchQuery) {
+const rows = new Map<string, { baseUrl: string; row: AddonTrack; query: SearchQuery }>();
+function currentSource(source: AddonConfig): boolean {
+  const current = addonById(source.id);
+  return !!current?.enabled && current.baseUrl === source.baseUrl;
+}
+
+function remember(source: AddonConfig, row: AddonTrack, query: SearchQuery) {
+  if (!currentSource(source)) return;
   if (rows.size > 256) rows.clear();
-  rows.set(trackKey(configId, row.id), { row, query });
+  rows.set(trackKey(source.id, row.id), { baseUrl: source.baseUrl, row, query });
 }
 
 // ── Opening a stream ───────────────────────────────────────────────────────────
@@ -72,14 +79,13 @@ function malformed(url: string): boolean {
   return url.indexOf(parsed.origin, parsed.origin.length) >= 0;
 }
 
-function expired(answer: AddonStream): boolean {
+function expired(answer: Pick<AddonStream, 'expiresAt'>): boolean {
   return answer.expiresAt !== null && answer.expiresAt <= Date.now() / 1000;
 }
 
 /** Everything between a grant the addon returned and a URL the player may open (AddonSource.openable). */
 function openable(source: AddonConfig, trackId: string, answer: AddonStream, row: AddonTrack | undefined, download: boolean): ResolvedAddonStream | null {
-  const current = addonById(source.id);
-  if (!current?.enabled || current.baseUrl !== source.baseUrl) return null;
+  if (!currentSource(source)) return null;
   const name = addonName(source);
   const { url } = answer;
   if (!url || answer.error) {
@@ -114,6 +120,7 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, row
   }
   return {
     url,
+    expiresAt: answer.expiresAt,
     transport: answer.transport,
     format,
     durationSec: row?.durationSec ?? null,
@@ -128,20 +135,31 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, row
 async function streamOf(
   source: AddonConfig,
   trackId: string,
-  { stereoOnly = false, download = false, fresh = false } = {},
+  { stereoOnly = false, download = false, fresh = false, signal }: {
+    stereoOnly?: boolean; download?: boolean; fresh?: boolean; signal?: AbortSignal;
+  } = {},
 ): Promise<ResolvedAddonStream | null> {
   const name = addonName(source);
   const client = clientFor(source);
-  const manifest = await client.manifest({ fresh: download }).catch(() => null);
-  if (download && !manifest?.downloadsAllowed) return null;
   const held = rows.get(trackKey(source.id, trackId));
+  if (held && held.baseUrl !== source.baseUrl) return null;
+  const manifest = await client.manifest({ fresh: download || fresh }).catch(allowMissingManifest);
+  if (signal?.aborted || !currentSource(source)) return null;
+  if (download && !manifest?.downloadsAllowed) return null;
   let row = held?.row;
-  if (manifest && declares(manifest, 'search') && !declares(manifest, 'stream') && !manifest.requiresBitChordAuth) {
+  if (manifest && declares(manifest, 'search') && !declares(manifest, 'stream')) {
+    if (manifest.requiresBitChordAuth) return null;
     if (held && (download || fresh || (held.row.stream && expired(held.row.stream)))) {
       const [query, title, artist] = held.query;
-      const found = await client.search(query, title, artist, { fresh: true }).catch(() => []);
+      // Retain the query for retry, never the stale grant after a failed refresh.
+      remember(source, { ...held.row, stream: null }, held.query);
+      const found = await client.search(query, title, artist, { fresh: true }).catch((error: unknown) => {
+        if (error instanceof AddonAccessDenied) throw error;
+        return [];
+      });
+      if (signal?.aborted) return null;
       row = found.find((candidate) => candidate.id === trackId);
-      if (row) remember(source.id, row, held.query);
+      if (row) remember(source, row, held.query);
     }
     return row?.stream ? openable(source, trackId, row.stream, row, download) : null;
   }
@@ -149,10 +167,11 @@ async function streamOf(
   try {
     answer = await client.stream(trackId, stereoOnly, { fresh: download || fresh });
   } catch (error) {
+    if (error instanceof AddonAccessDenied) throw error;
     if (!(error instanceof AddonNotFound)) trackLog.w(`${name}: unable to open the requested stream`);
     return null;
   }
-  return openable(source, trackId, answer, row, download);
+  return signal?.aborted ? null : openable(source, trackId, answer, row, download);
 }
 
 // ── Matching a queued track ──────────────────────────────────────────────────────
@@ -174,25 +193,29 @@ async function matchAndStream(
   const client = clientFor(source);
   const name = addonName(source);
   // Refreshes the stored policy (auth, quality choices) from the cached manifest, as the phone does per request.
-  void client.manifest().then((m) => recordPolicy(source.id, m), () => {});
+  void client.manifest().then((manifest) => {
+    if (currentSource(source) && !signal?.aborted) recordPolicy(source.id, manifest);
+  }, () => {});
   for (const query of queries(target)) {
-    if (signal?.aborted) return null;
+    if (signal?.aborted || !currentSource(source)) return null;
     let found: AddonTrack[];
     try {
       found = await client.search(query, target.title, target.artist ?? '');
     } catch (error) {
+      if (error instanceof AddonAccessDenied) throw error;
       trackLog.w(`${name}: search failed: ${describe(error)}`);
       return null;
     }
+    if (signal?.aborted || !currentSource(source)) return null;
     const usable = found.filter((r) => r.id && r.title).slice(0, MATCH_CANDIDATES);
-    usable.forEach((row) => remember(source.id, row, [query, target.title, target.artist ?? '']));
+    usable.forEach((row) => remember(source, row, [query, target.title, target.artist ?? '']));
     const matches = rankRecordingSubstitutions(usable.map((row) => ({ ...candidate(row), row })), target, lengthSlackSec()).map((match) => match.row);
     if (!matches.length) continue;
 
     let floor: ResolvedAddonStream | null = null;
     for (const match of preferred(matches).slice(0, STREAM_ATTEMPTS)) {
-      if (signal?.aborted) return null;
-      const stream = await streamOf(source, match.id, { download });
+      if (signal?.aborted || !currentSource(source)) return null;
+      const stream = await streamOf(source, match.id, { download, signal });
       if (!stream) continue;
       const served = stream.format;
       if (isLossless(served) === true || statesNothingLossy(served)) {
@@ -221,41 +244,51 @@ export async function addonStreamFor(
   { exclude = null, download = false }: { exclude?: string | null; download?: boolean } = {},
 ): Promise<ResolvedAddonStream | null> {
   await ensureAddonsLoaded();
-  if (!useAddons.getState().playFromAddons || !target.title.trim() || !target.artist?.trim() || !target.durationSec || target.isVideo) return null;
+  if (signal?.aborted || !useAddons.getState().playFromAddons || !target.title.trim() || !target.artist?.trim() || !target.durationSec || target.isVideo) return null;
   const sources = activeAddons().filter((source) => source.id !== exclude);
   if (!sources.length) return null;
-  const runs = sources.map((source) => matchAndStream(source, target, signal, download).catch(() => null));
-  const answers: (ResolvedAddonStream | null | undefined)[] = sources.map(() => undefined);
-  return new Promise((resolve) => {
-    const settle = () => {
-      // The highest-ranked acceptable answer, once everything ranked above it has answered.
-      for (let i = 0; i < answers.length; i++) {
-        const answer = answers[i];
-        if (answer === undefined) return;
-        if (answer && !answer.belowRequest) return resolve(answer);
-      }
-      let best: ResolvedAddonStream | null = null;
-      for (const answer of answers) if (answer && (!best || isBetter(answer.format, best.format))) best = answer;
-      resolve(best);
-    };
-    runs.forEach((run, i) =>
-      void run.then((answer) => {
-        answers[i] = answer;
-        settle();
-      }),
-    );
+  // Keep BitChord's concurrent, priority-ordered lookup. A denial blocks lower
+  // priorities, even if they answered first. A miss or outage can fall through.
+  const lookup = new AbortController();
+  const stop = () => lookup.abort();
+  signal?.addEventListener('abort', stop, { once: true });
+  const cancelled = new Promise<null>((resolve) => {
+    lookup.signal.addEventListener('abort', () => resolve(null), { once: true });
   });
+  const runs = sources.map((source) => matchAndStream(source, target, lookup.signal, download)
+    .catch((error: unknown) => error instanceof AddonAccessDenied ? error : null));
+  const valid = (stream: ResolvedAddonStream) =>
+    !expired(stream) && sources.some((source) => source.id === stream.configId && currentSource(source));
+  try {
+    let best: ResolvedAddonStream | null = null;
+    for (const run of runs) {
+      const answer = await Promise.race([run, cancelled]);
+      if (lookup.signal.aborted || !useAddons.getState().playFromAddons) return null;
+      if (answer instanceof AddonAccessDenied) break;
+      if (!answer || !valid(answer)) continue;
+      if (!answer.belowRequest) return answer;
+      if (!best || !valid(best) || isBetter(answer.format, best.format)) best = answer;
+    }
+    return best && valid(best) ? best : null;
+  } finally {
+    // Stop remaining candidate searches without cancelling calls shared with other consumers.
+    signal?.removeEventListener('abort', stop);
+    stop();
+  }
 }
 
 /** The stream for an addon row the listener picked (a `src:` key), or null. */
-export async function streamForKey(key: string, opts: { fresh?: boolean; download?: boolean } = {}): Promise<ResolvedAddonStream | null> {
+export async function streamForKey(key: string, opts: { fresh?: boolean; download?: boolean; signal?: AbortSignal } = {}): Promise<ResolvedAddonStream | null> {
   await ensureAddonsLoaded();
   const parsed = parseTrackKey(key);
   const source = parsed && addonById(parsed.configId);
-  if (!parsed || !source?.enabled) return null;
+  if (opts.signal?.aborted || !parsed || !source?.enabled) return null;
   // A stereo row picked by hand stays stereo: no Atmos hint to swap it for the immersive sibling.
   const row = rows.get(key)?.row;
-  return streamOf(source, parsed.trackId, { ...opts, stereoOnly: !row?.isDolbyAtmos });
+  return streamOf(source, parsed.trackId, { ...opts, stereoOnly: !row?.isDolbyAtmos }).catch((error: unknown) => {
+    if (error instanceof AddonAccessDenied) return null;
+    throw error;
+  });
 }
 
 /** Rows for the Addons search: every enabled addon at once, each addon's rows in its own order. */
@@ -274,7 +307,7 @@ export async function searchAddons(query: string): Promise<{ key: string; row: A
     ),
   );
   return answers.flat().map(({ row, source }) => {
-    remember(source.id, row, [query]);
+    remember(source, row, [query]);
     return { key: trackKey(source.id, row.id), row, source };
   });
 }
