@@ -1,0 +1,52 @@
+name: Breezze room service container
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/room-container.yml'
+      - 'upstream/bit_chord/backend/**'
+      - 'upstream/bit_chord/LICENSE'
+      - 'NOTICE'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/room-container.yml'
+      - 'upstream/bit_chord/backend/**'
+      - 'upstream/bit_chord/LICENSE'
+      - 'NOTICE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  room-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the room service from the pinned Go image
+        run: docker build -f upstream/bit_chord/backend/Dockerfile -t "breezze-rooms:$GITHUB_SHA" .
+      - name: Start the image and check the application routes
+        shell: bash
+        run: |
+          image="breezze-rooms:$GITHUB_SHA"
+          test "$(docker inspect --format '{{.Config.User}}' "$image")" = '65532:65532'
+          container=$(docker run --detach --read-only --cap-drop=ALL --publish 127.0.0.1::8000 "$image")
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          address=$(docker port "$container" 8000/tcp)
+          if ! curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 --max-time 2 \
+            "http://$address/healthz" | python3 -c 'import json,sys; assert json.load(sys.stdin)["ok"] is True'; then
+            docker logs "$container"
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 2 "http://$address/api/time" |
+            python3 -c 'import json,sys,time; assert abs(json.load(sys.stdin)["serverMs"] - time.time() * 1000) < 5000'
+          curl --fail --silent --show-error --max-time 2 "http://$address/readyz" |
+            python3 -c 'import json,sys; assert json.load(sys.stdin)["ok"] is True'
+          docker cp "$container:/licenses" "$RUNNER_TEMP/room-licenses"
+          for notice in NOTICE LICENSE Go.txt Gorilla-WebSocket.txt Go-Redis.txt xxhash.txt Uber-Atomic.txt Go-x-sys.txt Go-x-sys-PATENTS.txt; do
+            test -s "$RUNNER_TEMP/room-licenses/$notice"
+          done

@@ -93,6 +93,10 @@ Clone the repository, open it in Android Studio, and let Gradle sync. To build a
 
 On Windows, use `gradlew.bat` with the same task names. The `Gms` build includes Google Cast support through Google Play services.
 
+### Android listening servers
+
+Breezze builds can set `BREEZZE_PARTY_SERVER_URL` for the HTTPS party backend and `BREEZZE_LISTEN_TOGETHER_SERVER_URL` for the WSS room backend in `local.properties` or the build environment. Both endpoints are optional public URLs. Leave them empty to make the user choose a self-hosted service in the corresponding in-app settings. When using a custom room backend, its participants need the same server configured.
+
 ## Credits
 
 Breezze uses Convx application source at revision `00377fe3b6ff63dfaa8abb385c6035eb137a596f` and imports the BitChord browser client, Listen Together backend, and native settings models. The source inventory checks both imported snapshots. [Source inventory](tools/audit-upstream-source.py)

@@ -5,7 +5,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { config } from '@/config';
 import { useSignedIn } from '@/data/music/queries';
-import { cleanCode, inviteUrl } from '@/party/invite';
+import { cleanCode, inviteUrl, sanitizeServerUrl } from '@/party/invite';
 import {
   controlsLocked,
   createParty,
@@ -42,7 +42,10 @@ export default function ListenTogetherPage() {
   const params = useParams();
   const [search] = useSearchParams();
   const inviteCode = params.code ? cleanCode(params.code) : null;
-  const inviteServer = search.get('server');
+  const rawInviteServer = search.get('server');
+  const inviteServer = sanitizeServerUrl(rawInviteServer);
+  const invalidInviteServer = search.getAll('server').length > 1 ||
+    (rawInviteServer !== null && inviteServer === null);
   const state = useParty();
   const signedIn = useSignedIn();
 
@@ -53,7 +56,11 @@ export default function ListenTogetherPage() {
         {state.code ? (
           <InParty />
         ) : inviteCode ? (
-          <InviteCard code={inviteCode} server={inviteServer} signedIn={signedIn} />
+          invalidInviteServer ? (
+            <p className={error} role="alert">This invitation contains an invalid party server. Ask the host for a new link.</p>
+          ) : (
+            <InviteCard key={JSON.stringify([inviteCode, inviteServer])} code={inviteCode} server={inviteServer} signedIn={signedIn} />
+          )
         ) : (
           <StartOrJoin signedIn={signedIn} />
         )}
@@ -153,9 +160,27 @@ function StartOrJoin({ signedIn }: { signedIn: boolean }) {
 
 /** An invite: who's in it, then a tap to join (the tap also lets the browser start audio). */
 function InviteCard({ code, server, signedIn }: { code: string; server: string | null; signedIn: boolean }) {
-  const preview = useQuery({ queryKey: ['party', 'preview', code, server], queryFn: () => previewParty(code, server), retry: false });
+  const [confirmed, setConfirmed] = useState(false);
+  const needsConfirmation = server !== null && server !== DEFAULT_SERVER && !confirmed;
+  const preview = useQuery({
+    queryKey: ['party', 'preview', code, server],
+    queryFn: ({ signal }) => previewParty(code, server, signal),
+    enabled: !needsConfirmation,
+    retry: false,
+  });
   const join = useMutation({ mutationFn: () => joinParty(code, server) });
   const data = preview.data;
+
+  if (needsConfirmation) {
+    return (
+      <div className={invite}>
+        <p className={inviteCode}>{code}</p>
+        <p className={lede}>This invitation uses a custom server. Confirm the address before connecting.</p>
+        <p className={`${settingsUi.footer} break-all`}>{server}</p>
+        <button className={primary} onClick={() => setConfirmed(true)}>Continue to party</button>
+      </div>
+    );
+  }
   return (
     <div className={invite}>
       <p className={inviteCode}>{code}</p>
@@ -177,7 +202,7 @@ function InviteCard({ code, server, signedIn }: { code: string; server: string |
       {!signedIn && <SignInFirst />}
       <button
         className="mt-1.5 flex-none rounded-pill bg-key-bg px-7 py-2.5 type-title-3-emphasized text-white disabled:opacity-45"
-        disabled={!signedIn || join.isPending || data?.isFull || preview.isError}
+        disabled={!signedIn || join.isPending || data?.isFull || !preview.isSuccess}
         onClick={() => join.mutate()}
       >
         {data?.isFull ? 'This party is full' : join.isPending ? 'Joining…' : 'Tap to Join'}

@@ -62,15 +62,15 @@ internal fun PortablePlaylistDialog(
                 IosText("Done", color = IosTheme.colors.accent,
                     modifier = Modifier.clickable(enabled = !busy, onClick = onDismiss))
             }
-            IosText("Paste Breezze JSPF metadata. All recording IDs must already exist in this device's library.",
+            IosText("Paste Breezze JSPF or CSV metadata. All recording IDs must already exist in this device's library.",
                 color = IosTheme.colors.secondaryLabel)
             if (files != null) {
-                IosText("Open JSPF file…", color = IosTheme.colors.accent,
+                IosText("Open playlist file…", color = IosTheme.colors.accent,
                     modifier = Modifier.clickable(enabled = !busy) {
                         runOperation {
-                            val raw = files.readJspf() ?: return@runOperation
+                            val raw = files.readMetadata() ?: return@runOperation
                             input = raw
-                            message = "File loaded. Choose Import JSPF to confirm."
+                            message = "File loaded. Choose Import playlist to confirm."
                         }
                     }.padding(vertical = 6.dp))
             }
@@ -78,10 +78,10 @@ internal fun PortablePlaylistDialog(
                 enabled = !busy, textStyle = TextStyle(color = IosTheme.colors.label),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp, max = 110.dp)
                     .background(IosTheme.colors.tertiarySystemFill, RoundedCornerShape(12.dp)).padding(10.dp))
-            IosText("Import JSPF", color = IosTheme.colors.accent,
+            IosText("Import playlist", color = IosTheme.colors.accent,
                 modifier = Modifier.clickable(enabled = !busy && input.isNotBlank()) {
                     runOperation {
-                        when (val result = store.importJspf(input)) {
+                        when (val result = store.importMetadata(input)) {
                             is PortablePlaylistImportResult.Imported -> {
                                 selected = result.playlistId
                                 input = ""
