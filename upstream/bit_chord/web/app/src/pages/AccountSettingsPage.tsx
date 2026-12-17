@@ -10,6 +10,7 @@ import { useYtAuth } from '@/extension/useYtAuth';
 import { useHistorySettings } from '@/playback/historyReporting';
 import { usePresenceSettings } from '@/playback/livePresence';
 import { useYoutubePremium } from '@/playback/youtube/premium';
+import { YOUTUBE_MEDIA_AVAILABLE } from '@/playback/youtube/mediaPolicy';
 import { useSignedIn } from '@/data/music/queries';
 import { Glyph, LinkRow } from './SettingsPage';
 import { CanvasToggle, DiscordIntegration, SpotifyIntegration, Toggle } from './IntegrationSettings';
@@ -74,19 +75,21 @@ export default function AccountSettingsPage() {
           )}
         </section>
         <section className={`${settingsUi.group} mt-3 empty:hidden`}>
-          <Toggle
-            label="Share Listening Activity to YouTube"
-            detail={
-              present && !extension.extension.info.capabilities.includes('yt.stats')
-                ? 'Update the Breezze extension to share: this version can’t send plays to YouTube.'
-                : 'Songs you play here go to your YouTube Music history and shape its recommendations.'
-            }
-            icon={<History size={18} />}
-            checked={shareHistory}
-            onChange={setShareHistory}
-          />
+          {YOUTUBE_MEDIA_AVAILABLE && (
+            <Toggle
+              label="Share Listening Activity to YouTube"
+              detail={
+                present && !extension.extension.info.capabilities.includes('yt.stats')
+                  ? 'Update the Breezze extension to share: this version can’t send plays to YouTube.'
+                  : 'Songs you play here go to your YouTube Music history and shape its recommendations.'
+              }
+              icon={<History size={18} />}
+              checked={shareHistory}
+              onChange={setShareHistory}
+            />
+          )}
           {/* With the account because it's a claim about the account: only a signed-in Premium session is offered the higher Opus rung. */}
-          {signedIn && (
+          {YOUTUBE_MEDIA_AVAILABLE && signedIn && (
             <Toggle
               label="YouTube Premium Audio"
               detail="I have Premium: stream the higher-quality ~256 kbps Opus instead of the standard 160 kbps. Applies from the next song."

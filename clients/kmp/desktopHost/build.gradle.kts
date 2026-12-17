@@ -18,6 +18,7 @@ val fxPlatform = when {
 dependencies {
     testImplementation(kotlin("test-junit"))
     implementation(compose.desktop.currentOs)
+    implementation(libs.compose.multiplatform.animation)
     implementation(project(":catalog-presentation"))
     implementation(project(":account-core"))
     implementation(project(":account-presentation"))
@@ -38,6 +39,9 @@ dependencies {
     }
 }
 val repositoryDirectory = rootProject.layout.projectDirectory.dir("../..")
+tasks.processResources {
+    from(repositoryDirectory.file("public/brand/breezze-symbol-white.svg"))
+}
 val versionProperties = Properties().apply {
     repositoryDirectory.file("version.properties").asFile.inputStream().use(::load)
 }

@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import io.ktor.http.Url
@@ -119,9 +120,16 @@ object EclipseAddon {
 
     fun parseStream(json: Json, id: String, body: String): ModuleStreamResponse {
         val s = json.decodeFromString(Stream.serializer(), body)
-        val encrypted = (s.encrypted as? JsonPrimitive)?.contentOrNull.orEmpty()
-        require(encrypted.isBlank() || encrypted.lowercase() in setOf("false", "none", "0")) { "The addon returned an encrypted stream" }
-        require(!s.url.isNullOrBlank()) { s.error ?: "The addon returned no playable audio" }
+        val unencrypted = when (val encrypted = s.encrypted) {
+            null, JsonNull -> true
+            is JsonPrimitive -> encrypted.content.trim().lowercase() in setOf("", "false", "none", "0")
+            else -> false
+        }
+        require(unencrypted) { "The addon returned an encrypted stream" }
+        require(s.error.isNullOrBlank() && !s.url.isNullOrBlank()) { "The addon returned no playable audio" }
+        val reportedIds = listOf(s.trackId, (s.track as? JsonObject)?.get("id"))
+            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotEmpty) }
+        require(reportedIds.all { it == id }) { "The addon returned a different recording" }
         return ModuleStreamResponse(
             streamUrl = s.url,
             mimeType = s.mimeType,
@@ -134,8 +142,12 @@ object EclipseAddon {
                 sampleRate = s.sampleRate,
                 audioModes = s.audioModes + listOfNotNull(s.audioMode),
             ),
-            streamType = listOfNotNull(s.manifest, s.mediaType, s.format).firstNotNullOfOrNull {
-                when (it.lowercase()) { "dash", "mpd", "application/dash+xml" -> "dash"; "hls", "m3u8", "application/vnd.apple.mpegurl" -> "hls"; else -> null }
+            streamType = listOfNotNull(s.manifest, s.mediaType, s.mimeType, s.format).firstNotNullOfOrNull {
+                when (it.substringBefore(';').trim().lowercase()) {
+                    "dash", "mpd", "application/dash+xml" -> "dash"
+                    "hls", "m3u8", "application/vnd.apple.mpegurl", "application/x-mpegurl" -> "hls"
+                    else -> null
+                }
             },
             expiresAt = s.expiresAt,
         )
@@ -177,6 +189,8 @@ object EclipseAddon {
     @Serializable
     internal data class Stream(
         val url: String? = null,
+        val trackId: JsonElement? = null,
+        val track: JsonElement? = null,
         val format: String? = null,
         val quality: String? = null,
         val streamQuality: String? = null,

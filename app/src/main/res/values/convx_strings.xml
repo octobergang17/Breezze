@@ -748,6 +748,7 @@
     <string name="listen_together">Listen Together</string>
     <string name="listen_together_desc">Listen to music with friends in real-time</string>
     <string name="listen_together_server_url">Server URL</string>
+    <string name="listen_together_server_required">Set a secure server URL in Listen Together settings.</string>
     <string name="listen_together_choose_server">Choose server</string>
     <string name="listen_together_custom_server">Custom server</string>
     <string name="listen_together_use_custom_server">Use custom server</string>
@@ -1443,7 +1444,10 @@
     <string name="jam_preview_full">Hosted by %1$s · this party is full</string>
     <string name="jam_preview_missing">No party with that code</string>
     <string name="jam_server_section">Server</string>
-    <string name="jam_server_footer">Only change this if a friend runs their own party server.</string>
+    <string name="jam_server_footer">You can use a self-hosted party server.</string>
+    <string name="jam_server_required">Set a secure party server URL below to create or join a party.</string>
+    <string name="jam_invite_title">Join party %1$s?</string>
+    <string name="jam_invite_server">Your display name and profile image, when available, will be sent to %1$s.</string>
     <string name="jam_server_reset">Use the default server</string>
     <string name="jam_status_waking">Waking the server, this can take up to 30 seconds…</string>
     <string name="jam_locked_title">Host controls playback</string>

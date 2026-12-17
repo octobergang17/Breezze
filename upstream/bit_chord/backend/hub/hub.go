@@ -25,8 +25,7 @@ func (s *SafeConn) WriteJSON(v interface{}) error {
 }
 
 func (s *SafeConn) Close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	// Gorilla permits Close concurrent with reads and writes.
 	return s.conn.Close()
 }
 
@@ -61,20 +60,25 @@ func (h *Hub) Attach(code, memberId string, conn *websocket.Conn) *SafeConn {
 	return sc
 }
 
-func (h *Hub) Detach(code, memberId string, sc *SafeConn) {
+func (h *Hub) Detach(code, memberId string, sc *SafeConn) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	room, ok := h.sockets[code]
-	if !ok {
-		return
+	room := h.sockets[code]
+	if room[memberId] != sc {
+		return false
 	}
-	if room[memberId] == sc {
-		delete(room, memberId)
-	}
+	delete(room, memberId)
 	if len(room) == 0 {
 		delete(h.sockets, code)
 	}
+	return true
+}
+
+func (h *Hub) IsCurrent(code, memberId string, sc *SafeConn) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.sockets[code][memberId] == sc
 }
 
 func (h *Hub) DropParty(code string) {

@@ -21,8 +21,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.convx.music.applecanvas.AppleMusicCanvasProvider
 import com.convx.music.canvas.CanvasArtwork
 import com.convx.music.canvas.TidalCanvasProvider
@@ -30,6 +32,7 @@ import com.convx.music.constants.CanvasSource
 import com.convx.music.constants.PlayerBackgroundStyle
 import com.convx.music.convxcanvas.ConvxCanvasProvider
 import com.convx.music.models.MediaMetadata
+import com.convx.music.playback.SleepTimerChoices
 import com.convx.music.ui.player.CanvasArtworkPlaybackCache
 import com.convx.music.ui.player.normalizeCanvasArtistName
 import com.convx.music.ui.player.normalizeCanvasSongTitle
@@ -51,32 +54,30 @@ class SleepTimerState(
 
 @Composable
 fun rememberSleepTimerState(playerConnection: PlayerConnection): SleepTimerState {
-    val sleepTimerEnabled =
-        remember(
-            playerConnection.service.sleepTimer.triggerTime,
-            playerConnection.service.sleepTimer.pauseWhenSongEnd
-        ) {
-            playerConnection.service.sleepTimer.isActive
-        }
+    val timer = playerConnection.sleepTimer
+    val timerState by timer.state.collectAsStateWithLifecycle()
 
     val timeLeft = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(sleepTimerEnabled) {
-        if (sleepTimerEnabled) {
-            while (isActive) {
-                timeLeft.longValue =
-                    if (playerConnection.service.sleepTimer.pauseWhenSongEnd) {
-                        playerConnection.player.duration - playerConnection.player.currentPosition
-                    } else {
-                        playerConnection.service.sleepTimer.triggerTime - System.currentTimeMillis()
-                    }
-                delay(1000L)
+    LaunchedEffect(timer, timerState) {
+        if (!timerState.isActive) {
+            timeLeft.longValue = 0L
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            timeLeft.longValue = if (timerState.pauseWhenTrackEnds) {
+                val player = playerConnection.player
+                val duration = player.duration
+                if (duration >= 0L) (duration - player.currentPosition).coerceAtLeast(0L) else 0L
+            } else {
+                timer.remainingMillis() ?: 0L
             }
+            delay(1000L)
         }
     }
 
-    val showDialog = remember { mutableStateOf(false) }
-    val value = remember { mutableFloatStateOf(30f) }
-    return SleepTimerState(sleepTimerEnabled, timeLeft, showDialog, value)
+    val showDialog = rememberSaveable { mutableStateOf(false) }
+    val value = rememberSaveable { mutableFloatStateOf(SleepTimerChoices.DEFAULT_MINUTES.toFloat()) }
+    return SleepTimerState(timerState.isActive, timeLeft, showDialog, value)
 }
 
 /** Time left to show beside the "Sleep timer" menu row, or null while no timer runs. */

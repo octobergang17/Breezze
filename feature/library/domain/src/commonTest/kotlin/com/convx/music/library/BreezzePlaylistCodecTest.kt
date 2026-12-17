@@ -61,4 +61,31 @@ class BreezzePlaylistCodecTest {
             BreezzePlaylistCodec.exportCsv(listOf(track.copy(title = "=SUM(1,2)", artist = "a\"b")))
         )
     }
+
+    @Test fun importsCsvWithQuotedCellsLineBreaksAndSpreadsheetSafeIds() {
+        val second = PortableRecording("-abcdefghij", "Two\nlines", "藝人")
+        val csv = BreezzePlaylistCodec.exportCsv(listOf(track, second))
+        assertEquals(listOf(track, second), BreezzePlaylistCodec.parseMetadata("\uFEFF$csv").tracks)
+        val duplicate = "\"commons:123\",\"Different title\",\"Different artist\""
+        assertEquals(listOf(track, second), BreezzePlaylistCodec.parseMetadata(csv + duplicate).tracks)
+        assertEquals(track, BreezzePlaylistCodec.parseMetadata(
+            "recording_id,title,artist\ncommons:123,\"A, \"\"song\"\"\",Artist"
+        ).tracks.single())
+    }
+
+    @Test fun rejectsMalformedCsvAndNonRecordingReferences() {
+        val header = "recording_id,title,artist\n"
+        for (row in listOf(
+            "https://example.org/private,Title,Artist",
+            "abcdefghij,Title,Artist",
+            "commons:123,\"Unterminated,Artist",
+            "commons:123,\"Title\" trailing,Artist",
+            "commons:123,Title,Artist,extra",
+            "commons:123,Title,Artist\r",
+            "commons:123,Title,",
+        )) {
+            assertFails { BreezzePlaylistCodec.parseMetadata(header + row) }
+        }
+        assertFails { BreezzePlaylistCodec.parseMetadata(header + "commons:123,Title,Artist\n".repeat(1001)) }
+    }
 }
