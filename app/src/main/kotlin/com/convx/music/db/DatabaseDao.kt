@@ -323,26 +323,19 @@ interface DatabaseDao {
     @Query(
         """
         SELECT s.id, s.title, s.thumbnailUrl, s.isVideo,
-               (SELECT name FROM artist WHERE id = sam.artistId) as artistName,
-               (SELECT COUNT(1)
-                FROM event
-                WHERE songId = s.id
-                  AND timestamp > :fromTimeStamp AND timestamp <= :toTimeStamp) AS songCountListened,
-               (SELECT SUM(event.playTime)
-                FROM event
-                WHERE songId = s.id
-                  AND timestamp > :fromTimeStamp AND timestamp <= :toTimeStamp) AS timeListened
+               (SELECT artist.name FROM song_artist_map sam
+                JOIN artist ON artist.id = sam.artistId
+                WHERE sam.songId = s.id
+                ORDER BY sam.position, sam.artistId
+                LIMIT 1) AS artistName,
+               top_songs.songCountListened, top_songs.timeListened
         FROM song s
-        LEFT JOIN song_artist_map sam ON s.id = sam.songId
-        JOIN (SELECT songId
+        JOIN (SELECT songId, COUNT(*) AS songCountListened, SUM(playTime) AS timeListened
               FROM event
               WHERE timestamp > :fromTimeStamp
                 AND timestamp <= :toTimeStamp
-              GROUP BY songId
-              ORDER BY SUM(playTime) DESC
-              LIMIT :limit) AS top_songs ON s.id = top_songs.songId
-        GROUP BY s.id
-        ORDER BY timeListened DESC
+              GROUP BY songId) AS top_songs ON s.id = top_songs.songId
+        ORDER BY top_songs.timeListened DESC, s.id
         LIMIT :limit OFFSET :offset
         """,
     )
@@ -411,10 +404,11 @@ interface DatabaseDao {
                                      GROUP BY songId) AS e
                                     ON song_artist_map.songId = e.songId
                       GROUP BY artistId
-                      ORDER BY totalPlayTime DESC
+                      ORDER BY totalPlayTime DESC, artistId
                       LIMIT :limit
                       OFFSET :offset)
                      ON artist.id = artistId
+        ORDER BY totalPlayTime DESC, artist.id
     """,
     )
     fun mostPlayedArtists(
@@ -454,7 +448,7 @@ interface DatabaseDao {
         HAVING sam.albumId IS NOT NULL
     )
     GROUP BY album.id
-    ORDER BY timeListened DESC
+    ORDER BY timeListened DESC, album.id
     LIMIT :limit OFFSET :offset
     """
     )
@@ -483,9 +477,9 @@ interface DatabaseDao {
 
     @Query(
         """
-        SELECT COUNT(DISTINCT albumId)
+        SELECT COUNT(DISTINCT song_album_map.albumId)
         FROM event
-        JOIN song ON event.songId = song.id
+        JOIN song_album_map ON event.songId = song_album_map.songId
         WHERE timestamp >= :fromTimeStamp AND timestamp <= :toTimeStamp
     """
     )
