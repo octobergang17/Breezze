@@ -1,5 +1,6 @@
 package com.music.spine
 
+import com.convx.music.modules.ModuleHttpException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -47,8 +48,8 @@ class ModuleManager {
             catching {
                 require(EclipseAddon.isAllowedUrl(sourceUrl)) { "Module index must be https" }
                 var resolvedSource = sourceUrl.trimEnd('/')
-                var body = try { download(resolvedSource) } catch (error: Exception) {
-                    if (error is CancellationException || resolvedSource.endsWith(".json")) throw error
+                var body = try { download(resolvedSource) } catch (error: ModuleHttpException) {
+                    if (error.status != 404 || resolvedSource.endsWith(".json")) throw error
                     resolvedSource = "$resolvedSource/manifest.json"
                     download(resolvedSource)
                 }
@@ -219,7 +220,7 @@ class ModuleManager {
             rateLimits[origin] = System.currentTimeMillis() + retrySeconds * 1000
             error("This source is rate limited. Try again in $retrySeconds seconds")
         }
-        check(response.status.value in 200..299) { "Module request failed: HTTP ${response.status.value}" }
+        if (response.status.value !in 200..299) throw ModuleHttpException(response.status.value)
         response.bodyAsText()
     }
 

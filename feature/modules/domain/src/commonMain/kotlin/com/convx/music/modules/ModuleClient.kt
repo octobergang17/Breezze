@@ -6,6 +6,7 @@ import com.music.spine.ModuleManifest
 import com.music.spine.ModuleSearchResponse
 import com.music.spine.ModuleStreamResponse
 import com.music.spine.SpineModule
+import com.music.spine.ModuleGrantDenied
 import com.music.spine.requirePlayable
 import io.ktor.client.HttpClient
 import io.ktor.client.request.request
@@ -17,6 +18,7 @@ import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.encodedPath
 import io.ktor.http.takeFrom
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -189,3 +191,22 @@ class ModuleClient(
 class ModuleHttpException(val status: Int) : IllegalStateException(
     if (status == 429) "This source is rate limited. Try again later" else "Module request failed: HTTP $status",
 )
+
+private fun deniesAccess(status: Int) = status == 401 || status == 403 || status == 451
+
+val Throwable.isModuleAccessDenied: Boolean
+    get() = this is ModuleGrantDenied || this is ModuleHttpException && deniesAccess(status)
+
+/** One per script engine. A script can catch a failed fetch, but cannot grant itself access. */
+class ModuleAccessGuard {
+    private val denial = MutableStateFlow<ModuleHttpException?>(null)
+
+    fun checkStatus(status: Int) {
+        if (deniesAccess(status)) denial.compareAndSet(null, ModuleHttpException(status))
+        throwIfDenied()
+    }
+
+    fun throwIfDenied() {
+        denial.value?.let { throw it }
+    }
+}

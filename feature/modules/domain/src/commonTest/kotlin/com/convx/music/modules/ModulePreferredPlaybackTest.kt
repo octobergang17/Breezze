@@ -59,6 +59,58 @@ class ModulePreferredPlaybackTest {
         assertEquals(listOf("second"), scripts.calls.filter { it.first == "getTrackStreamUrl" }.map { quality(it.second) })
     }
 
+    @Test fun providerDenialStopsCandidateSourceAndCatalogFallbackEvenDuringRecovery() = runTest {
+        val transport = FixtureTransport()
+        val store = FixtureStore()
+        val first = "https://first.example"
+        val second = "https://second.example"
+        val rows = """{"tracks":[
+          {"id":"one","title":"Song","artist":"Artist","duration":200},
+          {"id":"two","title":"Song","artist":"Artist","duration":200}
+        ]}"""
+        val search = "$first/search?q=Song%20Artist"
+        val stream = "$first/stream/one"
+        val repository = ModuleRepository(ModuleClient(transport, FixtureScripts()), store)
+        for (base in listOf(first, second)) {
+            val manifest = "$base/manifest.json"
+            transport.respond(manifest, """{"id":"addon","name":"Addon"}""")
+            transport.respond("$base/search?q=Song%20Artist", rows)
+            transport.respond("$base/stream/one", """{"url":"$base/one.flac"}""")
+            transport.respond("$base/stream/two", """{"url":"$base/two.flac"}""")
+            repository.addSource(manifest)
+            repository.setEnabled(repository.preferences.value.key(repository.preferences.value.modules.last()), true)
+        }
+        var catalogCalls = 0
+        val failed = PlaybackAudioStream("https://old.example/audio", "audio/mp4", request.durationMs, 128_000)
+        val resolver = ModuleAudioStreamResolver(repository, object : AudioStreamResolver {
+            override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
+                catalogCalls++
+                return Result.success(failed)
+            }
+        })
+        for (status in listOf(401, 403, 451)) {
+            for (endpoint in listOf(search, stream)) {
+                val original = transport.responses.getValue(endpoint)
+                transport.responses[endpoint] = ModuleHttpResponse(status, "")
+                transport.requests.clear()
+                assertEquals(status, (resolver.resolve(request).exceptionOrNull() as? ModuleHttpException)?.status)
+                assertEquals(status, (resolver.resolveAfterFailure(request, failed).exceptionOrNull() as? ModuleHttpException)?.status)
+                val expected = if (endpoint == search) listOf(search) else listOf(search, stream)
+                assertEquals(expected + expected, transport.requests)
+                transport.responses[endpoint] = original
+            }
+        }
+        transport.respond(stream, """{"url":"$first/protected.flac","encrypted":true}""")
+        assertTrue(resolver.resolve(request).isFailure)
+        transport.responses[stream] = ModuleHttpResponse(503, "")
+        assertEquals("$first/two.flac", resolver.resolve(request).getOrThrow().url)
+        transport.responses[search] = ModuleHttpResponse(503, "")
+        assertEquals("$second/one.flac", resolver.resolve(request).getOrThrow().url)
+        transport.responses["$second/search?q=Song%20Artist"] = ModuleHttpResponse(403, "")
+        assertTrue(resolver.resolve(request).isFailure)
+        assertEquals(0, catalogCalls)
+    }
+
     @Test fun stalledPreferredSourceDoesNotStarveNextEnabledProvider() = runTest {
         val transport = FixtureTransport().apply {
             respond(source, """{"category:modules":[

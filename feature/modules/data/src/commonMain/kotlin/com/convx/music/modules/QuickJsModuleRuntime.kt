@@ -35,11 +35,12 @@ class QuickJsModuleRuntime(private val transport: ModuleTransport) : ModuleScrip
         withContext(Dispatchers.Default) {
             withTimeout(30_000) {
                 val engine = QuickJs.create(Dispatchers.Default)
+                val access = ModuleAccessGuard()
                 try {
                     engine.memoryLimit = 64 * 1024 * 1024L
                     engine.maxStackSize = 512 * 1024L
                     engine.evaluationTimeoutMillis = 5_000
-                    bind(engine, baseUrl)
+                    bind(engine, baseUrl, access)
                     engine.evaluate<Any?>(POLYFILLS)
                     engine.evaluate<Any?>("""
                         var __spine_mod = (function() {
@@ -53,6 +54,7 @@ class QuickJsModuleRuntime(private val transport: ModuleTransport) : ModuleScrip
                             throw new Error('Module must export searchTracks and getTrackStreamUrl');
                         }
                     """.trimIndent())
+                    access.throwIfDenied()
                     if (export == null) {
                         engine.evaluate<String>("JSON.stringify({settings: __spine_mod.settings || {}, noStreamCache: !!__spine_mod.noStreamCache})")
                     } else {
@@ -68,6 +70,7 @@ class QuickJsModuleRuntime(private val transport: ModuleTransport) : ModuleScrip
                                 }
                             })();
                         """.trimIndent())
+                        access.throwIfDenied()
                         engine.evaluate<String>("__spine_answer").also { answer ->
                             val result = moduleJson.parseToJsonElement(answer) as? JsonObject
                                 ?: error("The module returned an invalid response")
@@ -77,6 +80,7 @@ class QuickJsModuleRuntime(private val transport: ModuleTransport) : ModuleScrip
                 } catch (error: Exception) {
                     // Native VM interruption may surface as a regular script error after cancellation.
                     currentCoroutineContext().ensureActive()
+                    access.throwIfDenied()
                     throw error
                 } finally {
                     engine.close()
@@ -84,7 +88,7 @@ class QuickJsModuleRuntime(private val transport: ModuleTransport) : ModuleScrip
             }
         }
 
-    private fun bind(engine: QuickJs, baseUrl: String) {
+    private fun bind(engine: QuickJs, baseUrl: String, access: ModuleAccessGuard) {
         val timerLock = SynchronizedObject()
         val timers = mutableMapOf<Int, CompletableDeferred<Boolean>>()
         var nextTimerId = 0
@@ -98,8 +102,10 @@ class QuickJsModuleRuntime(private val transport: ModuleTransport) : ModuleScrip
                 override suspend fun invoke(args: Array<Any?>): String {
                     val rawUrl = args.firstOrNull()?.toString() ?: error("fetch requires a URL")
                     val headers = moduleJson.decodeFromString<Map<String, String>>(args.getOrNull(2)?.toString() ?: "{}")
+                    access.throwIfDenied()
                     val response = transport.request(ModuleClient.resolveUrl(baseUrl, rawUrl),
                         args.getOrNull(1)?.toString() ?: "GET", headers, args.getOrNull(3)?.toString())
+                    access.checkStatus(response.status)
                     return buildJsonObject {
                         put("status", response.status)
                         put("ok", response.status in 200..299)

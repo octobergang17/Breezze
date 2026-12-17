@@ -10,6 +10,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import io.ktor.http.Url
 
+internal class ModuleGrantDenied(message: String) : IllegalArgumentException(message)
+
 /** Adapts Eclipse HTTP addons to the app's Spine module interface. */
 object EclipseAddon {
     const val TYPE = "ECLIPSE"
@@ -125,8 +127,9 @@ object EclipseAddon {
             is JsonPrimitive -> encrypted.content.trim().lowercase() in setOf("", "false", "none", "0")
             else -> false
         }
-        require(unencrypted) { "The addon returned an encrypted stream" }
-        require(s.error.isNullOrBlank() && !s.url.isNullOrBlank()) { "The addon returned no playable audio" }
+        if (!unencrypted) throw ModuleGrantDenied("The addon returned an encrypted stream")
+        if (!s.error.isNullOrBlank()) throw ModuleGrantDenied("The addon refused the stream request")
+        require(!s.url.isNullOrBlank()) { "The addon returned no playable audio" }
         val reportedIds = listOf(s.trackId, (s.track as? JsonObject)?.get("id"))
             .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotEmpty) }
         require(reportedIds.all { it == id }) { "The addon returned a different recording" }
