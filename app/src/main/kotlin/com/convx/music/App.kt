@@ -83,7 +83,6 @@ class App : Application(), SingletonImageLoader.Factory {
         val appKoin = GlobalContext.get()
         applicationScope = appKoin.get()
         networkRepository = ValueProvider { appKoin.get() }
-        com.music.spotify.SpotifyAuth.initialize(this)
         // The recovery activity runs in its own process. Do not reopen the database,
         // preferences, native caches or playback integrations that may have crashed.
         val processName = if (Build.VERSION.SDK_INT >= 28) {
@@ -93,6 +92,7 @@ class App : Application(), SingletonImageLoader.Factory {
                 .runningAppProcesses?.firstOrNull { it.pid == android.os.Process.myPid() }?.processName
         }
         if (processName == "$packageName:crash") return
+        com.music.spotify.SpotifyAuth.initialize(this)
         com.convx.music.canvas.AppleMusicCatalog.cacheDir = filesDir.resolve("apple_catalog")
         com.convx.music.core.UpdateNotificationHelper.cancelUpdateNotification(this)
         // Eclipse addons identify clients by UA; they require "Convx/<app-version>".

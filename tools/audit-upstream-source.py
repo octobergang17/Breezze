@@ -1,7 +1,13 @@
 """Audit original source inventory against Breezze's pinned imported snapshots."""
+import argparse
+import json
+import posixpath
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from functools import lru_cache
+from pathlib import Path
 
 BASELINE = "1411cd2d65d9a6e8330819b7ae16863bfe7ee147"
 # Unreferenced copies of one artwork development screenshot.
@@ -74,8 +80,78 @@ def blobs(ref):
             result[path.decode("utf-8", "surrogateescape")] = (mode, sha)
     return result
 
+
+def read_blob(sha):
+    return subprocess.check_output(["git", "cat-file", "blob", sha])
+
+
+def pinned_copy(before, after, source, copy):
+    return source in before and before[source] == after.get(source) == after.get(copy)
+
+
+def gradle_projects(root, settings, read_build, entries):
+    """Trace literal project dependencies in one build without executing donor code."""
+    modules = {}
+    for include in re.findall(r'^\s*include\(([^)]*)\)', settings, re.MULTILINE):
+        for name in re.findall(r'"(:[\w-]+)"', include):
+            modules[name] = posixpath.join(root, name[1:])
+    for name, path in re.findall(
+        r'^\s*project\("(:[\w-]+)"\)\.projectDir\s*=\s*file\("([^"]+)"\)', settings, re.MULTILINE
+    ):
+        if name in modules:
+            modules[name] = posixpath.normpath(posixpath.join(root, path))
+
+    projects = {}
+    for name, directory in sorted(modules.items()):
+        build = read_build(directory + "/build.gradle.kts")
+        dependencies = re.findall(
+            r'^\s*(?:api|implementation|runtimeOnly)\(project\("(:[\w-]+)"\)\)',
+            build, re.MULTILINE,
+        )
+        projects[name] = {
+            "directory": directory,
+            "dependencies": sorted(set(dependencies)),
+            "reachable_from": [],
+        }
+    for entry in entries:
+        pending = [entry]
+        while pending:
+            name = pending.pop()
+            if name not in projects or entry in projects[name]["reachable_from"]:
+                continue
+            projects[name]["reachable_from"].append(entry)
+            pending.extend(projects[name]["dependencies"])
+    return projects
+
+
+def native_inventory(after):
+    @lru_cache(maxsize=None)
+    def read_build(path):
+        return read_blob(after[path][1]).decode("utf-8") if path in after else ""
+
+    builds = {}
+    for root, entries in (("", [":app"]), ("clients/kmp", [":androidHost", ":desktopHost", ":shared"])):
+        settings = posixpath.join(root, "settings.gradle.kts")
+        builds[settings] = gradle_projects(root, read_build(settings), read_build, entries)
+    reachable = {
+        project["directory"] for build in builds.values()
+        for project in build.values() if project["reachable_from"]
+    }
+    candidates = sorted(
+        path for path in after if path.endswith("/build.gradle.kts")
+        and posixpath.dirname(path) not in reachable
+        and posixpath.dirname(path) + "/settings.gradle.kts" not in after
+    )
+    return {"builds": builds, "no_host_path": candidates}
+
+
 def main():
-    before, after = blobs(BASELINE), blobs("HEAD")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--inventory-json", type=Path, help="Write file provenance and Gradle paths for HEAD")
+    args = parser.parse_args()
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    before, after = blobs(BASELINE), blobs(head)
+    inventory = {}
     drawable = "app/src/main/res/drawable/"
     retired_drawables = {
         f"{drawable}{alias}.xml": f"{drawable}{canonical}.xml"
@@ -89,13 +165,14 @@ def main():
         original = {p: v for p, v in before.items() if p.startswith(prefix)}
         if len(original) != expected:
             raise RuntimeError(f"Unexpected snapshot count: {prefix}: {len(original)}")
-        missing, modified, retired = [], [], []
+        changes = {"adapted": [], "missing": [], "retired": []}
         for path, value in sorted(original.items()):
             target = path
             if prefix == "upstream/convx/":
                 target = path[len(prefix):]
                 if target.startswith(".github/"):
                     target = "upstream/convx-original-github/" + target[len(".github/"):]
+            status = "unchanged"
             if target not in after:
                 is_example = target in RETIRED_EXAMPLES and value[1] == RETIRED_EXAMPLE_BLOB
                 is_empty_asset = (target, value[1]) == RETIRED_EMPTY_ASSET
@@ -105,11 +182,26 @@ def main():
                     or target in RETIRED_PROVIDER_SOURCES
                 )
                 if target in RETIRED_FONT_ASSETS or is_retired_convx_asset:
-                    retired.append(target)
+                    status = "retired"
                 else:
-                    missing.append(target)
+                    status = "missing"
             elif after[target] != value:
-                modified.append(target)
+                status = "adapted"
+                if posixpath.basename(target) in ("LICENSE", "LICENSE.txt", "OFL-Vazirmatn.txt"):
+                    print(f"UPSTREAM LICENSE MISMATCH {target}")
+                    failed = True
+                if target == "NOTICE" and read_blob(value[1]) not in read_blob(after[target][1]):
+                    print("UPSTREAM NOTICE MISSING")
+                    failed = True
+            if status in changes:
+                changes[status].append(target)
+            inventory[path] = {
+                "original_blob": value[1],
+                "target": target,
+                "target_blob": after[target][1] if target in after else None,
+                "status": status,
+            }
+        modified, missing, retired = changes["adapted"], changes["missing"], changes["retired"]
         print(f"{prefix}: {len(original) - len(missing) - len(modified) - len(retired)} unchanged, "
               f"{len(modified)} adapted, {len(retired)} retired, {len(missing)} missing")
         for path in retired:
@@ -135,7 +227,8 @@ def main():
          "feature/playback/domain/src/commonMain/kotlin/com/music/bitchord/data/settings/AutomixPerformanceMode.kt"),
     ]
     for original, active in pairs:
-        if original not in after or active not in after or after[original][1] != after[active][1]:
+        inventory[original]["model_copy"] = active
+        if not pinned_copy(before, after, original, active):
             print(f"LINKAGE MISMATCH {active}")
             failed = True
     for legacy in ("package.json", "src/main.tsx", "src/App.tsx", "capacitor.config.ts", "src-tauri/tauri.conf.json"):
@@ -148,8 +241,12 @@ def main():
     # The Android launch vector must use the exact original paths with a uniform,
     # centered transform inside the platform splash icon's safe bounds.
     android = "{http://schemas.android.com/apk/res/android}"
-    svg = ET.parse("public/brand/breezze-symbol-white.svg").getroot()
-    vector = ET.parse("app/src/main/res/drawable/breezze_launch_mark.xml").getroot()
+
+    def xml(path):
+        return ET.fromstring(read_blob(after[path][1]))
+
+    svg = xml("public/brand/breezze-symbol-white.svg")
+    vector = xml("app/src/main/res/drawable/breezze_launch_mark.xml")
     group = vector.find("group")
     if (group is None or
         [p.get(android + "pathData") for p in vector.iter("path")] !=
@@ -162,7 +259,7 @@ def main():
         any(vector.get(android + k) != "288" for k in ("viewportWidth", "viewportHeight"))):
         print("ANDROID LAUNCH MARK MISMATCH")
         failed = True
-    styles = ET.parse("app/src/main/res/values/styles.xml").getroot()
+    styles = xml("app/src/main/res/values/styles.xml")
     starting = styles.find("./style[@name='Theme.Convx.Starting']")
     if (starting is None or
         starting.findtext("./item[@name='windowSplashScreenBackground']") != "#000000" or
@@ -206,7 +303,14 @@ def main():
             print(f"BRAND ASSET MISMATCH {path}")
             failed = True
     print(f"Checked {len(required_brand)} brand asset hashes")
+    if args.inventory_json:
+        native = native_inventory(after)
+        for path in native["no_host_path"]:
+            print(f"NO STATIC GRADLE HOST PATH {path}")
+        report = {"baseline": BASELINE, "head": head, "files": inventory, "gradle": native}
+        args.inventory_json.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return 1 if failed else 0
+
 
 if __name__ == "__main__":
     sys.exit(main())
