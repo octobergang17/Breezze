@@ -307,10 +307,11 @@ internal class IosPlaybackController(
 
     override fun seekTo(positionMs: Long) {
         hasUserPlaybackChanges = true
-        val position = positionMs.coerceAtLeast(0L)
+        val end = durationMs?.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val position = positionMs.coerceIn(0L, end)
         if (phase == PlaybackPhase.BUFFERING || phase == PlaybackPhase.IDLE) {
-            restoredPositionPendingMs = durationMs?.let(position::coerceAtMost) ?: position
-            this.positionMs = restoredPositionPendingMs ?: 0L
+            restoredPositionPendingMs = position
+            this.positionMs = position
             publish()
             persistCheckpoint(force = true)
             return
@@ -319,7 +320,12 @@ internal class IosPlaybackController(
         trackAnalysisCollector.invalidate(activePlayer)
         convx_av_player_seek_to_seconds(activePlayer, position / 1_000.0)
         applyEqualizer(activePlayer, playbackSettings)
-        this.positionMs = durationMs?.let(position::coerceAtMost) ?: position
+        this.positionMs = position
+        if (phase == PlaybackPhase.ENDED && position < end) {
+            // Completion stops polling. Keep the paused item so play() resumes the scrubbed frame.
+            phase = PlaybackPhase.READY
+            monitorPlayback(generation)
+        }
         publish()
         persistCheckpoint(force = true)
     }
