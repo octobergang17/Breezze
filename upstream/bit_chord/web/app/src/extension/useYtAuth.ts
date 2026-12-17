@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import type { DetectedExtension, YtAuthState } from '@bitchord/shared/bridge';
 import { queryClient } from '@/lib/queryClient';
 import { extensionQueryKey, useExtension } from './useExtension';
+import { AuthReadGuard } from './authReadGuard';
 
 /**
  * Who YouTube requests act as (prompt §5.3). The extension owns the session;
@@ -15,6 +16,7 @@ import { extensionQueryKey, useExtension } from './useExtension';
 export const ytAuthQueryKey = ['yt', 'auth'] as const;
 
 const SIGNED_OUT: YtAuthState = { browserSignedIn: false, connected: true, signedIn: false, accounts: [], active: null, problem: null };
+const authReadGuard = new AuthReadGuard();
 
 function detected(): DetectedExtension | null {
   return queryClient.getQueryData<DetectedExtension | null>(extensionQueryKey) ?? null;
@@ -60,6 +62,7 @@ function resetMusic(): void {
  * feed, the library, playlists, and the resolver's verdicts.
  */
 function adopt(state: YtAuthState): void {
+  authReadGuard.invalidate();
   queryClient.setQueryData(ytAuthQueryKey, state);
   const identity = identityOf(state);
   if (lastIdentity !== null && identity !== lastIdentity) {
@@ -72,8 +75,13 @@ function adopt(state: YtAuthState): void {
 
 async function readAuth(refresh: boolean): Promise<YtAuthState> {
   const extension = detected();
-  if (!extension || !supportsAuth(extension)) return SIGNED_OUT;
+  if (!extension || !supportsAuth(extension)) {
+    adopt(SIGNED_OUT);
+    return SIGNED_OUT;
+  }
+  const readToken = authReadGuard.begin();
   const state = await extension.bridge.call('yt.authState', { refresh }, { timeoutMs: 20_000 });
+  if (!authReadGuard.isCurrent(readToken)) return ytAuthSnapshot();
   adopt(state);
   return state;
 }
