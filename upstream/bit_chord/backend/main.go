@@ -450,13 +450,12 @@ func handleCreateParty(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusInternalServerError, "server_error", "Failed to create party.")
 		return
 	}
+	p.Lock()
 	// This must be present in the creation response. Waiting for the first
 	// WebSocket control can lose the setting before that socket is established.
 	if req.AutoplayEnabled != nil {
 		p.Playback.AutoplayEnabled = *req.AutoplayEnabled
 	}
-
-	p.Lock()
 	// A brand-new party has no member for this device yet, so there is nothing
 	// to authenticate against; the token is issued by this call.
 	m, err := p.Join(req.UserId, req.DeviceId, req.DisplayName, req.AvatarUrl, "")

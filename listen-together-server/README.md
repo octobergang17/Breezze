@@ -9,7 +9,7 @@ never a second server with a different opinion about the same room.
 ```bash
 npm ci
 npm run typecheck
-WRANGLER_SEND_METRICS=false npm run dev -- --local --ip 127.0.0.1 --port 8787
+WRANGLER_SEND_METRICS=false npm run dev -- --local --ip 127.0.0.1 --port 8787 --var MAX_MEMBERS:3
 ```
 
 Run this against a fresh local instance in a second terminal:
@@ -37,7 +37,7 @@ liveness. The protocol test exercises the room storage and socket bindings.
 |---|---|---|
 | `ROOM_TTL_HOURS` | 6 | Room lifetime before it closes and deletes itself |
 | `MAX_EXTENSIONS` | 2 | Times the owner may extend |
-| `MAX_MEMBERS` | 20 | Per-room cap |
+| `MAX_MEMBERS` | 20 | Per-room cap for members and, separately, pending requests |
 
 ## Endpoints
 

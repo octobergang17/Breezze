@@ -52,7 +52,7 @@ jobs:
       - name: Exercise host and guest against the local Worker
         run: |
           base=http://127.0.0.1:8793
-          ./node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8793 > "$RUNNER_TEMP/listen-together-worker.log" 2>&1 &
+          ./node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8793 --var MAX_MEMBERS:3 > "$RUNNER_TEMP/listen-together-worker.log" 2>&1 &
           worker=$!
           trap 'kill "$worker" 2>/dev/null || true' EXIT
           if ! curl --retry 30 --retry-connrefused --retry-delay 1 --retry-max-time 35 --max-time 2 --fail --silent --show-error "$base/health" ||
