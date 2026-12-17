@@ -10,6 +10,34 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  android-host:
+    name: Android KMP host compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Install Android compile SDK
+        run: |
+          sdkmanager --channel=0 'platforms;android-37.0'
+          sdkmanager 'build-tools;36.0.0'
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+      - name: Compile Breezze Android host
+        run: >-
+          bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=37 -p clients/kmp
+          :androidHost:compileDebugKotlin :androidHost:testDebugUnitTest
+          --no-configuration-cache --console=plain
   desktop-core:
     name: Shared core tests (${{ matrix.os }})
     strategy:
@@ -34,7 +62,11 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: Test original Convx shared modules
         shell: bash
-        run: bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :catalog-core:desktopTest :playback-core:desktopTest :account-core:desktopTest :shared:desktopTest :desktopHost:test :desktopHost:compileKotlin --no-configuration-cache --console=plain
+        run: >-
+          bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp
+          :design-system:desktopTest :catalog-core:desktopTest :catalog-presentation:desktopTest
+          :playback-core:desktopTest :playback-presentation:desktopTest :account-core:desktopTest
+          :shared:desktopTest :desktopHost:test :desktopHost:compileKotlin --no-configuration-cache --console=plain
   desktop-media-runtime:
     name: Desktop local media runtime (Linux)
     runs-on: ubuntu-24.04
