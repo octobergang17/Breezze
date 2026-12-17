@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def pull_recording(remote, destination, attempts=3):
-    if not re.fullmatch(r"/sdcard/breezze-[a-z-]+\.mp4", remote):
+    if not re.fullmatch(r"/data/local/tmp/breezze-[a-z-]+\.mp4", remote):
         raise ValueError("Unexpected launch recording path")
     destination = Path(destination)
     partial = destination.with_name(destination.name + ".partial")

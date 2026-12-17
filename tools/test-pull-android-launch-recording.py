@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 pull = runpy.run_path(str(Path(__file__).with_name("pull-android-launch-recording.py")))["pull_recording"]
-REMOTE = "/sdcard/breezze-deep-link.mp4"
+REMOTE = "/data/local/tmp/breezze-deep-link.mp4"
 DATA = b"recorded video"
 DIGEST = hashlib.sha256(DATA).hexdigest()
 
