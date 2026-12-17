@@ -99,6 +99,19 @@ On Windows, use `gradlew.bat` with the same task names. The `Gms` build includes
 
 Breezze builds can set `BREEZZE_PARTY_SERVER_URL` for the HTTPS party backend and `BREEZZE_LISTEN_TOGETHER_SERVER_URL` for the WSS room backend in `local.properties` or the build environment. Both endpoints are optional public URLs. Leave them empty to make the user choose a self-hosted service in the corresponding in-app settings. When using a custom room backend, its participants need the same server configured.
 
+## Reproduce the upstream inventory
+
+Run these commands from a full checkout with the pinned import in Git history.
+
+```sh
+python3 -B tools/test_upstream_source.py
+python3 tools/audit-upstream-source.py --inventory-json upstream-inventory.json
+```
+
+The report compares committed `HEAD` with import baseline `1411cd2d65d9a6e8330819b7ae16863bfe7ee147`. Each original path maps to its target, Git blob IDs and change status. The four BitChord settings models also identify their native copies. The audit checks both copies against the pinned originals and checks preservation of donor license files and the original Convx notice.
+
+Under `gradle.builds`, each project's `reachable_from` lists native entry points with a path through literal `api`, `implementation` or `runtimeOnly` project dependencies. An empty list flags an included module for review in that build. `gradle.no_host_path` lists module scripts outside all traced paths, including the standalone BitChord reference modules. This static check does not evaluate Gradle conditions, distinguish source sets, trace web or backend imports, or prove runtime use. Verify each candidate against the application's actual call chain before changing dependencies.
+
 ## Credits
 
 Breezze uses Convx application source at revision `00377fe3b6ff63dfaa8abb385c6035eb137a596f` and imports the BitChord browser client, Listen Together backend, and native settings models. The source inventory checks both imported snapshots. [Source inventory](tools/audit-upstream-source.py)
@@ -120,6 +133,8 @@ The full license and attribution details live in [NOTICE](NOTICE).
 Bug reports, fixes, and feature contributions are welcome. Start with the [upstream Contributing Guide](upstream/convx-original-github/CONTRIBUTING.md), follow the [Code of Conduct](CODE_OF_CONDUCT.md), and read the [Security Policy](SECURITY.md) before reporting a vulnerability.
 
 AI agents should also follow the [Agent Contribution Guide](AGENT_CONTRIBUTION_GUIDE.md). Its Android, animation, code review, and requirement discovery skills are bundled under [`contributor/skills/`](contributor/skills/) and work offline.
+
+**Agent contributor:** GitHub Copilot coding agent (`copilot-swe-agent[bot]`), which contributes isolated, tested engineering changes for review and Breezze integration.
 
 ## Legal
 

@@ -29,5 +29,5 @@ fun innertubeDataModule(
 /** Built-in catalog metadata does not grant access to the recording. */
 private object CatalogPlaybackUnavailable : AudioStreamResolver {
     override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> =
-        Result.failure(IllegalStateException("No authorized playback source is available for this track."))
+        Result.failure(YouTubeNativeMediaUnavailable())
 }
