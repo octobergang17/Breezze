@@ -95,19 +95,20 @@ function press(key: string, init: KeyboardEventInit = {}, target: EventTarget = 
 }
 
 describe('useKeyboardShortcuts', () => {
-  it('toggles play on Space anywhere outside inputs, including focused buttons', () => {
-    press(' ');
+  it('toggles play on background Space and preserves focused control activation', () => {
+    expect(press(' ').defaultPrevented).toBe(true);
     expect(playerMocks.togglePlay).toHaveBeenCalledTimes(1);
 
-    const btn = document.createElement('button');
-    host.append(btn);
-    press(' ', { code: 'Space' }, btn);
-    expect(playerMocks.togglePlay).toHaveBeenCalledTimes(2);
-
+    const button = document.createElement('button');
     const input = document.createElement('input');
-    host.append(input);
-    press(' ', {}, input);
-    expect(playerMocks.togglePlay).toHaveBeenCalledTimes(2);
+    const radio = document.createElement('div');
+    radio.setAttribute('role', 'radio');
+    host.append(button, input, radio);
+
+    for (const control of [button, input, radio]) {
+      expect(press(' ', { code: 'Space' }, control).defaultPrevented).toBe(false);
+    }
+    expect(playerMocks.togglePlay).toHaveBeenCalledTimes(1);
   });
 
   it('toggles fullscreen (F), mute (M), and lyrics panel / fullscreen lyrics (L)', () => {

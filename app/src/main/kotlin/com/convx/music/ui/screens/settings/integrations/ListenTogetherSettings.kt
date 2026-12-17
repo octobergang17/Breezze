@@ -79,7 +79,9 @@ import com.convx.music.constants.ListenTogetherSyncVolumeKey
 import com.convx.music.constants.ListenTogetherUsernameKey
 import com.convx.music.listentogether.ListenTogetherEvent
 import com.convx.music.listentogether.ListenTogetherServer
+import com.convx.music.BuildConfig
 import com.convx.music.listentogether.ListenTogetherServers
+import com.convx.music.listentogether.ListeningServerUrls
 import com.convx.music.listentogether.LogEntry
 import com.convx.music.listentogether.LogLevel
 import com.convx.music.listentogether.RoomRole
@@ -111,8 +113,10 @@ fun ListenTogetherSettings(
     val logs by viewModel.logs.collectAsStateWithLifecycle()
     val blockedUsernames by viewModel.blockedUsernames.collectAsStateWithLifecycle()
     
-    val servers = remember { ListenTogetherServers.servers }
-    var serverUrl by rememberPreference(ListenTogetherServerUrlKey, ListenTogetherServers.defaultServerUrl)
+    val defaultServer = ListeningServerUrls.room(BuildConfig.BREEZZE_LISTEN_TOGETHER_SERVER_URL)
+    val servers = remember(defaultServer) { ListenTogetherServers.configuredServer(defaultServer) }
+    var savedServerUrl by rememberPreference(ListenTogetherServerUrlKey, "")
+    val serverUrl = ListeningServerUrls.room(savedServerUrl) ?: defaultServer.orEmpty()
     var username by rememberPreference(ListenTogetherUsernameKey, "")
     var autoApproval by rememberPreference(ListenTogetherAutoApprovalKey, false)
     var autoAddSuggestions by rememberPreference(ListenTogetherAutoAddSuggestionsKey, false)
@@ -162,11 +166,11 @@ fun ListenTogetherSettings(
             servers = servers,
             currentUrl = serverUrl,
             onSelect = { server ->
-                serverUrl = server.url
+                savedServerUrl = server.url
                 showServerUrlDialog = false
             },
             onUseCustom = { customUrl ->
-                serverUrl = customUrl
+                savedServerUrl = customUrl
                 showServerUrlDialog = false
             },
             onDismiss = { showServerUrlDialog = false }
@@ -339,7 +343,7 @@ fun ListenTogetherSettings(
         title = stringResource(R.string.listen_together),
         pageColor = AppTheme.colorScheme.background,
     ) {
-        val selectedServer = remember(serverUrl) { ListenTogetherServers.findByUrl(serverUrl) }
+        val selectedServer = remember(servers, serverUrl) { servers.firstOrNull { it.url == serverUrl } }
         
         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
             IntegrationCard(
@@ -367,7 +371,7 @@ fun ListenTogetherSettings(
                             Text(
                                 selectedServer?.let { server ->
                                     "${server.name} - ${server.location}"
-                                } ?: serverUrl,
+                                } ?: serverUrl.ifEmpty { stringResource(R.string.listen_together_server_required) },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -556,7 +560,7 @@ private fun ServerChooserDialog(
     onDismiss: () -> Unit
 ) {
     var customUrl by rememberSaveable(currentUrl) { mutableStateOf(currentUrl) }
-    val trimmedCustomUrl = customUrl.trim()
+    val validatedCustomUrl = ListeningServerUrls.room(customUrl)
 
     DefaultDialog(
         onDismiss = onDismiss,
@@ -639,8 +643,8 @@ private fun ServerChooserDialog(
                 modifier = Modifier.fillMaxWidth()
             )
             Button(
-                onClick = { onUseCustom(trimmedCustomUrl) },
-                enabled = trimmedCustomUrl.isNotBlank(),
+                onClick = { validatedCustomUrl?.let(onUseCustom) },
+                enabled = validatedCustomUrl != null,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {

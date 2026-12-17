@@ -1,5 +1,5 @@
-import { ArrowUpRight, Download, ListMusic, Settings } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import { ArrowUpRight, Download, ListMusic, Settings, X } from 'lucide-react';
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import { MdOutlineExtension } from 'react-icons/md';
 import { useLocation, useNavigate } from 'react-router';
 import { PrefetchLink, PrefetchNavLink } from '@/components/PrefetchLink';
@@ -220,16 +220,55 @@ export function Sidebar() {
   const spotifySignedIn = useSpotifySignedIn();
   const close = () => setDrawerOpen(false);
   const inSettings = isSettingsPath(location.pathname);
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const button = closeButton.current;
+    if (!drawerOpen || !button?.getClientRects().length) return;
+    button.focus({ preventScroll: true });
+    return () => document.getElementById('mobile-menu-trigger')?.focus({ preventScroll: true });
+  }, [drawerOpen]);
+
+  function handleDrawerKey(event: KeyboardEvent<HTMLElement>) {
+    if (!drawerOpen || !closeButton.current?.getClientRects().length) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+    }
+    if (event.key !== 'Tab') return;
+    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)'))
+      .filter((control) => control.tabIndex >= 0 && control.getClientRects().length && getComputedStyle(control).visibility === 'visible');
+    const first = controls[0];
+    const last = controls.at(-1);
+    if (event.shiftKey && event.target === first && last) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && event.target === last && first) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
 
   return (
     <>
       {/* Below 484px the sidebar is a drawer opened from the top bar's menu button. */}
       <nav
-        className="glass-pill absolute inset-y-0 left-0 z-(--z-web-chrome) flex w-(--web-navigation-width) flex-col overflow-hidden rounded-none shadow-none! [contain:layout_style] after:shadow-[inset_-1px_0_0_var(--glassMaterialInnerStroke)]! max-sm:w-[min(280px,100vw)] max-sm:-translate-x-full max-sm:transition-transform max-sm:duration-(--duration-panel) max-sm:ease-panel max-sm:will-change-transform max-sm:data-[open=true]:translate-none"
+        id="main-navigation"
+        className="glass-pill absolute inset-y-0 left-0 z-(--z-web-chrome) flex w-(--web-navigation-width) flex-col overflow-hidden rounded-none shadow-none! [contain:layout_style] after:shadow-[inset_-1px_0_0_var(--glassMaterialInnerStroke)]! max-sm:invisible max-sm:w-[min(280px,100vw)] max-sm:-translate-x-full max-sm:transition-transform max-sm:duration-(--duration-panel) max-sm:ease-panel max-sm:will-change-transform max-sm:data-[open=true]:visible max-sm:data-[open=true]:translate-none"
         data-open={drawerOpen}
         aria-label="Main"
+        onKeyDown={handleDrawerKey}
       >
         <div className="relative z-1 mt-1 flex h-15 items-center px-4.5">
+          <button
+            ref={closeButton}
+            type="button"
+            className="absolute right-2 hidden size-10 place-items-center rounded-full max-sm:grid"
+            aria-label="Close menu"
+            onClick={close}
+          >
+            <X size={20} />
+          </button>
           <PrefetchLink
             to="/home"
             state={{ restoreScroll: true }}

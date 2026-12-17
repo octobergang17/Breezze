@@ -5,6 +5,7 @@
 
 package com.convx.music.ui.menu
 
+import com.convx.music.listentogether.ListeningServerUrls
 import com.convx.music.ui.component.DownloadRingIcon
 import com.convx.music.ui.component.sf
 import com.convx.music.ui.component.SymbolIcon
@@ -1202,7 +1203,7 @@ fun ListenTogetherDialog(
                             if (isHost) {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 val inviteLink = remember(room.roomCode) {
-                                    "https://vivimusic-listen-together.onrender.com/listen?code=${room.roomCode}"
+                                    ListeningServerUrls.roomInvite(room.roomCode)
                                 }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,

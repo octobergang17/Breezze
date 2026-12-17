@@ -23,7 +23,7 @@ object AndroidPlaylistPortability {
             }
             output.toByteArray().decodeToString(throwOnInvalidSequence = true)
         }
-        val parsed = BreezzePlaylistCodec.parseJspf(raw)
+        val parsed = BreezzePlaylistCodec.parseMetadata(raw)
         val ids = parsed.tracks.map { it.id }
         var result: PortablePlaylistImportResult? = null
         database.withTransaction {
