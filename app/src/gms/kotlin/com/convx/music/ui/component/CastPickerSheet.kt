@@ -12,13 +12,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.mediarouter.media.MediaRouter
@@ -29,7 +29,7 @@ fun CastPickerSheet(
     routes: List<MediaRouter.RouteInfo>,
     isConnecting: Boolean,
     onRouteSelected: (MediaRouter.RouteInfo) -> Unit,
-    onDisconnect: () -> Unit,
+    onDisconnect: (resumeOnPhone: Boolean) -> Unit,
     currentlyConnectedRoute: MediaRouter.RouteInfo?,
     modifier: Modifier = Modifier
 ) {
@@ -73,7 +73,7 @@ fun CastPickerSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onDisconnect() }
+                    .clickable(role = Role.Button) { onDisconnect(false) }
                     .padding(vertical = 12.dp)
             ) {
                 SymbolIcon(symbol = sf("airplayvideo"), contentDescription = null, size = 24.dp, tint = MaterialTheme.colorScheme.primary)
@@ -91,11 +91,19 @@ fun CastPickerSheet(
                     )
                 }
                 Text(
-                    text = "Disconnect",
+                    text = stringResource(R.string.disconnect),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.error
                 )
             }
+            Text(
+                text = stringResource(R.string.this_phone),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { onDisconnect(true) }
+                    .padding(vertical = 16.dp)
+            )
         } else if (routes.isEmpty()) {
             Column(
                 modifier = Modifier

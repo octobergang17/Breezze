@@ -152,8 +152,8 @@ fun CastButton(
                                 castHandler?.connectToRoute(route)
                                 menuState.dismiss()
                             },
-                            onDisconnect = {
-                                castHandler?.disconnect()
+                            onDisconnect = { resumeOnPhone ->
+                                castHandler?.disconnect(resumeOnPhone)
                                 menuState.dismiss()
                             }
                         )
