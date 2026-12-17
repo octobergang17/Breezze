@@ -1,6 +1,7 @@
 package com.convx.music.client.androidhost
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -74,7 +75,7 @@ internal class AndroidPlaybackController(
     private var standbyPlayer = secondaryPlayer
     private val mutableSnapshot = MutableStateFlow(PlaybackSnapshot.EMPTY)
     override val playbackSnapshot: StateFlow<PlaybackSnapshot> = mutableSnapshot.asStateFlow()
-    override val sleepTimer = PlaybackSleepTimer(scope, System::currentTimeMillis, ::pause)
+    override val sleepTimer = PlaybackSleepTimer(scope, SystemClock::elapsedRealtime, ::pause)
     private val mutableQueueSnapshot = MutableStateFlow(PlaybackQueueSnapshot.EMPTY)
     override val queueSnapshot: StateFlow<PlaybackQueueSnapshot> = mutableQueueSnapshot.asStateFlow()
 

@@ -5,6 +5,7 @@
 
 package com.convx.music.ui.screens
 
+import com.convx.music.listentogether.ListeningServerUrls
 import com.convx.music.ui.component.sf
 import com.convx.music.ui.component.SymbolIcon
 import android.content.Context
@@ -702,7 +703,7 @@ private fun RoomStatusCard(
                     label = stringResource(R.string.copy_link),
                     onClick = {
                         // Share an app deep link for this room code.
-                        copy("Listen Together Link", "vivimusic://listen?code=$roomCode")
+                        copy("Listen Together Link", ListeningServerUrls.roomInvite(roomCode))
                     }
                 )
             }

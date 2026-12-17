@@ -33,6 +33,7 @@ class JamException(val code: String, message: String) : IOException(message)
 
 class JamClient(
     private val http: OkHttpClient = OkHttpClient.Builder()
+        .followRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)

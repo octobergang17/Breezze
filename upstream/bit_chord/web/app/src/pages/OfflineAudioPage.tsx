@@ -103,13 +103,13 @@ export default function OfflineAudioPage() {
           {!rows.length && <p className="p-4 text-secondary">No offline media yet.</p>}
           {rows.map((row) => <div key={row.id} className={settingsUi.row + ' gap-2'}>
             <span className="min-w-0 flex-1 truncate">{row.name}</span><small className="text-secondary">{row.kind ?? 'audio'}</small>
-            <button disabled={busy} type="button" className={settingsUi.secondaryButton} onClick={() => void run(async () => {
+            <button disabled={busy} type="button" className={settingsUi.secondaryButton} aria-label={`Play ${row.name}`} onClick={() => void run(async () => {
               const recording = await readOfflineMedia(row.id);
               if (!recording) throw new Error('Missing recording');
               pauseForSleep();
               setActive({ id: row.id, url: URL.createObjectURL(recording.file), name: row.name, kind: recording.kind });
             })}>Play</button>
-            <button disabled={busy} type="button" className={settingsUi.secondaryButton} onClick={() => {
+            <button disabled={busy} type="button" className={settingsUi.secondaryButton} aria-label={`Remove ${row.name}`} onClick={() => {
               if (!window.confirm('Remove this offline copy? Your original file is untouched.')) return;
               void run(async () => { await removeOfflineAudio(row.id); if (active?.id === row.id) setActive(null); });
             }}>Remove</button>

@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { create } from 'zustand';
 
+const media = vi.hoisted(() => ({ available: false, getSignedInnertube: vi.fn() }));
 const pings: string[] = [];
 const ended = new Set<() => void>();
 const audio = { currentTime: 0 };
@@ -29,8 +30,9 @@ vi.mock('@/lib/queryClient', () => ({
   queryClient: { getQueryData: () => ({ info: { capabilities: ['yt.stats'] } }), invalidateQueries: async () => {} },
 }));
 vi.mock('youtubei.js/web', () => ({ Constants: { CLIENTS: { YTMUSIC: { VERSION: '1.0' } } } }));
+vi.mock('./youtube/mediaPolicy', () => ({ get YOUTUBE_MEDIA_AVAILABLE() { return media.available; } }));
 vi.mock('./youtube/innertube', () => ({
-  getSignedInnertube: async () => ({
+  getSignedInnertube: media.getSignedInnertube.mockImplementation(async () => ({
     session: { player: { signature_timestamp: 1 }, context: { client: { hl: 'en', gl: 'US', visitorData: 'v' } } },
     actions: {
       execute: async () => ({
@@ -42,7 +44,7 @@ vi.mock('./youtube/innertube', () => ({
         },
       }),
     },
-  }),
+  })),
 }));
 
 const { startHistoryReporting } = await import('./historyReporting');
@@ -50,9 +52,25 @@ const playbacks = () => pings.filter((u) => u.includes('/playback')).length;
 
 describe('history reporting', () => {
   let stop: (() => void) | null = null;
-  afterEach(() => stop?.());
+  afterEach(() => {
+    stop?.();
+    stop = null;
+    player.setState({ nowPlaying: null, status: 'idle' });
+    media.available = false;
+    media.getSignedInnertube.mockClear();
+    pings.length = 0;
+  });
+
+  it('does not open provider history during Breezze add-on playback for a catalog ID', async () => {
+    stop = startHistoryReporting();
+    player.setState({ nowPlaying: { videoId: 'abcdefghijk' }, status: 'playing' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(media.getSignedInnertube).not.toHaveBeenCalled();
+    expect(pings).toEqual([]);
+  });
 
   it('closes a play that ran to its end, so a repeat-one loop is a new play', async () => {
+    media.available = true;
     stop = startHistoryReporting();
     player.setState({ nowPlaying: { videoId: 'abcdefghijk' }, status: 'playing' });
     await vi.waitFor(() => expect(playbacks()).toBe(1));

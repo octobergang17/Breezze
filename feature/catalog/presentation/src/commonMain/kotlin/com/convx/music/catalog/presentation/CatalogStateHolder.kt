@@ -14,7 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,6 +81,7 @@ class CatalogStateHolder(
     fun clear(title: String) {
         cancelRequests()
         navigationStack.clear()
+        homeRoot = null
         continuationLoader = null
         continuationPageIndex = 0
         mutableState.value = CatalogScreenState(pageTitle = title)
@@ -98,7 +101,10 @@ class CatalogStateHolder(
                 suspend fun publish(rank: Int, sections: List<CatalogSection>) {
                     ready.await()
                     extras[rank] = sections.filter { it.entries.isNotEmpty() }.mapIndexed { index, section ->
-                        section.copy(id = "home-extra-$rank-$index")
+                        section.copy(
+                            id = "home-extra-$rank-$index",
+                            entries = section.entries.distinctBy { it.id },
+                        )
                     }
                     val current = mutableState.value
                     val base = current.sections.filterNot { it.id.startsWith("home-extra-") }
@@ -113,8 +119,9 @@ class CatalogStateHolder(
                 launch {
                     val charts = onWorkDispatcher { catalog.charts() } as? CatalogResult.Success ?: return@launch
                     val top = charts.value.sections.firstOrNull { it.id.startsWith("charts-top-") } ?: charts.value.sections.firstOrNull()
-                    if (top != null) publish(0, listOf(top.copy(title = "Top Picks for You")))
-                    charts.value.sections.firstOrNull { it.id.startsWith("charts-trending-") }?.let { publish(30, listOf(it.copy(title = "Trending"))) }
+                    if (top != null) publish(0, listOf(top))
+                    val trending = charts.value.sections.firstOrNull { it.id.startsWith("charts-trending-") }
+                    if (trending != null && trending.id != top?.id) publish(30, listOf(trending))
                 }
                 if (includeRecentActivity) {
                     launch {
@@ -124,8 +131,10 @@ class CatalogStateHolder(
                         recent.filterIsInstance<CatalogEntry.Track>().firstOrNull()?.let { seed ->
                             val recommendations = onWorkDispatcher { catalog.related(seed.id) } as? CatalogResult.Success ?: return@let
                             publish(130, recommendations.value.sections.map { section ->
-                                if (section.entries.all { it is CatalogEntry.Track }) section.copy(title = "Daily Discover")
-                                else section.copy(subtitle = "Because you listened to ${seed.title}")
+                                section.copy(
+                                    title = if (section.entries.all { it is CatalogEntry.Track }) "Daily Discover" else section.title,
+                                    subtitle = "Because you listened to ${seed.title}",
+                                )
                             })
                         }
                     }
@@ -165,7 +174,7 @@ class CatalogStateHolder(
             homeRoot?.let { previous ->
                 continuationLoader = previous.continuationLoader
                 continuationPageIndex = previous.continuationPageIndex
-                mutableState.value = previous.state
+                mutableState.value = previous.state.copy(isLoading = false, isLoadingMore = false)
             } ?: loadHome()
             return
         }
@@ -200,8 +209,8 @@ class CatalogStateHolder(
         navigationStack.clear()
         continuationLoader = loadContinuation
         continuationPageIndex = 0
+        mutableState.value = CatalogScreenState(isLoading = true, pageTitle = title)
         request = scope.launch {
-            mutableState.value = CatalogScreenState(isLoading = true, pageTitle = title)
             when (val result = onWorkDispatcher(load)) {
                 is CatalogResult.Success -> {
                     val page = result.value
@@ -277,8 +286,8 @@ class CatalogStateHolder(
             }
         }
         val title = collection.title()
+        mutableState.value = CatalogScreenState(isLoading = true, pageTitle = title)
         request = scope.launch {
-            mutableState.value = CatalogScreenState(isLoading = true, pageTitle = title)
             when (val result = onWorkDispatcher { catalog.library(collection) }) {
                 is CatalogResult.Success -> mutableState.value = CatalogScreenState(
                     sections = listOf(librarySection(collection, result.value.entries)),
@@ -300,8 +309,10 @@ class CatalogStateHolder(
         if (current.isLoading || current.isLoadingMore) return
 
         continuationRequest?.cancel()
+        // Claim the cursor before dispatching so rapid scroll callbacks cannot
+        // cancel and reissue the same continuation, or overwrite newer shelves.
+        mutableState.value = current.copy(isLoadingMore = true, continuationError = null)
         continuationRequest = scope.launch {
-            mutableState.value = current.copy(isLoadingMore = true, continuationError = null)
             when (val result = onWorkDispatcher { loadContinuation(token) }) {
                 is CatalogResult.Success -> {
                     if (result.value.continuationToken == token) {
@@ -419,8 +430,8 @@ class CatalogStateHolder(
     }
 
     fun goBack() {
-        cancelRequests()
         val previous = navigationStack.removeLastOrNull() ?: return
+        cancelRequests()
         continuationLoader = previous.continuationLoader
         continuationPageIndex = previous.continuationPageIndex
         mutableState.value = previous.state.copy(
@@ -448,8 +459,11 @@ class CatalogStateHolder(
         continuationRequest = null
     }
 
-    private suspend fun <T> onWorkDispatcher(block: suspend () -> T): T =
-        withContext(workDispatcher) { block() }
+    private suspend fun <T> onWorkDispatcher(block: suspend () -> T): T {
+        val result = withContext(workDispatcher) { block() }
+        currentCoroutineContext().ensureActive()
+        return result
+    }
 }
 
 private fun CatalogHomePage.toContinuationPage() = CatalogContinuationPage(sections, continuationToken)

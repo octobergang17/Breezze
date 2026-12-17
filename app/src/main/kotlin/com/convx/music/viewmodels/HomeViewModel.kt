@@ -24,10 +24,11 @@ import com.music.innertube.models.filterVideoSongs
 import com.music.innertube.models.filterYoutubeShorts
 import com.music.innertube.pages.ExplorePage
 import com.music.innertube.pages.HomePage
-import com.music.innertube.utils.completed
+import com.music.innertube.utils.completedLibrary
 import com.convx.music.constants.HideExplicitKey
 import com.convx.music.constants.HideVideoSongsKey
 import com.convx.music.constants.DataSaverEnabledKey
+import com.convx.music.constants.DataSyncIdKey
 import com.convx.music.constants.HideYoutubeShortsKey
 import com.convx.music.constants.InnerTubeCookieKey
 import com.convx.music.constants.QuickPicks
@@ -61,12 +62,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -142,6 +145,13 @@ private data class HomeUiFlags(
     val isRandomizing: Boolean,
     val accountName: String,
     val accountImageUrl: String?,
+)
+
+private data class HomeAccountRequest(
+    val listener: HomeAccountScope.Listener,
+    val hideYoutubeShorts: Boolean,
+    val refresh: Long,
+    val providerRevision: Long,
 )
 
 internal object AccountImageState {
@@ -415,33 +425,25 @@ class HomeViewModel(
             }
         }
     }
-    private var isProcessingAccountData = false
+    private val homeAccount = HomeAccountScope()
+    private val homeAccountRefresh = MutableStateFlow(0L)
 
-    private suspend fun updateAccountState(cookie: String?) {
-        if (isProcessingAccountData) return
+    private fun HomeAccountRequest.matchesProvider(): Boolean =
+        providerRevision == YouTube.accountRevision.value && listener.cookie != null &&
+            listener.cookie == YouTube.cookie && listener.channelId == YouTube.dataSyncId?.takeIf(String::isNotBlank)
 
-        // Reprocess repeated cookie values because account state may have changed independently.
-        isProcessingAccountData = true
-        try {
-            if (!cookie.isNullOrEmpty()) {
-                YouTube.cookie = cookie
-                YouTube.accountInfo()
-                    .onSuccess { info ->
-                        accountName.value = info.name
-                        accountImageUrl.value = info.thumbnailUrl
-                    }
-                    .onFailure { error ->
-                        if (error.message != "Active account info not found in header") {
-                            reportException(error)
-                        }
-                    }
-            } else {
-                accountName.value = "Guest"
-                accountImageUrl.value = null
-                accountPlaylists.value = null
+    private suspend fun loadAccountProfile(request: HomeAccountRequest) {
+        if (!request.matchesProvider()) return
+        val result = YouTube.accountInfo()
+        currentCoroutineContext().ensureActive()
+        homeAccount.publish(request.listener) {
+            if (!request.matchesProvider()) return@publish
+            result.onSuccess { info ->
+                accountName.value = info.name
+                accountImageUrl.value = info.thumbnailUrl
+            }.onFailure { error ->
+                if (error.message != "Active account info not found in header") reportException(error)
             }
-        } finally {
-            isProcessingAccountData = false
         }
     }
 
@@ -723,9 +725,6 @@ class HomeViewModel(
                     explorePage.value?.let(ExploreCache::put)
                 }.onFailure { reportException(it) }
             }
-            if (YouTube.cookie != null) {
-                launch(Dispatchers.IO) { loadAccountPlaylists() }
-            }
         }
 
         val recommendationItems = similarRecommendations.value.orEmpty().flatMap { it.items }
@@ -910,19 +909,27 @@ class HomeViewModel(
         }
     }
 
-    private suspend fun loadAccountPlaylists() {
-        val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
-        YouTube.library("FEmusic_liked_playlists").completed().onSuccess {
-            accountPlaylists.value = it.items.filterIsInstance<PlaylistItem>()
-                .filterNot { it.id == "SE" }
-                .filterYoutubeShorts(hideYoutubeShorts)
-        }.onFailure {
-            reportException(it)
+    private suspend fun loadAccountPlaylists(request: HomeAccountRequest) {
+        if (!request.matchesProvider()) return
+        val result = YouTube.library("FEmusic_liked_playlists").completedLibrary { token ->
+            currentCoroutineContext().ensureActive()
+            if (request.matchesProvider()) YouTube.libraryContinuation(token)
+            else Result.failure(IllegalStateException("The Home listener changed"))
+        }
+        currentCoroutineContext().ensureActive()
+        homeAccount.publish(request.listener) {
+            if (!request.matchesProvider()) return@publish
+            result.onSuccess {
+                accountPlaylists.value = it.items.filterIsInstance<PlaylistItem>()
+                    .filterNot { it.id == "SE" }
+                    .filterYoutubeShorts(request.hideYoutubeShorts)
+            }.onFailure { reportException(it) }
         }
     }
 
     fun refresh() {
         if (!isRefreshing.compareAndSet(expect = false, update = true)) return
+        homeAccountRefresh.update { it + 1 }
         synchronized(chipPages) { chipPages.clear() }
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -964,18 +971,33 @@ class HomeViewModel(
         }
 
         viewModelScope.launch(Dispatchers.IO) {
-            context.dataStore.data
-                .map { it[InnerTubeCookieKey] }
-                .collect { cookie -> updateAccountState(cookie) }
-        }
-
-        viewModelScope.launch(Dispatchers.IO) {
-            context.dataStore.data
-                .map { it[HideYoutubeShortsKey] ?: false }
+            val listenerSettings = context.dataStore.data
+                .map { prefs ->
+                    Triple(
+                        prefs[InnerTubeCookieKey]?.takeIf { it.isNotBlank() && it != "null" },
+                        prefs[DataSyncIdKey]?.takeIf(String::isNotBlank),
+                        prefs[HideYoutubeShortsKey] ?: false,
+                    )
+                }
                 .distinctUntilChanged()
-                .collect {
-                    if (YouTube.cookie != null && accountPlaylists.value != null) {
-                        loadAccountPlaylists()
+                .map { (cookie, channelId, hideYoutubeShorts) ->
+                    val listener = homeAccount.select(cookie, channelId) {
+                        accountName.value = "Guest"
+                        accountImageUrl.value = null
+                        accountPlaylists.value = null
+                    }
+                    listener to hideYoutubeShorts
+                }
+            combine(listenerSettings, homeAccountRefresh, YouTube.accountRevision) { (listener, hideYoutubeShorts), refresh, revision ->
+                // The application copies persisted auth into the provider on a separate coroutine.
+                HomeAccountRequest(listener, hideYoutubeShorts, refresh, revision).takeIf { it.matchesProvider() }
+            }
+                .distinctUntilChanged()
+                .collectLatest { request ->
+                    if (request == null) return@collectLatest
+                    coroutineScope {
+                        launch { loadAccountProfile(request) }
+                        launch { loadAccountPlaylists(request) }
                     }
                 }
         }
