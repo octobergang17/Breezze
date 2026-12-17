@@ -59,6 +59,18 @@ jobs:
         run: '"$ANDROID_HOME/build-tools/36.0.0/aapt2" compile --dir app/src/main/res -o "$RUNNER_TEMP/breezze-compiled-resources.zip"'
       - name: Build and test
         run: bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=37 :app:assembleUniversal${{ matrix.flavor }}Debug :app:testUniversal${{ matrix.flavor }}DebugUnitTest --no-configuration-cache --console=plain
+      - name: Build the Android database migration test APK
+        if: matrix.flavor == 'Foss'
+        run: >-
+          bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=37
+          -PconvxTestRunner=com.convx.music.db.RoomMigrationTestRunner
+          :app:assembleUniversalFossDebugAndroidTest --no-configuration-cache --console=plain
+      - uses: actions/upload-artifact@v4
+        if: matrix.flavor == 'Foss'
+        with:
+          name: breezze-android-schema-tests
+          path: app/build/outputs/apk/androidTest/universalFoss/debug/*.apk
+          if-no-files-found: error
       - name: Verify packaged typeface licenses
         run: |
           for apk in app/build/outputs/apk/universal${{ matrix.flavor }}/debug/*.apk; do
@@ -72,7 +84,7 @@ jobs:
           path: app/build/outputs/apk/universal${{ matrix.flavor }}/debug/*.apk
           if-no-files-found: error
   android-launch-runtime:
-    name: Android cold-start branding runtime (API 35)
+    name: Android cold-start and database runtime (API 35)
     needs: android
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -91,6 +103,12 @@ jobs:
         with:
           name: breezze-android-sdk37-debug
           path: ${{ runner.temp }}/breezze-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: breezze-android-schema-tests
+          path: ${{ runner.temp }}/breezze-schema-apk
+      - name: Test recording transfer recovery
+        run: python3 tools/test-pull-android-launch-recording.py
       - name: Prepare video verification tools
         run: |
           set -euo pipefail
@@ -154,17 +172,29 @@ jobs:
           printf '%s\n' "$launcher_component" | tee "$diag/launcher-component.txt"
           test "$launcher_component" = "$package/com.convx.music.LauncherWhite"
           check_cold_launch() {
-            local name=$1 activity=$2 recording
+            local name=$1 activity=$2 recording remote_video
+            remote_video="/data/local/tmp/breezze-$name.mp4"
             shift 2
             adb shell am force-stop "$package"
-            adb shell screenrecord --bit-rate 4000000 --time-limit 20 "/sdcard/breezze-$name.mp4" &
+            adb shell rm -f "$remote_video"
+            adb shell screenrecord --bit-rate 4000000 --time-limit 20 "$remote_video" > "$diag/$name-recording.txt" 2>&1 &
             recording=$!
             sleep 1
             timeout 180 adb shell am start -W -p "$package" "$@" | tee "$diag/$name-start.txt"
             grep -Fx 'Status: ok' "$diag/$name-start.txt"
             grep -E '^TotalTime: [0-9]+$' "$diag/$name-start.txt"
-            wait "$recording"
-            adb pull "/sdcard/breezze-$name.mp4" "$diag/$name.mp4"
+            if ! wait "$recording"; then
+              cat "$diag/$name-recording.txt"
+              echo "::error::Cold launch recording failed for $name"
+              return 1
+            fi
+            if ! python3 tools/pull-android-launch-recording.py "$remote_video" "$diag/$name.mp4"; then
+              cat "$diag/$name-recording.txt"
+              adb shell ls -l "$remote_video" || true
+              echo "::error::Cold launch video retrieval failed for $name"
+              return 1
+            fi
+            adb shell rm -f "$remote_video"
             adb exec-out screencap -p > "$diag/$name-after-launch.png"
             adb shell dumpsys activity activities > "$diag/$name-activities.txt"
             grep -E 'topResumedActivity|mResumedActivity' "$diag/$name-activities.txt" \
@@ -179,6 +209,18 @@ jobs:
           check_cold_launch legacy-deep-link 'com\.convx\.music\.MainActivity' \
             -a android.intent.action.VIEW -c android.intent.category.BROWSABLE \
             -d 'convx://breezze/search?q=Breezze'
+          adb shell am force-stop "$package"
+          mapfile -t test_apks < <(find "$RUNNER_TEMP/breezze-schema-apk" -name '*.apk' -type f)
+          test "${#test_apks[@]}" -eq 1
+          adb install "${test_apks[0]}"
+          adb shell pm list instrumentation "$package" | tr -d '\r' | tee "$diag/instrumentation-runners.txt"
+          runner=$(awk '$1 ~ /^instrumentation:.*\/com[.]convx[.]music[.]db[.]RoomMigrationTestRunner$/ {
+            sub(/^instrumentation:/, "", $1); print $1
+          }' "$diag/instrumentation-runners.txt")
+          test -n "$runner"
+          timeout 600 adb shell am instrument --no-window-animation -w -r \
+            -e class com.convx.music.db.RoomSchemaMigrationMatrixTest "$runner" | tee "$diag/schema-migrations.txt"
+          grep -F 'OK (1 test)' "$diag/schema-migrations.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
