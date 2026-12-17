@@ -3,6 +3,7 @@ import { fileURLToPath, URL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
+import { sanitizeServerUrl } from './src/party/invite.ts';
 
 // The development extension's id, pinned by its manifest `key`
 // (web/extension/dev-key/). Read at build time so the page can message it.
@@ -19,8 +20,8 @@ function devExtensionId(): string {
 // make a party, so a production build stops instead of shipping that.
 function requirePartyServer(mode: string): void {
   const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_');
-  if (!env.VITE_PARTY_SERVER_URL?.trim()) {
-    throw new Error('VITE_PARTY_SERVER_URL is not set (app/.env.local, or the Cloudflare Pages environment).');
+  if (!sanitizeServerUrl(env.VITE_PARTY_SERVER_URL)) {
+    throw new Error('VITE_PARTY_SERVER_URL must name a valid Breezze HTTPS party server or local test server.');
   }
 }
 

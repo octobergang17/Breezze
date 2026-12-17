@@ -7,8 +7,7 @@ import { settingsUi } from './settingsStyles';
 
 const QUALITIES = [
   { value: 'auto', label: 'Auto' },
-  { value: 'high', label: 'High (YouTube)' },
-  { value: 'lossless', label: 'Lossless (addons)' },
+  { value: 'lossless', label: 'Lossless' },
 ];
 
 /** Downloads: which copy a saved song is. */
@@ -31,7 +30,7 @@ export default function DownloadsSettingsPage() {
         <section className={settingsUi.group + ' mt-4'}>
           <PrefetchLink to="/offline" className={settingsUi.row + ' block'}>Manage offline media</PrefetchLink>
         </section>
-        <p className={settingsUi.footer}>No fixed quota for imported offline media. Browser storage availability applies.</p>
+        <p className={settingsUi.footer}>Connected sources must allow downloads. Imported offline media uses available browser storage.</p>
       </div>
     </div>
   );

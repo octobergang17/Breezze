@@ -10,6 +10,34 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  android-host:
+    name: Android KMP host compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Install Android compile SDK
+        run: |
+          sdkmanager --channel=0 'platforms;android-37.0'
+          sdkmanager 'build-tools;36.0.0'
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+      - name: Compile Breezze Android host
+        run: >-
+          bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=37 -p clients/kmp
+          :androidHost:compileDebugKotlin :androidHost:testDebugUnitTest
+          --no-configuration-cache --console=plain
   desktop-core:
     name: Shared core tests (${{ matrix.os }})
     strategy:
@@ -34,7 +62,11 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: Test original Convx shared modules
         shell: bash
-        run: bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp :design-system:desktopTest :catalog-core:desktopTest :playback-core:desktopTest :account-core:desktopTest :shared:desktopTest :desktopHost:test :desktopHost:compileKotlin --no-configuration-cache --console=plain
+        run: >-
+          bash tools/run-gradle-acceptance.sh -PbreezzeCompileSdk=36 -p clients/kmp
+          :design-system:desktopTest :catalog-core:desktopTest :catalog-presentation:desktopTest
+          :playback-core:desktopTest :playback-presentation:desktopTest :account-core:desktopTest
+          :shared:desktopTest :desktopHost:test :desktopHost:compileKotlin --no-configuration-cache --console=plain
   desktop-media-runtime:
     name: Desktop local media runtime (Linux)
     runs-on: ubuntu-24.04
@@ -55,8 +87,9 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: Prepare virtual display and audio sink
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth pulseaudio pulseaudio-utils libgtk-3-0t64 libasound2t64 ffmpeg
+          ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${ubuntu_sources[@]}" update
+          sudo apt-get "${ubuntu_sources[@]}" install -y xvfb xauth pulseaudio pulseaudio-utils libgtk-3-0t64 libasound2t64 ffmpeg
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=breezze_test
           pactl set-default-sink breezze_test

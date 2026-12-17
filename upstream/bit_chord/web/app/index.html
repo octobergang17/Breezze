@@ -18,7 +18,16 @@
         font: 1rem system-ui, sans-serif;
         text-align: center;
       }
-      #breezze-launch img { width: clamp(3rem, 12vmin, 5rem); height: auto; }
+      #breezze-launch img { width: 72px; height: auto; }
+      @media (min-width: 768px) {
+        #breezze-launch img { width: 88px; }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #breezze-launch img { animation: breezze-mark-in 180ms ease-out; }
+        @keyframes breezze-mark-in {
+          from { opacity: 0; transform: scale(0.96); }
+        }
+      }
       #breezze-launch-recovery { display: none; }
       #breezze-launch[data-failed] #breezze-launch-recovery,
       #breezze-launch[data-slow] #breezze-launch-recovery { display: block; }
@@ -42,6 +51,12 @@
           document.getElementById('breezze-launch')?.setAttribute('data-failed', '');
         }
       }, true);
+      document.addEventListener('click', function (event) {
+        if (event.target.id === 'breezze-launch-retry') {
+          event.preventDefault();
+          window.location.reload();
+        }
+      });
       try {
         var t = localStorage.getItem('bitchord:theme');
         // Dark unless the listener chose otherwise; "system" follows the OS.
@@ -56,6 +71,8 @@
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
     <title>Breezze</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/breezze-app-icon.png" />
   </head>
   <body>
     <div id="breezze-launch">
@@ -63,11 +80,11 @@
       <div id="breezze-launch-recovery" role="alert">
         <p id="breezze-launch-slow">Breezze is taking longer than expected.</p>
         <p id="breezze-launch-error">Breezze couldn’t start.</p>
-        <a href="">Retry</a>
+        <a id="breezze-launch-retry" href="">Retry</a>
       </div>
       <noscript>Enable JavaScript to open Breezze.</noscript>
     </div>
-    <div id="root"></div>
+    <div id="root" inert></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.koin.core.module.Module
 import org.koin.dsl.module
+import org.koin.dsl.onClose
 
 class PlaybackSettingsStateHolder(
     private val repository: PlaybackSettingsRepository,
@@ -129,5 +130,5 @@ private const val EQUALIZER_MIN_GAIN_DB = -12.0
 private const val EQUALIZER_MAX_GAIN_DB = 12.0
 
 fun playbackPresentationModule(): Module = module {
-    single { PlaybackSettingsStateHolder(get()) }
+    single { PlaybackSettingsStateHolder(get()) } onClose { it?.close() }
 }

@@ -22,7 +22,14 @@ class JamViewModel(private val manager: JamManager) : ViewModel() {
 
     fun dismissMessage() = manager.dismissMessage()
 
-    fun consumeInvite() = manager.consumeInvite()
+    fun dismissInvite() {
+        manager.consumeInvite()
+    }
+
+    fun confirmInvite(name: String, avatarUrl: String?) {
+        val invite = manager.consumeInvite() ?: return
+        viewModelScope.launch { manager.joinInvite(invite, name, avatarUrl) }
+    }
 
     fun warm() = viewModelScope.launch { manager.warm() }
 

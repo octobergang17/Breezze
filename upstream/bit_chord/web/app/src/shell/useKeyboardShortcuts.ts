@@ -19,6 +19,11 @@ function inBlockingControl(target: EventTarget | null): boolean {
   return closestMatch(target, '[role="menu"], [role="alertdialog"]');
 }
 
+function handlesSpace(target: EventTarget | null): boolean {
+  return inBlockingControl(target) || closestMatch(target,
+    'button, a[href], summary, audio, video, [role="button"], [role="checkbox"], [role="switch"], [role="radio"], [role="tab"], [role="slider"], [role="listbox"]');
+}
+
 function focusSearch(navigate: ReturnType<typeof useNavigate>) {
   const field = document.querySelector<HTMLInputElement>('input[type="search"]');
   if (field) return field.focus();
@@ -35,7 +40,7 @@ function focusSearch(navigate: ReturnType<typeof useNavigate>) {
 
 /**
  * Universal keyboard shortcuts across the app:
- * - Space: play/pause (even when controls/buttons are focused, outside typing/menus)
+ * - Space: play/pause when focus is outside interactive controls
  * - F: toggle full-screen player; ⌘/Ctrl+F or "/": focus search
  * - M: toggle mute
  * - L: toggle Lyrics panel (or Lyrics tab when full-screen)
@@ -59,7 +64,7 @@ export function useKeyboardShortcuts() {
       if (typing(event.target)) return;
 
       if ((event.key === ' ' || event.code === 'Space') && !command && !event.shiftKey) {
-        if (inBlockingControl(event.target)) return;
+        if (handlesSpace(event.target)) return;
         event.preventDefault();
         return player.togglePlay();
       }
@@ -121,21 +126,7 @@ export function useKeyboardShortcuts() {
       }
     };
 
-    // Suppress native Space button activation on keyup when Space is handled as global play/pause.
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-      if (event.key !== ' ' && event.code !== 'Space') return;
-      if (typing(event.target) || inBlockingControl(event.target)) return;
-      if (closestMatch(event.target, 'button, a, [role="button"], [role="slider"]')) {
-        event.preventDefault();
-      }
-    };
-
     window.addEventListener('keydown', onKey);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('keyup', onKeyUp);
-    };
+    return () => window.removeEventListener('keydown', onKey);
   }, [navigate]);
 }

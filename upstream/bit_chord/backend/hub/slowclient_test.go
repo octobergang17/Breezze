@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -123,6 +124,14 @@ func TestSlowClientDoesNotStopItsOwnParty(t *testing.T) {
 	}
 	defer slowClient.Close()
 	slowServer := <-serverConns
+	// Force backpressure with small socket buffers, independently of the
+	// speed at which the healthy client can decode a multi-megabyte frame.
+	if err := slowClient.UnderlyingConn().(*net.TCPConn).SetReadBuffer(4 << 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := slowServer.UnderlyingConn().(*net.TCPConn).SetWriteBuffer(4 << 10); err != nil {
+		t.Fatal(err)
+	}
 
 	fastClient, _, err := websocket.DefaultDialer.Dial(url, nil)
 	if err != nil {
@@ -145,13 +154,28 @@ func TestSlowClientDoesNotStopItsOwnParty(t *testing.T) {
 		}
 	}()
 
-	big := strings.Repeat("y", 8<<20)
-	go h.Broadcast("AAAAAA", big, "")
+	payload := strings.Repeat("y", 256<<10)
+	broadcastDone := make(chan struct{})
+	go func() {
+		h.Broadcast("AAAAAA", payload, "")
+		close(broadcastDone)
+	}()
 
 	select {
 	case at := <-got:
 		t.Logf("the healthy member of the same party was written to at %v", at.Format("15:04:05.000"))
 	case <-time.After(2 * time.Second):
 		t.Fatal("a blocked member stopped its own party from being written to")
+	}
+	select {
+	case <-broadcastDone:
+		t.Fatal("slow socket did not exert backpressure")
+	default:
+	}
+	_ = slowClient.Close()
+	select {
+	case <-broadcastDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("broadcast did not finish after the blocked client disconnected")
 	}
 }
