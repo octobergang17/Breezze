@@ -155,6 +155,8 @@ export function parseSearch(raw: unknown): AddonTrack[] {
 
 export interface AddonStream {
   url: string;
+  /** The provider's grant deadline in Unix epoch seconds. */
+  expiresAt: number | null;
   format: string;
   /** Every free-text quality field at once (quality, streamQuality, audioQuality, format). */
   qualityText: string;
@@ -200,9 +202,8 @@ export function parseStream(raw: unknown): AddonStream {
   const statedCodec = (optStr(o.codec) ?? optStr(o.fileCodec))?.toLowerCase() ?? null;
   const encrypted = o.encrypted;
   const isEncrypted =
-    typeof encrypted === 'boolean'
-      ? encrypted
-      : typeof encrypted === 'string' && !!encrypted.trim() && !['false', 'none'].includes(encrypted.trim().toLowerCase());
+    encrypted != null && encrypted !== false && encrypted !== 0 &&
+    !(typeof encrypted === 'string' && ['', 'false', 'none', '0'].includes(encrypted.trim().toLowerCase()));
 
   const rate = num(o.sampleRate);
   const labelKhz = Number(KHZ_LABEL.exec(qualityText)?.[1]);
@@ -214,6 +215,7 @@ export function parseStream(raw: unknown): AddonStream {
 
   return {
     url: str(o.url),
+    expiresAt: num(o.expiresAt),
     format,
     qualityText,
     statedCodec,

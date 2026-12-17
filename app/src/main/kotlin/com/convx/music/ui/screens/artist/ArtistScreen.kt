@@ -1377,7 +1377,7 @@ internal fun ArtistWordmark(
             fontSize = 34.sp,
             lineHeight = 38.sp,
             fontWeight = FontWeight.Bold,
-            fontFamily = rememberCustomArtistFontFamily(),
+            fontFamily = rememberCustomArtistFontFamily() ?: rememberBrandFontFamily(),
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

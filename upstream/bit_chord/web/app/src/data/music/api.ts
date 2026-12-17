@@ -2,7 +2,7 @@ import type { YTMusic, YTNodes } from 'youtubei.js/web';
 import type { Candidate } from '@/playback/queue/builder';
 import { getInnertube, getMusicClient, getSignedInnertube } from '@/playback/youtube/innertube';
 import { isExactArtistMatch, normalizedArtistName } from '@/lib/artistCredits';
-import { best, queries, type MatchTarget } from '@/data/match/trackMatcher';
+import { bestRecordingSubstitution, queries, type MatchTarget } from '@/data/match/trackMatcher';
 import { LIBRARY_SECTIONS, LIKED_MUSIC_PLAYLIST, type LibrarySection } from './library';
 import {
   mapAlbum,
@@ -473,19 +473,16 @@ export async function fetchAudioVersion(videoId: string): Promise<Track | null> 
     const queriesList = queries(target);
     for (const q of queriesList) {
       const candidates = await searchSongs(q);
-      const candObjs = candidates.map((t) => ({
+      const candObjs = candidates.filter((t) => t.videoId !== videoId).map((t) => ({
+        track: t,
         title: t.title,
         artist: t.artists.map((a) => a.name).join(', '),
         durationSec: t.durationSec,
         album: t.album?.name ?? null,
         explicit: t.explicit,
       }));
-      const match = best(candObjs, target);
-      if (match) {
-        const idx = candObjs.indexOf(match);
-        const found = idx >= 0 ? candidates[idx] : undefined;
-        if (found && found.videoId !== videoId) return found;
-      }
+      const match = bestRecordingSubstitution(candObjs, target);
+      if (match) return match.track;
     }
   } catch {
     // Give up: the video plays as itself.

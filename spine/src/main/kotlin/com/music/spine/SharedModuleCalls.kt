@@ -8,7 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 
 /** Shares duplicate requests; cancelling a waiter preserves work needed by prefetch/downloads. */
-internal class SharedModuleCalls<T>(private val ttlMs: Long) {
+internal class SharedModuleCalls<T>(private val ttlMs: Long, private val cacheable: (T) -> Boolean = { true }) {
     private class Entry<T> {
         lateinit var work: Deferred<Result<T>>
         var completedAt: Long = 0
@@ -29,9 +29,10 @@ internal class SharedModuleCalls<T>(private val ttlMs: Long) {
                     pending.work = scope.async(start = CoroutineStart.LAZY) {
                         try {
                             val result = produce()
+                            val keep = ttlMs > 0L && result.fold(cacheable) { false }
                             synchronized(entries) {
                                 pending.completedAt = now()
-                                if (entries[key] === pending && (result.isFailure || ttlMs == 0L)) {
+                                if (entries[key] === pending && !keep) {
                                     entries.remove(key)
                                 }
                             }

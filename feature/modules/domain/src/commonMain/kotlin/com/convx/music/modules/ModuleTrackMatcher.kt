@@ -27,15 +27,17 @@ fun matchesRecordingIdentity(
 ): Boolean {
     val title = normalizedIdentity(wantedTitle)
     if (title.isEmpty() || normalizedIdentity(candidateTitle) != title) return false
-    val wantedArtists = wantedArtistNames.flatMap(::artistIdentities).toSet()
-    val candidateArtists = candidateArtistNames.flatMap(::artistIdentities).toSet()
-    if (wantedArtists.isEmpty() || wantedArtists.intersect(candidateArtists).isEmpty()) return false
+    val wantedArtists = wantedArtistNames.flatMap(::artistIdentities).distinct()
+    val candidateArtists = candidateArtistNames.flatMap(::artistIdentities).distinct()
+    if (wantedArtists.isEmpty() || wantedArtists.first() != candidateArtists.firstOrNull()) return false
+    // A provider may omit guest credits. Conflicting credits, when present on both, rule out substitution.
+    if (wantedArtists.size > 1 && candidateArtists.size > 1 && wantedArtists.toSet() != candidateArtists.toSet()) return false
     val expectedMillis = wantedDurationMs?.takeIf { it > 0 } ?: return false
     val duration = candidateDurationSeconds?.takeIf { it > 0 } ?: return false
     return abs(duration.toLong() * 1_000L - expectedMillis) <= 5_000L
 }
 
-private val artistSeparators = Regex("""\s*(?:[,;&/、，]|\b(?:feat\.?|ft\.?|featuring)\s+)\s*""", RegexOption.IGNORE_CASE)
+private val artistSeparators = Regex("""\s*(?:[,;、，]|\b(?:feat\.?|ft\.?|featuring)\s+)\s*|\s+[&/]\s+""", RegexOption.IGNORE_CASE)
 private fun artistIdentities(value: String): List<String> =
     value.split(artistSeparators).map(::normalizedIdentity).filter(String::isNotBlank)
 

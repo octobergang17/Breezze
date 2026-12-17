@@ -1,3 +1,5 @@
+import { artistCredits, normalizedArtistName } from '@/lib/artistCredits';
+
 /**
  * Whether one catalogue's track is the same recording as another's: a port of
  * TrackMatcher.kt (shared/…/data/sources), line for line where it can be.
@@ -178,6 +180,33 @@ export function sharesArtist(wanted: string, got: string): boolean {
 
 export function best<T extends MatchCandidate>(candidates: T[], target: MatchTarget): T | null {
   return ranked(candidates, target)[0] ?? null;
+}
+
+function recordingTitle(title: string): string {
+  const unlabelled = title.replace(/\s*[[(](?:official\s+(?:music\s+video|video|audio)|(?:feat\.?|ft\.?|featuring)\s+[^\])]+)[\])]/gi, '');
+  return foldLatin(normalize(unlabelled)).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function recordingCredits(byline: string): string[] {
+  return [...new Set(artistCredits(byline, []).map(({ name }) => normalizedArtistName(name)))];
+}
+
+/** Automatic playback substitution requires independent title, lead credit and runtime agreement. */
+export function rankRecordingSubstitutions<T extends MatchCandidate>(candidates: T[], target: MatchTarget, durationSlackSec = 5): T[] {
+  const title = recordingTitle(target.title);
+  const credits = recordingCredits(target.artist ?? '');
+  if (!title || !credits.length || positive(target.durationSec) === null) return [];
+  const compatible = candidates.filter((candidate) => {
+    if (recordingTitle(candidate.title) !== title || !withinSeconds(candidate, target, durationSlackSec)) return false;
+    const candidateCredits = recordingCredits(candidate.artist);
+    if (candidateCredits[0] !== credits[0]) return false;
+    return credits.length <= 1 || candidateCredits.length <= 1 || sameSet(new Set(credits), new Set(candidateCredits));
+  });
+  return ranked(compatible, target);
+}
+
+export function bestRecordingSubstitution<T extends MatchCandidate>(candidates: T[], target: MatchTarget): T | null {
+  return rankRecordingSubstitutions(candidates, target)[0] ?? null;
 }
 
 export function ranked<T extends MatchCandidate>(candidates: T[], target: MatchTarget): T[] {

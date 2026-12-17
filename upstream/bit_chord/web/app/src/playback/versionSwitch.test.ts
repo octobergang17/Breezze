@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { parseVersions, VersionTimeMap } from './versionSwitch';
+import { describe, expect, it, vi } from 'vitest';
+import type { Track } from '@/data/music/types';
+import { otherVersionOf, parseVersions, VersionTimeMap } from './versionSwitch';
+
+const { fetchWatchNext, searchSongs, searchVideos } = vi.hoisted(() => ({
+  fetchWatchNext: vi.fn(), searchSongs: vi.fn(), searchVideos: vi.fn(),
+}));
+vi.mock('@/data/music/api', () => ({ fetchWatchNext, searchSongs, searchVideos }));
+vi.mock('@/extension/useYtAuth', () => ({ ytAuthSnapshot: () => ({ signedIn: false }) }));
 
 const row = (videoId: string, type: string, byline: string[]) => ({
   videoId,
@@ -59,5 +66,28 @@ describe('parseVersions', () => {
     expect(info.isVideo).toBe(false);
     expect(info.official).toBe(null);
     expect(info.self?.artists.map((a) => a.name)).toEqual(['Artist']);
+  });
+});
+
+describe('otherVersionOf', () => {
+  const track: Track = {
+    videoId: 'unpaired-video', title: 'The Song', artists: [{ name: 'Artist', id: null }, { name: 'Guest', id: null }],
+    album: null, durationSec: 250, explicit: false, thumbnail: null, index: null, plays: null,
+  };
+
+  it('preserves the provider-declared counterpart and time map', async () => {
+    fetchWatchNext.mockResolvedValue(response);
+    const counterpart = await otherVersionOf({ ...track, videoId: 'video1', durationSec: null });
+    expect(counterpart?.track.videoId).toBe('song1');
+    expect(counterpart?.map?.map(72_000)).toBe(60_000);
+  });
+
+  it('does not switch to a search result with only a guest credit or a different runtime', async () => {
+    fetchWatchNext.mockResolvedValue({ contents: [] });
+    searchSongs.mockResolvedValue([
+      { ...track, videoId: 'cover', artists: [{ name: 'Cover Artist', id: null }, { name: 'Guest', id: null }] },
+      { ...track, videoId: 'longer-version', durationSec: 270 },
+    ]);
+    await expect(otherVersionOf(track)).resolves.toBeNull();
   });
 });

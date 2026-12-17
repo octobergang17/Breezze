@@ -13,6 +13,9 @@ import { extensionQueryKey, useExtension } from './useExtension';
 export const spotifyAuthQueryKey = ['spotify', 'auth'] as const;
 
 const SIGNED_OUT: SpotifyAuthState = { browserSignedIn: false, connected: true, signedIn: false, user: null, problem: null };
+interface SpotifyAuthObservation { auth: SpotifyAuthState; cacheScope: number }
+let nextCacheScope = 0;
+const observedSnapshots = new WeakSet<SpotifyAuthState>();
 
 function detected(): DetectedExtension | null {
   return queryClient.getQueryData<DetectedExtension | null>(extensionQueryKey) ?? null;
@@ -20,24 +23,34 @@ function detected(): DetectedExtension | null {
 
 const supported = (extension: DetectedExtension | null) => !!extension?.info.capabilities.includes('spotify');
 
-function adopt(state: SpotifyAuthState): void {
-  const before = queryClient.getQueryData<SpotifyAuthState>(spotifyAuthQueryKey);
-  queryClient.setQueryData(spotifyAuthQueryKey, state);
-  // Another account, or none: every list read as the old one goes.
-  if (before && (before.signedIn !== state.signedIn || before.user?.name !== state.user?.name)) {
-    void queryClient.resetQueries({ queryKey: ['spotify', 'data'] });
-  }
+function currentObservation(): SpotifyAuthObservation | undefined {
+  return queryClient.getQueryData<SpotifyAuthObservation>(spotifyAuthQueryKey);
 }
 
-async function readAuth(refresh: boolean): Promise<SpotifyAuthState> {
+function adopt(state: SpotifyAuthState): SpotifyAuthObservation {
+  const before = currentObservation();
+  // Multiple mounted consumers can receive the same bridge event.
+  if (before && observedSnapshots.has(state)) return before;
+  observedSnapshots.add(state);
+  // Display names and avatars cannot establish that two observations belong to the same account.
+  const observation = { auth: state, cacheScope: ++nextCacheScope };
+  void queryClient.cancelQueries({ queryKey: ['spotify', 'data'] });
+  queryClient.removeQueries({ queryKey: ['spotify', 'data'], type: 'inactive' });
+  queryClient.setQueryData(spotifyAuthQueryKey, observation);
+  return observation;
+}
+
+async function readAuth(refresh: boolean): Promise<SpotifyAuthObservation> {
   const extension = detected();
-  if (!extension || !supported(extension)) return SIGNED_OUT;
+  if (!extension || !supported(extension)) return adopt({ ...SIGNED_OUT });
+  const before = currentObservation();
   const state = await extension.bridge.call('spotify.authState', { refresh }, { timeoutMs: 30_000 });
-  adopt(state);
-  return state;
+  const current = currentObservation();
+  if (current && current !== before) return current;
+  return adopt(detected() === extension ? state : { ...SIGNED_OUT });
 }
 
-export type SpotifyAuthStatus = { state: 'checking' } | { state: 'unavailable' } | { state: 'ready'; auth: SpotifyAuthState };
+export type SpotifyAuthStatus = { state: 'checking' } | { state: 'unavailable' } | ({ state: 'ready' } & SpotifyAuthObservation);
 
 export function useSpotifyAuth(): SpotifyAuthStatus {
   const extension = useExtension();
@@ -61,7 +74,17 @@ export function useSpotifyAuth(): SpotifyAuthStatus {
 
   if (extension.state === 'checking' || (enabled && query.isPending)) return { state: 'checking' };
   if (!enabled) return { state: 'unavailable' };
-  return { state: 'ready', auth: query.data ?? SIGNED_OUT };
+  return { state: 'ready', ...(query.data ?? { auth: SIGNED_OUT, cacheScope: 0 }) };
+}
+
+export function useSpotifyCacheScope(): number | null {
+  const status = useSpotifyAuth();
+  return status.state === 'ready' && status.auth.signedIn ? status.cacheScope : null;
+}
+
+export function isCurrentSpotifyCacheScope(scope: number): boolean {
+  const current = currentObservation();
+  return !!current?.auth.signedIn && current.cacheScope === scope && supported(detected());
 }
 
 /** True once Spotify requests will be made as the user. */

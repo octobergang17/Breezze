@@ -2,25 +2,25 @@ import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import type { SpotifyTrack } from '@bitchord/shared/bridge';
 import type { Track } from '@/data/music/types';
-import { useSpotifyAuth, useSpotifySignedIn } from '@/extension/useSpotifyAuth';
+import { isCurrentSpotifyCacheScope, useSpotifyCacheScope } from '@/extension/useSpotifyAuth';
 import { fetchSpotifyPlaylistInfo, fetchSpotifyPlaylists, fetchSpotifyTracks, matchToYouTube, pendingTrack } from './api';
 
 export function useSpotifyPlaylists() {
-  const signedIn = useSpotifySignedIn();
+  const scope = useSpotifyCacheScope();
   return useQuery({
-    queryKey: ['spotify', 'data', 'playlists'],
-    queryFn: fetchSpotifyPlaylists,
-    enabled: signedIn,
+    queryKey: ['spotify', 'data', scope, 'playlists'],
+    queryFn: ({ signal }) => fetchSpotifyPlaylists(scope ?? 0, signal),
+    enabled: scope !== null,
     staleTime: 5 * 60_000,
   });
 }
 
 export function useSpotifyPlaylistInfo(playlistId: string) {
-  const signedIn = useSpotifySignedIn();
+  const scope = useSpotifyCacheScope();
   return useQuery({
-    queryKey: ['spotify', 'data', 'playlist', playlistId],
-    queryFn: () => fetchSpotifyPlaylistInfo(playlistId),
-    enabled: signedIn && !!playlistId,
+    queryKey: ['spotify', 'data', scope, 'playlist', playlistId],
+    queryFn: ({ signal }) => fetchSpotifyPlaylistInfo(playlistId, scope ?? 0, signal),
+    enabled: scope !== null && !!playlistId,
     staleTime: 5 * 60_000,
   });
 }
@@ -38,6 +38,8 @@ export interface SpotifyRows {
   matching: number;
 }
 
+const EMPTY_ROWS: SpotifyRows = { status: 'loading', error: null, rows: [], total: 0, matching: 0 };
+
 /**
  * One playlist's rows and their matches (MainViewModel.openSpotifyPage). The
  * rows go up as soon as they are read, marked as still matching, and are
@@ -47,13 +49,15 @@ export interface SpotifyRows {
  * looking and resumes where it stopped.
  */
 class PlaylistJob {
-  state: SpotifyRows = { status: 'loading', error: null, rows: [], total: 0, matching: 0 };
+  state: SpotifyRows = EMPTY_ROWS;
   private source: SpotifyTrack[] = [];
   private readonly listeners = new Set<() => void>();
   private fetching = false;
   private readonly inFlight = new Set<number>();
 
-  constructor(private readonly playlistId: string) {}
+  constructor(private readonly playlistId: string, private readonly scope: number) {}
+
+  snapshot = () => isCurrentSpotifyCacheScope(this.scope) ? this.state : EMPTY_ROWS;
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -62,6 +66,7 @@ class PlaylistJob {
   };
 
   private emit(change: Partial<SpotifyRows>) {
+    if (!isCurrentSpotifyCacheScope(this.scope)) return;
     const rows = change.rows ?? this.state.rows;
     this.state = { ...this.state, ...change, matching: rows.filter((r) => r.unavailable === 'matching').length };
     this.listeners.forEach((l) => l());
@@ -74,9 +79,10 @@ class PlaylistJob {
   }
 
   private start() {
+    if (!isCurrentSpotifyCacheScope(this.scope)) return;
     if (this.state.status === 'loading' && !this.fetching && !this.source.length) {
       this.fetching = true;
-      fetchSpotifyTracks(this.playlistId, (soFar, total) => {
+      fetchSpotifyTracks(this.playlistId, this.scope, (soFar, total) => {
         this.source = soFar;
         // Rows already matched keep their match; new ones join as pending.
         const rows = soFar.map((t, i) => this.state.rows[i] ?? pendingTrack(t));
@@ -93,6 +99,7 @@ class PlaylistJob {
 
   /** Keeps up to MATCH_PARALLELISM lookups going, in order, while someone is looking. */
   private pump() {
+    if (!isCurrentSpotifyCacheScope(this.scope)) return;
     while (this.inFlight.size < MATCH_PARALLELISM && this.listeners.size > 0) {
       const index = this.state.rows.findIndex((r, i) => r.unavailable === 'matching' && !this.inFlight.has(i));
       if (index < 0) return;
@@ -114,20 +121,23 @@ class PlaylistJob {
 }
 
 const jobs = new Map<string, PlaylistJob>();
+let jobsScope: number | null = null;
 
 /** Per account and playlist: another account's rows are never shown. */
 export function useSpotifyRows(playlistId: string): SpotifyRows & { retry: () => void } {
-  const auth = useSpotifyAuth();
-  const account = auth.state === 'ready' && auth.auth.signedIn ? (auth.auth.user?.name ?? '?') : null;
-  const key = `${account}|${playlistId}`;
-  let job = jobs.get(key);
-  if (!job) {
-    job = new PlaylistJob(playlistId);
-    jobs.set(key, job);
+  const scope = useSpotifyCacheScope();
+  if (jobsScope !== scope) {
+    jobs.clear();
+    jobsScope = scope;
   }
-  const current = job;
-  const state = useSyncExternalStore(account ? current.subscribe : noSubscribe, () => current.state);
-  return { ...state, retry: () => current.retry() };
+  let job = jobs.get(playlistId);
+  if (!job && scope !== null) {
+    job = new PlaylistJob(playlistId, scope);
+    jobs.set(playlistId, job);
+  }
+  const state = useSyncExternalStore(job?.subscribe ?? noSubscribe, job?.snapshot ?? emptyRows);
+  return { ...state, retry: () => job?.retry() };
 }
 
 const noSubscribe = () => () => undefined;
+const emptyRows = () => EMPTY_ROWS;

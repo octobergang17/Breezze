@@ -88,7 +88,7 @@ export function redact(url: string): string {
 class SharedCalls<T> {
   private readonly entries = new Map<string, { promise: Promise<T>; doneAt: number | null }>();
 
-  constructor(private readonly ttlMs: number) {}
+  constructor(private readonly ttlMs: number, private readonly cacheable: (value: T) => boolean = () => true) {}
 
   get(key: string, run: () => Promise<T>): Promise<T> {
     const held = this.entries.get(key);
@@ -97,6 +97,7 @@ class SharedCalls<T> {
     entry.promise = run().then(
       (value) => {
         entry.doneAt = Date.now();
+        if (!this.cacheable(value) && this.entries.get(key) === entry) this.entries.delete(key);
         return value;
       },
       (error: unknown) => {
@@ -125,7 +126,7 @@ export class AddonClient {
   readonly baseUrl: string;
   private readonly manifests = new SharedCalls<AddonManifest>(MANIFEST_TTL_MS);
   private readonly searches = new SharedCalls<AddonTrack[]>(SEARCH_TTL_MS);
-  private readonly streams = new SharedCalls<AddonStream>(STREAM_TTL_MS);
+  private readonly streams = new SharedCalls<AddonStream>(STREAM_TTL_MS, (stream) => stream.expiresAt === null);
   /** A 429 is about the server, not one request: everything waits it out. */
   private quietUntil = 0;
   /** Learned from the manifest or a `401 WWW-Authenticate: BitChord`; until then nothing is sent. */

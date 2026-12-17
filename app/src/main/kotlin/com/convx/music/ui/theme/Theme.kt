@@ -92,8 +92,7 @@ fun ConvxTheme(
 
     val appFont = remember(selectedFont, customFont) {
         when (AppFont.fromValue(selectedFont)) {
-            AppFont.SYSTEM -> customFont ?: SfProFontFamily
-            AppFont.GOOGLE_SANS -> GoogleSansFontFamily
+            AppFont.SYSTEM -> customFont ?: DmSansFontFamily
             AppFont.SANS_FLEX -> SansFlexFontFamily
             AppFont.OUTFIT -> OutfitFontFamily
             AppFont.PLUS_JAKARTA_SANS -> PlusJakartaSansFontFamily

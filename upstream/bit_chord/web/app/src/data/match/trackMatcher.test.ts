@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   best,
+  bestRecordingSubstitution,
   foldLatin,
   hasConflictingAlbums,
   matches,
@@ -53,6 +54,23 @@ describe('TrackMatcher', () => {
   it('refuses a different song by the same artist, and a cover by another', () => {
     expect(matches(song('The Show Must Go On', 'Queen'), 'Bohemian Rhapsody', 'Queen')).toBe(false);
     expect(matches(song('Hurt', 'Johnny Cash'), 'Hurt', 'Nine Inch Nails')).toBe(false);
+  });
+
+  it('requires lead credit, version and runtime agreement for automated playback substitution', () => {
+    const wanted = { title: 'The Song', artist: 'AC/DC, Guest', durationSec: 200 };
+    const original = song('The Song (Official Audio)', 'AC/DC', '3:23');
+    const alternatives = [
+      song('The Song', 'AC/Other, Guest', '3:20'),
+      song('The Song', 'AC/DC, Different Guest', '3:20'),
+      song('The Song', 'Cover Artist, Guest', '3:20'),
+      song('The Song (Radio Edit)', 'AC/DC, Guest', '3:20'),
+      song('The Song Extended', 'AC/DC, Guest', '3:20'),
+      song('The Song', 'AC/DC, Guest', '3:26'),
+      song('The Song', 'AC/DC, Guest'),
+    ];
+    expect(bestRecordingSubstitution(alternatives, wanted)).toBeNull();
+    expect(bestRecordingSubstitution([...alternatives, original], wanted)).toBe(original);
+    expect(bestRecordingSubstitution([original], { ...wanted, durationSec: null })).toBeNull();
   });
 
   it('accepts a shared artist when catalogues credit differently', () => {

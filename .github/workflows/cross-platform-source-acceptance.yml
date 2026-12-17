@@ -139,9 +139,12 @@ jobs:
           app="$RUNNER_TEMP/breezze-ios-build/Build/Products/Debug-iphonesimulator/Breezze.app"
           test -d "$app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CADisableMinimumFrameDurationOnPhone' "$app/Info.plist")" = true
-          font=sf_pro_text_regular.otf
-          cmp "core/design-system/src/commonMain/composeResources/font/$font" \
-            "$app/compose-resources/composeResources/com.convx.music.designsystem.resources/font/$font"
+          font_resources=core/design-system/src/commonMain/composeResources
+          packaged_resources="$app/compose-resources/composeResources/com.convx.music.designsystem.resources"
+          for weight in regular medium semibold bold; do
+            cmp "$font_resources/font/dm_sans_${weight}.ttf" "$packaged_resources/font/dm_sans_${weight}.ttf"
+          done
+          cmp "$font_resources/files/ofl_dm_sans.txt" "$packaged_resources/files/ofl_dm_sans.txt"
           cmp public/brand/breezze-logo-white.png \
             "$app/compose-resources/composeResources/com.convx.music.designsystem.resources/drawable/breezze_logo_white.png"
           xcrun simctl install "$device" "$app"

@@ -35,6 +35,21 @@ RETIRED_BRAND_ALIASES = {
     "assets/convx-banner.png",
     *(f"app_icons/icon-1024({variant}).png" for variant in (2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20)),
 }
+# Retired from the active apps in favor of SIL Open Font License assets.
+RETIRED_FONT_ASSETS = {
+    f"{directory}/sf_pro_text_{weight}.otf"
+    for directory in ("app/src/main/res/font", "core/design-system/src/commonMain/composeResources/font")
+    for weight in ("regular", "medium", "semibold", "bold")
+} | {
+    f"upstream/bit_chord/web/app/src/assets/fonts/sf-pro-display-{weight}.woff2"
+    for weight in ("regular", "bold")
+} | {
+    f"app/src/main/res/font/chillax_{weight}.otf"
+    for weight in ("extralight", "light", "regular", "medium", "semibold", "bold")
+} | {
+    "app/src/main/res/font/google_sans_flex.ttf",
+    "core/design-system/src/commonMain/composeResources/font/chillax_semibold.otf",
+}
 
 def blobs(ref):
     result = {}
@@ -55,7 +70,10 @@ def main():
         f"{drawable}{alias}.xml": f"{drawable}{canonical}.xml"
         for alias, canonical in RETIRED_DRAWABLE_ALIASES.items()
     }
-    failed = False
+    reintroduced_fonts = sorted(RETIRED_FONT_ASSETS.intersection(after))
+    for path in reintroduced_fonts:
+        print(f"RETIRED FONT PRESENT {path}")
+    failed = bool(reintroduced_fonts)
     for prefix, expected in (("upstream/convx/", 2523), ("upstream/bit_chord/", 1672)):
         original = {p: v for p, v in before.items() if p.startswith(prefix)}
         if len(original) != expected:
@@ -71,9 +89,10 @@ def main():
                 is_example = target in RETIRED_EXAMPLES and value[1] == RETIRED_EXAMPLE_BLOB
                 is_empty_asset = (target, value[1]) == RETIRED_EMPTY_ASSET
                 is_duplicate = after.get(retired_drawables.get(target)) == value
-                if prefix == "upstream/convx/" and (
+                is_retired_convx_asset = prefix == "upstream/convx/" and (
                     is_example or is_empty_asset or is_duplicate or target in RETIRED_BRAND_ALIASES
-                ):
+                )
+                if target in RETIRED_FONT_ASSETS or is_retired_convx_asset:
                     retired.append(target)
                 else:
                     missing.append(target)

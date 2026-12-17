@@ -133,7 +133,7 @@ import com.convx.music.ui.menu.AddToPlaylistDialog
 import com.convx.music.ui.utils.albumRoute
 import com.convx.music.ui.utils.localPlaylistRoute
 import com.convx.music.ui.utils.sharedArtworkSource
-import com.convx.music.ui.theme.SfProFontFamily
+import com.convx.music.ui.theme.DmSansFontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -250,9 +250,9 @@ private val Rows = listOf(
     CategoryRowSpec(AppleLibraryDestination.History, R.string.history, sf("SFClock")),
 )
 
-/** SF Pro at an explicit size — never the theme's font pick. */
+/** Uses DM Sans at the library's typography sizes. */
 internal fun SfStyle(size: androidx.compose.ui.unit.TextUnit, line: androidx.compose.ui.unit.TextUnit, weight: FontWeight = FontWeight.Normal, tracking: androidx.compose.ui.unit.TextUnit = 0.sp) =
-    TextStyle(fontFamily = SfProFontFamily, fontSize = size, lineHeight = line, fontWeight = weight, letterSpacing = tracking)
+    TextStyle(fontFamily = DmSansFontFamily, fontSize = size, lineHeight = line, fontWeight = weight, letterSpacing = tracking)
 
 /** Library category row with an icon, label, and divider. */
 @Composable

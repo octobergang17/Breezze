@@ -2,6 +2,7 @@ package com.music.spine
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.time.Clock
 
 @Serializable
 data class ModuleSearchResult(
@@ -32,8 +33,16 @@ data class ModuleStreamResponse(
     @SerialName("track") val track: ModuleStreamTrack? = null,
     @SerialName("mimeType") val mimeType: String? = null,
     @SerialName("streamType") val streamType: String? = null,
-    @SerialName("expiresAt") val expiresAt: Long? = null,
+    @SerialName("expiresAt") val expiresAt: Long? = null, // Unix epoch seconds
 )
+
+fun ModuleStreamResponse.requirePlayable(expectedTrackId: String): ModuleStreamResponse {
+    require(streamUrl != null && EclipseAddon.isAllowedUrl(streamUrl)) { "The module returned no supported stream URL" }
+    val reportedTrackId = track?.id?.takeIf(String::isNotBlank)
+    require(reportedTrackId == null || reportedTrackId == expectedTrackId) { "The module returned a different recording" }
+    require(expiresAt == null || expiresAt > Clock.System.now().epochSeconds) { "The module stream has expired" }
+    return this
+}
 
 @Serializable
 data class ModuleStreamTrack(

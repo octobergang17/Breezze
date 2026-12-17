@@ -161,6 +161,46 @@ class ModulePreferredPlaybackTest {
         assertTrue(scripts.calls.all { it.first == "searchTracks" })
     }
 
+    @Test fun rejectsWrongRecordingAndExpiredGrantsBeforeTryingTheNextSource() = runTest {
+        val transport = FixtureTransport().apply {
+            respond(source, """{"category:modules":[
+                {"id":"wrong","name":"Wrong recording","download":"wrong.js"},
+                {"id":"expired","name":"Expired grant","download":"expired.js"},
+                {"id":"next","name":"Next source","download":"next.js"}
+            ]}""")
+            listOf("wrong", "expired", "next").forEach { respond("https://source.example/$it.js", it) }
+        }
+        val scripts = FixtureScripts().apply {
+            manifest = moduleJson.decodeFromString("""{"settings":{"quality":{"defaultValue":"default"}}}""")
+            responseFor = { export, arguments ->
+                if (export == "searchTracks") {
+                    """{"tracks":[{"id":"song","title":"Song","artist":"Artist","duration":200}]}"""
+                } else when (quality(arguments)) {
+                    "wrong" -> """{"streamUrl":"https://cdn.example/cover","track":{"id":"other-song"}}"""
+                    "expired" -> """{"streamUrl":"https://cdn.example/expired","track":{"id":"song"},"expiresAt":1}"""
+                    else -> """{"streamUrl":"https://cdn.example/current","track":{"id":"song"},"expiresAt":4102444800}"""
+                }
+            }
+        }
+        val repository = ModuleRepository(ModuleClient(transport, scripts), FixtureStore())
+        repository.addSource(source)
+        repository.preferences.value.modules.forEach { module ->
+            val key = repository.preferences.value.key(module)
+            repository.setEnabled(key, true)
+            repository.saveSettings(key, mapOf("quality" to module.id))
+        }
+        val resolver = ModuleAudioStreamResolver(repository, object : AudioStreamResolver {
+            override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> =
+                error("The next enabled source offers the requested recording")
+        })
+
+        assertEquals("https://cdn.example/current", resolver.resolve(request).getOrThrow().url)
+        assertEquals(listOf("wrong", "expired", "next"), scripts.calls.filter { it.first == "getTrackStreamUrl" }.map { quality(it.second) })
+        val wrong = repository.preferences.value.modules.first()
+        val explicit = ModuleTrack(repository.preferences.value.key(wrong), wrong.name, ModuleSearchResult(id = "song")).playbackRequest()
+        assertTrue(resolver.resolve(explicit).isFailure)
+    }
+
     @Test fun decoderRecoveryUsesOnlyOriginalCatalogAndRejectsRepeatedUrl() = runTest {
         var calls = 0
         var originalUrl = "https://original.example/audio"
@@ -214,6 +254,18 @@ class ModulePreferredPlaybackTest {
         assertFalse(matches(artists = listOf("Another Artist")))
         assertFalse(matches(title = "Song Extended"))
         assertFalse(matches(title = "Song (Live)"))
+    }
+
+    @Test fun aSharedGuestOrArtistNameFragmentCannotIdentifyTheRecording() {
+        fun matches(wanted: List<String>, candidate: String) =
+            matchesRecordingIdentity("Song", wanted, 200_000L, "Song", listOf(candidate), 200)
+
+        assertFalse(matches(listOf("Artist", "Guest"), "Cover Artist feat. Guest"))
+        assertFalse(matches(listOf("Artist & Guest"), "Cover Artist & Guest"))
+        assertFalse(matches(listOf("Artist & Guest"), "Artist & Different Guest"))
+        assertFalse(matches(listOf("AC/DC"), "AC/Other"))
+        assertTrue(matches(listOf("AC/DC"), "AC/DC & Guest"))
+        assertTrue(matches(listOf("Artist", "Guest"), "Artist feat. Guest"))
     }
 
     @Test fun matchesAndroidUnicodeAccentAndCompatibilityNormalization() {

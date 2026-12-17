@@ -232,8 +232,6 @@ import com.convx.music.ui.theme.AppleTokens
 import com.convx.music.ui.theme.AppPage
 import com.convx.music.ui.theme.LocalPageMetrics
 import com.convx.music.ui.theme.LocalMetadataColor
-import com.convx.music.ui.theme.BrandName
-import com.convx.music.ui.theme.rememberBrandFontFamily
 import com.convx.music.ui.theme.rememberGlobalAccentColors
 import com.convx.music.utils.listItemShape
 import com.convx.music.utils.rememberPreference

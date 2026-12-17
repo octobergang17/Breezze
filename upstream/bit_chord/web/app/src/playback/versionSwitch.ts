@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { fetchWatchNext, searchSongs, searchVideos } from '@/data/music/api';
 import type { Track } from '@/data/music/types';
-import { queries, ranked } from '@/data/match/trackMatcher';
+import { bestRecordingSubstitution, queries } from '@/data/match/trackMatcher';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { trackLog } from './trackLog';
 
@@ -220,14 +220,16 @@ export async function otherVersionOf(track: Track): Promise<{ track: Track; isVi
     trackLog.w(`versions: no official pair, and no artist to search '${track.title}' by`, track.videoId);
     return null;
   }
-  // Video timing includes intros and outros the song doesn't have, so runtimes aren't held against each other.
-  const target = { title: track.title, artist, durationSec: null, isVideo: info.isVideo };
+  const durationSec = info.self?.durationSec || track.durationSec;
+  if (!durationSec) return null;
+  // Only a provider-declared pair can establish a counterpart with a substantially different runtime.
+  const target = { title: track.title, artist, durationSec, isVideo: info.isVideo };
   for (const query of queries(target)) {
     const found = await (wantVideo ? searchVideos(query) : searchSongs(query)).catch(() => [] as Track[]);
     const candidates = found
       .filter((t) => t.videoId && t.videoId !== track.videoId)
       .map((t) => ({ title: t.title, artist: artistLine(t), durationSec: t.durationSec, album: t.album?.name ?? null, track: t }));
-    const best = ranked(candidates, target)[0];
+    const best = bestRecordingSubstitution(candidates, target);
     if (best) {
       trackLog.d(`versions: no official pair; '${track.title}' -> '${best.title}' (${best.track.videoId}) by search`, track.videoId);
       rememberPair(track, info.isVideo, best.track, null);

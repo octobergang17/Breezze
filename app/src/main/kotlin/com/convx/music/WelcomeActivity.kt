@@ -118,7 +118,6 @@ import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -134,6 +133,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.convx.music.constants.IsFirstRunKey
 import com.convx.music.ui.theme.ConvxTheme
+import com.convx.music.ui.theme.SansFlexFontFamily
 import com.convx.music.ui.utils.safeOpenUri
 import com.convx.music.utils.dataStore
 import com.convx.music.utils.get
@@ -189,20 +189,6 @@ class WelcomeActivity : ComponentActivity() {
         overridePendingTransition(0, 0)
     }
 }
-
-@OptIn(ExperimentalTextApi::class)
-val GoogleSansFlex = FontFamily(
-    Font(
-        resId = com.convx.music.R.font.google_sans_flex,
-        weight = FontWeight.Normal,
-        style = FontStyle.Normal,
-        variationSettings = FontVariation.Settings(
-            FontVariation.weight(400),
-            FontVariation.width(100f),
-            FontVariation.Setting("ROND", 100f)
-        )
-    )
-)
 
 @OptIn(ExperimentalTextApi::class)
 @Composable
@@ -308,7 +294,7 @@ fun WelcomePagerScreen(onFinished: () -> Unit) {
                     )
                     Text(
                         text = stringResource(com.convx.music.R.string.app_name).uppercase(),
-                        fontFamily = GoogleSansFlex,
+                        fontFamily = SansFlexFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 48.sp,
                         color = AppTheme.colorScheme.primary,
@@ -322,7 +308,7 @@ fun WelcomePagerScreen(onFinished: () -> Unit) {
                     ) {
                         Text(
                             text = flavorSuffix,
-                            fontFamily = GoogleSansFlex,
+                            fontFamily = SansFlexFontFamily,
                             style = AppTheme.typography.titleMedium,
                             color = AppTheme.colorScheme.secondary
                         )
@@ -357,7 +343,7 @@ fun WelcomePagerScreen(onFinished: () -> Unit) {
 
                         Text(
                             text = stringResource(com.convx.music.R.string.welcome_preparing_subtitle),
-                            fontFamily = GoogleSansFlex,
+                            fontFamily = SansFlexFontFamily,
                             style = AppTheme.typography.bodyLarge,
                             color = AppTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -382,7 +368,7 @@ fun WelcomePagerScreen(onFinished: () -> Unit) {
                     )
                     Text(
                         text = stringResource(com.convx.music.R.string.perm_permissions),
-                        fontFamily = GoogleSansFlex,
+                        fontFamily = SansFlexFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 48.sp,
                         color = AppTheme.colorScheme.primary,
@@ -394,7 +380,7 @@ fun WelcomePagerScreen(onFinished: () -> Unit) {
                     Text(
                         text = stringResource(com.convx.music.R.string.perm_intro_text),
                         style = AppTheme.typography.bodyLarge.copy(
-                            fontFamily = GoogleSansFlex
+                            fontFamily = SansFlexFontFamily
                         ),
                         color = AppTheme.colorScheme.onSurfaceVariant
                     )
@@ -497,7 +483,7 @@ fun WelcomePagerScreen(onFinished: () -> Unit) {
                     )
                     Text(
                         text = "Community",
-                        fontFamily = GoogleSansFlex,
+                        fontFamily = SansFlexFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 48.sp,
                         color = AppTheme.colorScheme.primary,
@@ -509,7 +495,7 @@ fun WelcomePagerScreen(onFinished: () -> Unit) {
                     Text(
                         text = "Breezze builds on open-source software. The links below support the upstream Convx community.",
                         style = AppTheme.typography.bodyLarge.copy(
-                            fontFamily = GoogleSansFlex
+                            fontFamily = SansFlexFontFamily
                         ),
                         color = AppTheme.colorScheme.onSurfaceVariant
                     )
@@ -574,7 +560,7 @@ fun WelcomePagerScreen(onFinished: () -> Unit) {
                         )
                         Text(
                             text = stringResource(com.convx.music.R.string.feat_features),
-                            fontFamily = GoogleSansFlex,
+                            fontFamily = SansFlexFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 48.sp,
                             color = AppTheme.colorScheme.primary,
@@ -586,7 +572,7 @@ fun WelcomePagerScreen(onFinished: () -> Unit) {
                         Text(
                             text = stringResource(com.convx.music.R.string.feat_intro),
                             style = AppTheme.typography.bodyLarge.copy(
-                                fontFamily = GoogleSansFlex
+                                fontFamily = SansFlexFontFamily
                             ),
                             color = AppTheme.colorScheme.onSurfaceVariant
                         )
@@ -996,13 +982,13 @@ fun PermissionCard(
                 Text(
                     text = title,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = GoogleSansFlex
+                    fontFamily = SansFlexFontFamily
                 )
             },
             supportingContent = {
                 Text(
                     text = description,
-                    fontFamily = GoogleSansFlex,
+                    fontFamily = SansFlexFontFamily,
                     color = AppTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -1050,13 +1036,13 @@ fun FeatureCard(
                 Text(
                     text = title,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = GoogleSansFlex
+                    fontFamily = SansFlexFontFamily
                 )
             },
             supportingContent = {
                 Text(
                     text = description,
-                    fontFamily = GoogleSansFlex,
+                    fontFamily = SansFlexFontFamily,
                     color = AppTheme.colorScheme.onSurfaceVariant
                 )
             },
@@ -1116,7 +1102,7 @@ fun WelcomeExpressiveButton(
             Text(
                 text = text,
                 fontWeight = FontWeight.Bold,
-                fontFamily = GoogleSansFlex,
+                fontFamily = SansFlexFontFamily,
                 fontSize = 18.sp
             )
         }

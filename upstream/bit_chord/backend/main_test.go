@@ -261,6 +261,35 @@ func TestRateLimiterFreesExpiredEntriesWhenFull(t *testing.T) {
 	}
 }
 
+func TestRateLimiterKeepsUnexpiredWindowsWhenReclaimingSpace(t *testing.T) {
+	limiter := newIPRateLimiter(time.Minute, 1, 2)
+	if !limiter.Allow("first") || !limiter.Allow("second") {
+		t.Fatal("expected both initial callers to fit")
+	}
+	old := limiter.entries["first"]
+	old.started = old.started.Add(-2 * time.Minute)
+	limiter.entries["first"] = old
+	if !limiter.Allow("third") {
+		t.Fatal("expected the third caller to reuse the expired slot")
+	}
+	if limiter.Allow("second") || limiter.Allow("fourth") || limiter.byExpiry.Len() != 2 {
+		t.Fatal("expected the unexpired quota and table capacity to be retained")
+	}
+}
+
+func BenchmarkRateLimiterAtCapacity(b *testing.B) {
+	const capacity = 10_000
+	limiter := newIPRateLimiter(time.Hour, 1, capacity)
+	for i := 0; i < capacity; i++ {
+		limiter.Allow(fmt.Sprint(i))
+	}
+	for b.Loop() {
+		if limiter.Allow("new caller") {
+			b.Fatal("expected a full table to refuse the new caller")
+		}
+	}
+}
+
 func postPresence(t *testing.T, ts *httptest.Server, body string, origin string) *http.Response {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/presence", strings.NewReader(body))
@@ -386,6 +415,46 @@ func TestPresenceRateLimit(t *testing.T) {
 	postPresence(t, ts, body, "")
 	if res := postPresence(t, ts, body, ""); res.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("third ping in a minute: status %d, want 429", res.StatusCode)
+	}
+}
+
+func TestSessionPresence(t *testing.T) {
+	presenceTracker = presence.NewTracker(6*time.Minute, 1000)
+	presenceLimiter = newIPRateLimiter(time.Minute, 100, 100)
+	ts := setupTestServer()
+	defer ts.Close()
+
+	const origin = "https://web.example.test"
+	prev := config.AllowedOrigins
+	config.AllowedOrigins = []string{origin}
+	defer func() { config.AllowedOrigins = prev }()
+	post := func(sessionID string, open bool, status int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"id":"5a6b7c8d-1e2f-4a3b-9c4d-0e1f2a3b4c5d","platform":"browser","open":%t,"sessionId":%q}`, open, sessionID)
+		res := postPresence(t, ts, body, origin)
+		defer res.Body.Close()
+		if res.StatusCode != status {
+			t.Fatalf("presence returned %d, want %d", res.StatusCode, status)
+		}
+	}
+
+	const first = "167c8efa-1918-4c88-b2db-6010894700a7"
+	const second = "25a8c3c8-876c-4dc6-9058-a4e35e19a9d0"
+	post(first, true, http.StatusOK)
+	post(second, true, http.StatusOK)
+	post(first, false, http.StatusOK)
+	post("", false, http.StatusUnprocessableEntity)
+	post("00000000-0000-0000-0000-000000000000", false, http.StatusUnprocessableEntity)
+	presenceTracker.Sweep(clock.NowMs())
+	if got := liveStats(t, ts); got.Online != 1 || got.Browser != 1 {
+		t.Fatalf("one browser session is still open, got %+v", got)
+	}
+
+	post(second, false, http.StatusOK)
+	post(first, true, http.StatusOK)
+	presenceTracker.Sweep(clock.NowMs())
+	if got := liveStats(t, ts); got.Online != 0 {
+		t.Fatalf("a delayed request should not restore a closed browser session, got %+v", got)
 	}
 }
 
