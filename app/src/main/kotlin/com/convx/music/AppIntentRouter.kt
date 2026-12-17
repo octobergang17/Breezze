@@ -20,6 +20,7 @@ import com.convx.music.models.toMediaMetadata
 import com.convx.music.playback.PlayerConnection
 import com.convx.music.playback.queues.YouTubeQueue
 import com.convx.music.listentogether.ListenTogetherManager
+import com.convx.music.listentogether.ListeningServerUrls
 import com.convx.music.di.ValueProvider
 import com.convx.music.utils.dataStore
 import com.convx.music.utils.get
@@ -81,11 +82,13 @@ internal class AppIntentRouter(
         }
     }
 
-    /** `convx://party/CODE?server=...` opens the Party screen, which joins the code on arrival. */
+    /** Party invitations open the Party screen for confirmation. */
     private fun openPartyInvite(uri: Uri, navController: NavHostController): Boolean {
-        if (!uri.scheme.equals("convx", ignoreCase = true) || !uri.host.equals("party", ignoreCase = true)) return false
-        val code = cleanId(uri.pathSegments.firstOrNull(), min = 4, max = 16) ?: return true
-        partyManagerProvider.get().offerInvite(code, uri.getQueryParameter("server"))
+        if (!ListeningServerUrls.isPartyScheme(uri.scheme) || !uri.host.equals("party", ignoreCase = true)) return false
+        val code = cleanId(uri.pathSegments.singleOrNull(), min = 4, max = 16) ?: return true
+        val servers = uri.getQueryParameters("server")
+        if (servers.size > 1) return true
+        partyManagerProvider.get().offerInvite(code, servers.singleOrNull())
         navController.navigate("listen_together/party") { launchSingleTop = true }
         return true
     }

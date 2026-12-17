@@ -13,6 +13,12 @@ jobs:
   bit-backend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      redis:
+        image: redis:8.2-alpine
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 10
+        ports:
+          - 6379/tcp
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
@@ -20,6 +26,8 @@ jobs:
           go-version-file: upstream/bit_chord/backend/go.mod
           cache-dependency-path: upstream/bit_chord/backend/go.sum
       - working-directory: upstream/bit_chord/backend
+        env:
+          BREEZZE_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}
         run: go test -race ./...
   listen-together-worker:
     name: Listen Together Worker protocol
@@ -44,11 +52,11 @@ jobs:
       - name: Exercise host and guest against the local Worker
         run: |
           base=http://127.0.0.1:8793
-          ./node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8793 > "$RUNNER_TEMP/listen-together-worker.log" 2>&1 &
+          ./node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8793 --var MAX_MEMBERS:3 > "$RUNNER_TEMP/listen-together-worker.log" 2>&1 &
           worker=$!
           trap 'kill "$worker" 2>/dev/null || true' EXIT
           if ! curl --retry 30 --retry-connrefused --retry-delay 1 --retry-max-time 35 --max-time 2 --fail --silent --show-error "$base/health" ||
-            ! timeout 60s node test-protocol.mjs "$base"; then
+            ! timeout 60s node test-protocol.mjs "$base" --check-local-quota; then
             cat "$RUNNER_TEMP/listen-together-worker.log"
             exit 1
           fi
@@ -107,10 +115,13 @@ jobs:
           downloads = dist / "downloads"
           catalog = json.loads((downloads / "extension.json").read_text())
           assert set(catalog["files"]) == {"chrome", "firefox"}
+          assert not list(downloads.glob("bitchord-extension-*.zip"))
           for browser, filename in catalog["files"].items():
+              assert filename == f"breezze-extension-{browser}.zip"
+              folder = f"breezze-extension-{browser} ({catalog['version']})/"
               with ZipFile(downloads / filename) as archive:
-                  manifest_file, = (name for name in archive.namelist() if name.endswith("/manifest.json"))
-                  manifest = json.loads(archive.read(manifest_file))
+                  assert all(name.startswith(folder) for name in archive.namelist())
+                  manifest = json.loads(archive.read(f"{folder}manifest.json"))
               assert manifest["name"] == "Breezze"
               assert manifest["version"] == catalog["version"]
               assert manifest["homepage_url"] == "http://127.0.0.1:4173"

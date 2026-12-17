@@ -1,6 +1,8 @@
-import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
+import { lazy, Suspense, useLayoutEffect, type ComponentType, type ReactNode } from 'react';
 import { matchPath } from 'react-router';
+import { stateStyles } from '@/components/music/States';
 import { prefetchPageData } from '@/data/music/queries';
+import { failLaunch, finishLaunch } from '@/lib/launch';
 import {
   AlbumSkeleton,
   ArtistSkeleton,
@@ -52,12 +54,30 @@ export const pages: PageRoute[] = [
 
 export const notFound: PageRoute = { path: '*', load: () => import('@/pages/NotFoundPage'), skeleton: <PlainSkeleton /> };
 
+function LaunchHandoff() {
+  useLayoutEffect(finishLaunch, []);
+  return null;
+}
+
 export function pageElement({ load, skeleton }: PageRoute) {
   const Page = lazy(load);
   return (
     <Suspense fallback={skeleton}>
       <Page />
+      <LaunchHandoff />
     </Suspense>
+  );
+}
+
+export function PageLoadError() {
+  useLayoutEffect(failLaunch, []);
+  return (
+    <div className={stateStyles.state}>
+      <h1 className={stateStyles.title}>Couldn’t open this page</h1>
+      <button type="button" className={stateStyles.button} onClick={() => window.location.reload()}>
+        Retry
+      </button>
+    </div>
   );
 }
 

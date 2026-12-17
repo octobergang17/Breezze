@@ -10,7 +10,6 @@
 
 import { Room } from './room';
 import { Guard } from './guard';
-import { TEST_CLIENT_HTML } from './testclient';
 
 export { Room, Guard };
 
@@ -22,23 +21,26 @@ export interface Env {
   MAX_MEMBERS: string;
 }
 
-/**
- * Throttle by client IP. Returns true when the caller should be turned away.
- * Fails OPEN: if the guard itself errors, let the request through rather than
- * locking every user out of the app because a counter misbehaved.
- */
-async function throttled(request: Request, env: Env, limit: number): Promise<boolean> {
-  const ip = request.headers.get('CF-Connecting-IP');
-  if (!ip) return false;
+async function checkQuota(request: Request, env: Env, action: 'create' | 'connect', limit: number): Promise<Response | null> {
+  // Edge requests carry Cloudflare's client IP. Requests without edge
+  // metadata share a single budget per operation.
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   try {
-    const stub = env.GUARD.get(env.GUARD.idFromName(ip));
+    const stub = env.GUARD.get(env.GUARD.idFromName(action + ':' + ip));
     // Fully-qualified dummy host. A single-label hostname here (https://guard/)
     // is what made the room claim fail with Cloudflare error 1042.
     const res = await stub.fetch(`https://do.invalid/guard?limit=${limit}`);
-    return res.status === 429;
+    if (res.status === 200) return null;
+    if (res.status === 429) {
+      const denied = json({ error: 'rate_limited' }, 429);
+      const retryAfter = res.headers.get('Retry-After');
+      if (retryAfter) denied.headers.set('Retry-After', retryAfter);
+      return denied;
+    }
   } catch {
-    return false;
+    console.error('Listen Together quota store unavailable');
   }
+  return json({ error: 'rooms_temporarily_unavailable' }, 503);
 }
 
 // No 0/O, no 1/I/L. Room codes get read aloud and typed by hand; the ambiguous
@@ -70,20 +72,12 @@ export default {
       return json({ ok: true });
     }
 
-    // Browser-based second participant, for testing without a second phone.
-    if (url.pathname === '/test') {
-      return new Response(TEST_CLIENT_HTML, {
-        headers: { 'content-type': 'text/html; charset=utf-8' },
-      });
-    }
-
     // Allocate a room. Done over HTTP rather than after the socket opens
     // because the Worker has to know the room code to pick a Durable Object,
     // and at WebSocket-upgrade time it would not know it yet.
     if (url.pathname === '/api/rooms' && request.method === 'POST') {
-      if (await throttled(request, env, 10)) {
-        return json({ error: 'rate_limited' }, 429);
-      }
+      const denied = await checkQuota(request, env, 'create', 10);
+      if (denied) return denied;
       // idFromName is deterministic, so a duplicate code does not create a
       // second room — it silently joins someone else's. Codes must therefore
       // be checked for liveness, not just generated and hoped over.
@@ -97,9 +91,9 @@ export default {
           if (probe.ok) {
             return json({ room_code: code });
           }
-        } catch (e) {
-          console.error('claim failed', code, String(e), (e as Error)?.stack);
-          return json({ error: 'claim_failed', detail: String(e) }, 500);
+        } catch {
+          console.error('Listen Together room allocation failed');
+          return json({ error: 'claim_failed' }, 500);
         }
       }
       return json({ error: 'could_not_allocate_room' }, 503);
@@ -113,9 +107,8 @@ export default {
       }
       // Walking the code space means many connects from one IP in a short
       // window, which is exactly what this catches.
-      if (await throttled(request, env, 20)) {
-        return new Response('rate limited', { status: 429 });
-      }
+      const denied = await checkQuota(request, env, 'connect', 20);
+      if (denied) return denied;
       const code = match[1].toUpperCase();
       const stub = env.ROOM.get(env.ROOM.idFromName(code));
       return stub.fetch(request);

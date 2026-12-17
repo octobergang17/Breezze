@@ -1,0 +1,6 @@
+**
+!NOTICE
+!upstream/bit_chord/LICENSE
+!upstream/bit_chord/backend/go.mod
+!upstream/bit_chord/backend/go.sum
+!upstream/bit_chord/backend/**/*.go

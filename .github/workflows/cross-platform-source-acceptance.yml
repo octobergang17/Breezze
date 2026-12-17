@@ -55,8 +55,9 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - name: Prepare virtual display and audio sink
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth pulseaudio pulseaudio-utils libgtk-3-0t64 libasound2t64 ffmpeg
+          ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${ubuntu_sources[@]}" update
+          sudo apt-get "${ubuntu_sources[@]}" install -y xvfb xauth pulseaudio pulseaudio-utils libgtk-3-0t64 libasound2t64 ffmpeg
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=breezze_test
           pactl set-default-sink breezze_test
