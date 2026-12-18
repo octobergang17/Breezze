@@ -389,9 +389,10 @@ export function pauseForSleep(): void {
 }
 
 function pauseCatalog(): void {
+  // Invalidate a pending handoff and stop the spare deck before pausing the front one.
+  cancelCrossfade();
   const { status } = usePlayer.getState();
   const audio = getAudio();
-  if (graph?.dj.loopMixing) cancelCrossfade();
   if (prefetching) prefetching.startPlay = false;
   if (audio && !audio.paused) audio.pause();
   if (status === 'loading' || status === 'buffering') {
