@@ -8,6 +8,7 @@ package com.convx.music.utils
 import android.net.ConnectivityManager
 
 import androidx.media3.common.PlaybackException
+import com.convx.music.modules.isModuleAccessDenied
 import com.music.innertube.NewPipeExtractor
 import com.music.innertube.NATIVE_YOUTUBE_DIRECT_MEDIA_ENABLED
 import com.music.innertube.YouTube
@@ -370,6 +371,7 @@ object YTPlayerUtils {
                     return Result.success(playback)
                 }.onFailure { e ->
                     if (e is kotlinx.coroutines.CancellationException) throw e
+                    if (e.isModuleAccessDenied) return Result.failure(e)
                     Timber.tag(TAG).w("Configured module lookup failed (%s)", e.javaClass.simpleName)
                 }
             }

@@ -2,24 +2,22 @@ package com.convx.music.utils
 
 import android.media.MediaCodecList
 import com.convx.music.constants.AudioQuality
+import com.convx.music.modules.isModuleAccessDenied
+import com.convx.music.modules.matchesRecordingIdentity
+import com.music.innertube.models.response.PlayerResponse
 import com.music.spine.ModuleManager
 import com.music.spine.ModuleSearchResult
 import com.music.spine.ModuleStreamResponse
 import com.music.spine.SpineModule
-import com.music.innertube.models.response.PlayerResponse
-import kotlinx.coroutines.CancellationException
+import java.net.URI
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
-import timber.log.Timber
-import java.net.URI
-import com.convx.music.modules.matchesRecordingIdentity
-import java.util.Locale
 
 /** Bounded concurrent module lookup; preferences decide between sources that answer in time. */
 internal object ModulePlaybackResolver {
@@ -30,11 +28,9 @@ internal object ModulePlaybackResolver {
         val mimeType: String,
         val lossless: Boolean,
         val atmos: Boolean,
-        val priority: Int,
     )
 
     private data class LookupRequest(
-        val enabledOrder: List<String>,
         val settings: Map<String, Map<String, String>>,
         val title: String,
         val artists: List<String>,
@@ -68,7 +64,6 @@ internal object ModulePlaybackResolver {
     ): Match? = withTimeoutOrNull(15_000L) {
         supervisorScope {
             val request = LookupRequest(
-                enabledOrder = enabledOrder,
                 settings = settings,
                 title = title,
                 artists = artists,
@@ -78,56 +73,27 @@ internal object ModulePlaybackResolver {
                 allowLossless = allowLossless,
                 forceSelectedQuality = forceSelectedQuality,
             )
-            val deadline = System.nanoTime() / 1_000_000 + 15_000L
-            val answers = Channel<Match>(Channel.UNLIMITED)
-            val jobs = sourceUrls.distinct().map { source ->
-                launch(Dispatchers.IO) {
-                    val modules = ModuleManager.shared.fetchIndex(source).getOrNull().orEmpty()
-                        .filter { it.id in enabledOrder }
-                        .sortedBy { enabledOrder.indexOf(it.id) }
-                    supervisorScope {
-                        modules.forEach { module ->
-                            launch {
-                                try {
-                                    val match = gate.withPermit { findModuleMatch(module, source, request) }
-                                    if (match != null) answers.send(match)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Timber.tag("ModulePlayback").w("Playback module failed (%s)", e.javaClass.simpleName)
-                                }
-                            }
-                        }
-                    }
+            val indexes = sourceUrls.distinct().map { source ->
+                async(Dispatchers.IO) {
+                    withTimeoutOrNull(5_000L) { ModuleManager.shared.fetchIndex(source) }
                 }
-            }
-            val completion = launch { jobs.joinAll(); answers.close() }
-            try {
-                val first = answers.receiveCatching().getOrNull() ?: return@supervisorScope null
-                if (first.priority == 0) return@supervisorScope first
-                val candidates = mutableListOf(first)
-                val grace = minOf(400L, deadline - System.nanoTime() / 1_000_000 - 20L)
-                if (grace > 0) withTimeoutOrNull(grace) {
-                    for (answer in answers) {
-                        candidates.add(answer)
-                        if (answer.priority == 0) break
-                    }
+            }.awaitAll().filterNotNull()
+            // A fast secondary grant can expire while the primary lookup is pending.
+            resolveInModuleOrder<Match>(enabledOrder, indexes, isCurrent = { candidate ->
+                candidate.stream.expiresAt?.let { it > System.currentTimeMillis() / 1000 } ?: true
+            }) { module ->
+                gate.withPermit {
+                    withTimeoutOrNull(5_000L) { findModuleMatch(module, request) }
                 }
-                candidates.minByOrNull { it.priority }
-            } finally {
-                jobs.forEach { it.cancel() }
-                completion.cancel()
-                answers.cancel()
             }
         }
     }
 
     private suspend fun findModuleMatch(
         module: SpineModule,
-        source: String,
         request: LookupRequest,
     ): Match? {
-        val loaded = ModuleManager.shared.loadModule(module) { source.substringBeforeLast('/') }
+        val loaded = ModuleManager.shared.loadModule(module) { module.sourceUrl.substringBeforeLast('/') }
             .getOrThrow()
         val moduleSettings = request.settings[module.id]
         val configured = loaded.manifest.defaults + moduleSettings.orEmpty().filterValues { it.isNotBlank() }
@@ -161,7 +127,7 @@ internal object ModulePlaybackResolver {
             for (tier in tiers) {
                 val stream = ModuleManager.shared.getStreamUrl(
                     loaded, track.id, settingsFor(tier), hostTier(tier),
-                ).getOrNull() ?: continue
+                ).onFailure { if (it.isModuleAccessDenied) throw it }.getOrNull() ?: continue
                 val url = stream.streamUrl?.takeIf(::validUrl) ?: continue
                 val mime = mimeType(stream, track, url)
                 val atmos = isAtmos(stream, mime)
@@ -179,7 +145,6 @@ internal object ModulePlaybackResolver {
                     mimeType = mime,
                     lossless = lossless,
                     atmos = atmos,
-                    priority = request.enabledOrder.indexOf(module.id),
                 )
             }
         }

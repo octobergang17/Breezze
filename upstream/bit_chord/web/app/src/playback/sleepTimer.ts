@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { getPlayhead, pauseForSleep, setSleepGain, setStopAfterTrack, usePlayer } from '@/state/player';
+import { pauseForSleep, setSleepGain, setStopAfterTrack, sleepRemainingSec } from '@/state/player';
 import { trackLog } from '@/playback/trackLog';
 
 /**
@@ -78,13 +78,12 @@ function tick() {
     return;
   }
   if (afterTrack) {
-    const head = getPlayhead();
-    const duration = usePlayer.getState().nowPlaying?.durationSec ?? 0;
-    if (!fadeOut || !head || !duration) {
+    const remaining = sleepRemainingSec();
+    if (!fadeOut || remaining === null) {
       setSleepGain(1);
       return;
     }
-    setSleepGain(fadeGain((duration - head.sec) * 1000));
+    setSleepGain(fadeGain(remaining * 1000));
     return;
   }
   finish();

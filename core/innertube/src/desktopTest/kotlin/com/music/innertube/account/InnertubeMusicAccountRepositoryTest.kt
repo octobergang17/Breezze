@@ -10,7 +10,15 @@ import com.music.innertube.InnertubeRepository
 import com.music.innertube.YouTubeRepository
 import com.music.innertube.models.AccountInfo
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -226,9 +234,103 @@ class InnertubeMusicAccountRepositoryTest {
         assertNull(innertube.dataSyncId)
     }
 
+    @Test
+    fun cancelledSignInWriteClearsGuestCredentialsBeforeRethrowing() = runBlocking {
+        val innertube = FakeInnertubeRepository()
+        val store = FakeSecureSessionStore(null).apply {
+            onWrite = { throw CancellationException("Write interrupted") }
+        }
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+
+        assertFailsWith<CancellationException> {
+            repository.completeWebSignIn("SID=new", "new-visitor", "new-channel")
+        }
+
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+        assertNull(innertube.visitorData)
+        assertNull(innertube.dataSyncId)
+        assertNull(store.value)
+    }
+
+    @Test
+    fun cancellingAfterStorageCommitCannotRestoreTheCancelledGuestSignIn() = runBlocking {
+        val innertube = FakeInnertubeRepository()
+        val written = CompletableDeferred<Unit>()
+        val store = FakeSecureSessionStore(null).apply {
+            onWrite = {
+                value = it
+                written.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+        val signIn = launch { repository.completeWebSignIn("SID=new", "new-visitor", "new-channel") }
+        withTimeout(5_000) { written.await() }
+        signIn.cancelAndJoin()
+
+        assertNull(store.value)
+        assertNull(innertube.cookie)
+        assertNull(innertube.visitorData)
+        assertNull(innertube.dataSyncId)
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertEquals(MusicAccountResult.Success(Unit), repository.restore())
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+    }
+
+    @Test
+    fun cancellationDuringWriteLeavesASupersedingSessionAlone() = runBlocking {
+        val innertube = FakeInnertubeRepository()
+        val store = FakeSecureSessionStore(null).apply {
+            onWrite = {
+                value = VALID_STORED_SESSION
+                currentCoroutineContext().cancel()
+            }
+        }
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+
+        launch { repository.completeWebSignIn("SID=new", "new-visitor", "new-channel") }.join()
+
+        assertEquals(MusicAccountState.SignedOut, repository.state.value)
+        assertNull(innertube.cookie)
+        assertEquals(VALID_STORED_SESSION, store.value)
+    }
+
+    @Test
+    fun cancelledChannelWriteRestoresPreviousIdentityAndDismissesThePicker() = runBlocking {
+        val channels = listOf(
+            AccountInfo("Personal", null, "@personal", null, "channel-2"),
+            AccountInfo("Family", null, "@family", null, "channel-3"),
+        )
+        val innertube = FakeInnertubeRepository(accountChannelsResult = Result.success(channels))
+        val store = FakeSecureSessionStore(VALID_STORED_SESSION)
+        val repository = InnertubeMusicAccountRepository(innertube, store)
+        assertEquals(MusicAccountResult.Success(Unit), repository.restore())
+        val previous = repository.state.value
+        assertEquals(MusicAccountResult.Success(MusicSignInResult.ChooseChannel(channels.map { it.toMusicAccount() })),
+            repository.completeWebSignIn("SID=new", "new-visitor", null))
+        store.onWrite = {
+            store.value = it
+            store.onWrite = null
+            throw CancellationException("Cancelled on return from secure storage")
+        }
+
+        assertFailsWith<CancellationException> { repository.selectChannel("channel-3") }
+
+        assertEquals(previous, repository.state.value)
+        assertEquals("SID=session-cookie", innertube.cookie)
+        assertEquals("visitor-data", innertube.visitorData)
+        assertEquals("channel-1", innertube.dataSyncId)
+        assertEquals(MusicAccountResult.Failure(MusicAccountError.InvalidCredentials), repository.selectChannel("channel-2"))
+        val restarted = InnertubeMusicAccountRepository(FakeInnertubeRepository(), store)
+        assertEquals(MusicAccountResult.Success(Unit), restarted.restore())
+        assertEquals(previous, restarted.state.value)
+    }
+
     private class FakeSecureSessionStore(
         var value: String?,
     ) : SecureSessionStore {
+        var onWrite: (suspend (String) -> Unit)? = null
         var failRead = false
         var cancelClear = false
         override suspend fun read(): String? {
@@ -237,10 +339,12 @@ class InnertubeMusicAccountRepositoryTest {
         }
 
         override suspend fun write(value: String) {
+            onWrite?.let { return it(value) }
             this.value = value
         }
 
         override suspend fun clear() {
+            yield()
             if (cancelClear) throw CancellationException("Secure deletion cancelled")
             value = null
         }

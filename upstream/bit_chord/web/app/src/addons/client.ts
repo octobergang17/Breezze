@@ -133,8 +133,10 @@ const keyOf = (...parts: string[]) => parts.map((p) => `${p.length}:${p}`).join(
 export class AddonClient {
   readonly baseUrl: string;
   private readonly manifests = new SharedCalls<AddonManifest>(MANIFEST_TTL_MS);
-  private readonly searches = new SharedCalls<AddonTrack[]>(SEARCH_TTL_MS);
-  private readonly streams = new SharedCalls<AddonStream>(STREAM_TTL_MS, (stream) => stream.expiresAt === null);
+  private readonly searches = new SharedCalls<AddonTrack[]>(SEARCH_TTL_MS, (rows) =>
+    !rows.some(({ stream }) => stream?.error || stream?.isEncrypted));
+  private readonly streams = new SharedCalls<AddonStream>(STREAM_TTL_MS, (stream) =>
+    !!stream.url && stream.expiresAt === null && !stream.error && !stream.isEncrypted);
   /** A 429 is about the server, not one request: everything waits it out. */
   private quietUntil = 0;
   /** Learned from the manifest or a `401 WWW-Authenticate: BitChord`; until then nothing is sent. */
