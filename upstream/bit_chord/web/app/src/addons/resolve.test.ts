@@ -250,3 +250,52 @@ it('cancels a pending stream without selecting another provider or breaking shar
   await expect(active).resolves.toMatchObject({ configId: 'abortfirst' });
   expect(outcome).toBeNull();
 });
+
+it.each([
+  ['refusal', { error: 'Access denied' }],
+  ['structured refusal', { error: { code: 403 } }],
+  ['encrypted grant', { encrypted: 'widevine' }],
+] as const)('stops automatic selection on HTTP 200 with %s', async (name, fields) => {
+  twoProviders('body-' + name, async (path) => path === 'stream'
+    ? response({ url: 'https://cdn.example/restricted.flac', ...fields }) : null);
+  await expect(addonStreamFor(target)).resolves.toBeNull();
+});
+
+it.each([
+  ['no URL', { error: 'Subscription required' }],
+  ['encrypted URL', { streamURL: 'https://cdn.example/locked.mp3', encrypted: true }],
+] as const)('honors a search-only refusal with %s for the matched recording', async (name, fields) => {
+  twoProviders('search-' + name, async (path) => {
+    if (path === 'manifest.json') return response({ id: 'first', resources: ['search'] });
+    if (path === 'search') return response({ tracks: [{ id: 'recording', ...target, duration: 200, ...fields }] });
+    return null;
+  });
+  await expect(addonStreamFor(target)).resolves.toBeNull();
+});
+
+it('does not cache a refusal after the provider grants access on a later request', async () => {
+  let allowed = false;
+  connect('new-grant', ['search', 'stream'], () => response(allowed
+    ? { url: 'https://cdn.example/allowed.flac' }
+    : { error: 'Subscription required' }));
+  const [row] = await searchAddons('The Song');
+  await expect(streamForKey(row!.key)).resolves.toBeNull();
+  allowed = true;
+  await expect(streamForKey(row!.key)).resolves.toMatchObject({ url: 'https://cdn.example/allowed.flac' });
+});
+
+it('rechecks a refused search-only row on a later play without falling back', async () => {
+  let allowed = false;
+  connect('new-search-grant', ['search'], () => { throw new Error('No stream endpoint declared'); },
+    undefined, () => [allowed ? searchRow : { id: 'recording', title: 'The Song', error: 'Access denied' }]);
+  const [row] = await searchAddons('The Song');
+  await expect(streamForKey(row!.key)).resolves.toBeNull();
+  allowed = true;
+  await expect(streamForKey(row!.key)).resolves.toMatchObject({ url: searchRow.streamURL });
+});
+
+it('preserves a public grant with an explicitly empty error', async () => {
+  connect('empty-error', ['search', 'stream'], () => response({ url: searchRow.streamURL, error: '  ' }));
+  const [row] = await searchAddons('The Song');
+  await expect(streamForKey(row!.key)).resolves.toMatchObject({ url: searchRow.streamURL });
+});

@@ -88,7 +88,12 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, row
   if (!currentSource(source)) return null;
   const name = addonName(source);
   const { url } = answer;
-  if (!url || answer.error) {
+  // Match Convx EclipseAddon. A denial in a 200 response has the same
+  // priority as HTTP 403, even when a lower-ranked source answered first.
+  if (answer.error || answer.isEncrypted) {
+    throw new AddonAccessDenied('The provider refused the requested stream');
+  }
+  if (!url) {
     trackLog.w(`${name}: no stream for the requested recording`);
     return null;
   }
@@ -98,10 +103,6 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, row
   }
   if (answer.reportedTrackIds.some((id) => id !== trackId)) {
     trackLog.w(`${name}: the stream grant identifies a different recording`);
-    return null;
-  }
-  if (answer.isEncrypted) {
-    trackLog.w(`${name}: ${trackId} came back encrypted, which BitChord never asks for; passing`);
     return null;
   }
   if (expired(answer)) {
@@ -161,7 +162,13 @@ async function streamOf(
       row = found.find((candidate) => candidate.id === trackId);
       if (row) remember(source, row, held.query);
     }
-    return row?.stream ? openable(source, trackId, row.stream, row, download) : null;
+    if (!row?.stream) return null;
+    // Reject this attempt, but keep the query for a later change of entitlement.
+    const key = trackKey(source.id, trackId);
+    if (held && (row.stream.error || row.stream.isEncrypted) && rows.get(key)?.row === row) {
+      remember(source, { ...row, stream: null }, held.query);
+    }
+    return openable(source, trackId, row.stream, row, download);
   }
   let answer: AddonStream;
   try {
