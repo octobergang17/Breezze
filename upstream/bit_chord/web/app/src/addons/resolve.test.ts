@@ -58,6 +58,28 @@ it('renews an expired search grant for the exact selected recording', async () =
   expect(queries.map((url) => url.searchParams.get('q'))).toEqual(['original query', 'original query', 'original query']);
 });
 
+it.each(['outage', 'missing row', 'missing grant'])('retries the selected recording after a refresh with %s', async (failure) => {
+  let attempt = 0;
+  const renewed = 'https://cdn.example/new-grant.mp3';
+  connect('retry-' + failure, ['search'], () => { throw new Error('No stream endpoint declared'); },
+    undefined, () => {
+      attempt++;
+      if (attempt === 1) return [{ ...searchRow, expiresAt: 1 }];
+      if (attempt === 2) {
+        if (failure === 'outage') throw new Error('Temporary outage');
+        if (failure === 'missing row') return [{ ...searchRow, id: 'another-recording' }];
+        return [{ id: 'recording', title: searchRow.title }];
+      }
+      return [{ ...searchRow, streamURL: renewed }];
+    });
+  const [row] = await searchAddons('original query');
+  await expect(streamForKey(row!.key)).resolves.toBeNull();
+  expect(attempt).toBe(2);
+  await expect(streamForKey(row!.key)).resolves.toMatchObject({ url: renewed, trackId: 'recording' });
+  expect(attempt).toBe(3);
+  expect(call.mock.calls.some(([, { url }]) => url.includes('/stream/'))).toBe(false);
+});
+
 it.each([
   { trackId: 'another-recording' },
   { encrypted: true },

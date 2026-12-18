@@ -332,19 +332,84 @@ export function setStopAfterTrack(callback: (() => void) | null): void {
   stopAfterTrack = callback;
 }
 
-/** The sleep timer running out: playback pauses where it is. */
+let offlineMedia: HTMLMediaElement | null = null;
+let offlineInFront = false;
+
+/** Local files use native controls, but share the catalog player's volume and sleep timer. */
+export function bindOfflineMedia(element: HTMLMediaElement): () => void {
+  offlineMedia?.pause();
+  offlineMedia = element;
+  offlineInFront = false;
+  const play = () => {
+    if (offlineMedia !== element) return;
+    pauseCatalog();
+    offlineInFront = true;
+  };
+  const end = () => {
+    if (offlineMedia !== element || !offlineInFront) return;
+    offlineInFront = false;
+    const done = stopAfterTrack;
+    stopAfterTrack = null;
+    done?.();
+  };
+  const unsubscribe = usePlayer.subscribe(({ status }, previous) => {
+    if (offlineMedia !== element || previous.status === status) return;
+    if (status === 'loading' || status === 'playing' || status === 'buffering') {
+      offlineInFront = false;
+      element.pause();
+    }
+  });
+  element.addEventListener('play', play);
+  element.addEventListener('ended', end);
+  applyVolumes();
+  return () => {
+    unsubscribe();
+    element.removeEventListener('play', play);
+    element.removeEventListener('ended', end);
+    element.pause();
+    if (offlineMedia === element) {
+      offlineInFront = false;
+      offlineMedia = null;
+    }
+  };
+}
+
+export function sleepRemainingSec(): number | null {
+  if (offlineMedia && offlineInFront) {
+    return Number.isFinite(offlineMedia.duration) ? offlineMedia.duration - offlineMedia.currentTime : null;
+  }
+  const head = getPlayhead();
+  const duration = usePlayer.getState().nowPlaying?.durationSec;
+  return head && duration ? duration - head.sec : null;
+}
+
 export function pauseForSleep(): void {
+  offlineMedia?.pause();
+  pauseCatalog();
+}
+
+function pauseCatalog(): void {
+  // Invalidate a pending handoff and stop the spare deck before pausing the front one.
+  cancelCrossfade();
   const { status } = usePlayer.getState();
   const audio = getAudio();
-  if (graph?.dj.loopMixing) cancelCrossfade();
   if (prefetching) prefetching.startPlay = false;
-  if (status === 'playing' || status === 'buffering' || (audio && !audio.paused)) usePlayer.getState().togglePlay();
-  else if (status === 'loading') usePlayer.setState({ status: 'paused' });
+  if (audio && !audio.paused) audio.pause();
+  if (status === 'loading' || status === 'buffering') {
+    // A late grant must not restart playback after a timer expiry or local handoff.
+    if (!prefetching && status === 'loading') {
+      loadToken++;
+      const deck = decks?.[active];
+      if (deck) void deck.engine.stop().catch(() => {});
+    }
+    usePlayer.setState({ status: 'paused' });
+  }
 }
 
 function applyVolumes() {
   const { volume, muted } = usePlayer.getState();
   const level = (muted ? 0 : Math.min(1, Math.max(0, volume))) * sleepGain;
+  if (offlineMedia) offlineMedia.volume = level;
   if (graph) {
     // Routed through Web Audio: the elements stay at 1 and the graph carries volume and the fade.
     const now = graph.ctx.currentTime;
@@ -826,7 +891,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (resuming) void graph?.ctx.resume();
     // A listener in a party the host has locked: the press moves this device alone.
     if (partyHooks?.onLockedTransport(resuming)) return;
-    if (!audio || status === 'error') {
+    if (!audio || status === 'error' || (!audio.currentSrc && !audio.src && !audio.srcObject)) {
       // A stopped, restored, or failed track starts again from where it was.
       void startAt(index, { startSec: audio?.currentTime ?? restoredPositionSec ?? 0 });
     } else if (audio.paused) {
@@ -1009,6 +1074,7 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
       }
     }
     const all = await getDecks();
+    if (token !== loadToken) return;
     const deck = all[active]!;
     all[1 - active]!.engine.stop().catch(() => {});
     deck.gain = 1;

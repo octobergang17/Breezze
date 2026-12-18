@@ -173,7 +173,8 @@ class ModuleRepository(private val client: ModuleClient, private val store: Modu
                             if (accepts(stream)) return@withTimeoutOrNull ModuleResolvedTrack(candidate, stream)
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
-                        } catch (_: Exception) {
+                        } catch (failure: Exception) {
+                            if (failure.isModuleAccessDenied) throw failure
                             // Try the next exact recording or source before the original provider.
                         }
                     }
@@ -182,7 +183,8 @@ class ModuleRepository(private val client: ModuleClient, private val store: Modu
                 if (resolved != null) return@withLock resolved
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
+                if (failure.isModuleAccessDenied) throw failure
                 // Source outages must not prevent playback through the original catalog.
             }
         }

@@ -149,7 +149,7 @@ async function streamOf(
   let row = held?.row;
   if (manifest && declares(manifest, 'search') && !declares(manifest, 'stream')) {
     if (manifest.requiresBitChordAuth) return null;
-    if (held && (download || fresh || (held.row.stream && expired(held.row.stream)))) {
+    if (held && (download || fresh || !held.row.stream || expired(held.row.stream))) {
       const [query, title, artist] = held.query;
       // Retain the query for retry, never the stale grant after a failed refresh.
       remember(source, { ...held.row, stream: null }, held.query);

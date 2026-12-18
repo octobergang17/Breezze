@@ -42,6 +42,26 @@ class QuickJsModuleRuntimeTest {
         }
     }
 
+    @Test fun aScriptCannotConvertAccessDenialIntoAPlayableGrant() = runTest {
+        val statuses = mutableListOf(403, 200)
+        val runtime = QuickJsModuleRuntime(ModuleTransport { _, _, _, _ ->
+            ModuleHttpResponse(statuses.removeAt(0), "{}")
+        })
+        val source = """
+            module.exports = {
+                searchTracks: function() { return {tracks: []}; },
+                getTrackStreamUrl: async function() {
+                    try { await fetch('grant'); } catch (_) {}
+                    return {streamUrl: 'https://cdn.example/audio'};
+                }
+            };
+        """.trimIndent()
+        suspend fun resolve() = runtime.call(source, "https://source.example/", "getTrackStreamUrl", emptyList())
+        val denied = assertFailsWith<ModuleHttpException> { resolve() }
+        assertEquals(403, denied.status)
+        assertTrue(resolve().contains("https://cdn.example/audio"))
+    }
+
     @Test fun scriptExceptionsFailTheCall() = runTest {
         val runtime = QuickJsModuleRuntime(ModuleTransport { _, _, _, _ -> error("Unexpected fetch") })
         val source = "module.exports = {searchTracks: function(){throw new Error('Provider failed');}, getTrackStreamUrl: function(){return {};}};"
