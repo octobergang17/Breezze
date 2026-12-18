@@ -1,0 +1,51 @@
+package com.convx.music.playback
+
+internal data class CastHandoffDecision(
+    val positionMs: Long?,
+    val resumeLocalPlayback: Boolean,
+)
+
+/**
+ * Adapts BitChord CastPlayback's receiver snapshot and explicit phone choice to
+ * Convx's session callbacks. Only the active session can produce one handoff.
+ */
+internal class CastHandoffPolicy<S : Any> {
+    var session: S? = null
+        private set
+    private var resumeHere = false
+    private var snapshot: CastHandoffDecision? = null
+    private var recordingId: String? = null
+
+    fun attach(active: S) {
+        clear()
+        session = active
+    }
+
+    fun clear() {
+        session = null
+        resumeHere = false
+        snapshot = null
+        recordingId = null
+    }
+
+    fun requestDisconnect(current: S?, resumeOnPhone: Boolean): Boolean {
+        if (current == null || current !== session || snapshot != null) return false
+        resumeHere = resumeOnPhone
+        return true
+    }
+
+    fun capture(ending: S, mediaId: String?, positionMs: Long, playing: Boolean) {
+        if (ending !== session || snapshot != null) return
+        recordingId = mediaId?.takeIf { it.isNotBlank() }
+        val position = positionMs.takeIf { it >= 0 }
+        snapshot = CastHandoffDecision(position, resumeHere && playing && position != null)
+    }
+
+    /** A stale callback cannot tear down another receiver. A missing clock must not rewind. */
+    fun finish(ended: S, localMediaId: String?, successful: Boolean): CastHandoffDecision? {
+        if (ended !== session) return null
+        val result = snapshot?.takeIf { recordingId != null && recordingId == localMediaId }
+        clear()
+        return CastHandoffDecision(result?.positionMs, successful && result?.resumeLocalPlayback == true)
+    }
+}

@@ -23,9 +23,12 @@ import com.google.android.gms.common.images.WebImage
 import com.convx.music.extensions.metadata
 import com.convx.music.models.MediaMetadata as AppMediaMetadata
 import com.convx.music.ui.utils.resize
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +53,7 @@ class CastConnectionHandler(
     private var mediaRouter: MediaRouter? = null
     private var routeSelector: MediaRouteSelector? = null
     private var remoteMediaClient: RemoteMediaClient? = null
-    private var castSession: CastSession? = null
+    private val handoff = CastHandoffPolicy<CastSession>()
     
     private val _isCasting = MutableStateFlow(false)
     val isCasting: StateFlow<Boolean> = _isCasting.asStateFlow()
@@ -76,7 +79,7 @@ class CastConnectionHandler(
     private val _castVolume = MutableStateFlow(1.0f)
     val castVolume: StateFlow<Float> = _castVolume.asStateFlow()
     
-    private var positionUpdateJob: Job? = null
+    private var sessionScope: CoroutineScope? = null
     private var currentMediaId: String? = null
     private var lastCastItemId: Int = -1
     private var isReloadingQueue: Boolean = false
@@ -164,7 +167,7 @@ class CastConnectionHandler(
                     val itemsBehind = currentIndex
                     
                     if (itemsAhead < 2 || itemsBehind < 2) {
-                        scope.launch {
+                        sessionScope?.launch {
                             val metadata = mediaItem.metadata
                             if (metadata != null) {
                                 extendQueueIfNeeded(i, playerItemCount, queueItems)
@@ -176,7 +179,7 @@ class CastConnectionHandler(
             }
             
             // Reset flag after a short delay
-            syncResetJob = scope.launch {
+            syncResetJob = sessionScope?.launch {
                 delay(300)
                 isSyncingFromCast = false
             }
@@ -233,6 +236,8 @@ class CastConnectionHandler(
                     }
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Timber.e(e, "Failed to extend Cast queue")
         } finally {
@@ -250,7 +255,7 @@ class CastConnectionHandler(
         if (!_isCasting.value || isReloadingQueue) return
         
         isReloadingQueue = true
-        scope.launch {
+        sessionScope?.launch {
             try {
                 val player = musicService.player
                 val currentIndex = player.currentMediaItemIndex
@@ -288,6 +293,8 @@ class CastConnectionHandler(
                         )
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Timber.e(e, "Failed to reload Cast queue")
             } finally {
@@ -346,84 +353,102 @@ class CastConnectionHandler(
         }
     }
     
+    private fun attachSession(session: CastSession) {
+        clearSession()
+        handoff.attach(session)
+        sessionScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+        _isCasting.value = true
+        _castDeviceName.value = session.castDevice?.friendlyName
+        _castVolume.value = session.volume.toFloat()
+        remoteMediaClient = session.remoteMediaClient
+        remoteMediaClient?.registerCallback(remoteMediaClientCallback)
+        remoteMediaClientCallback.onStatusUpdated()
+        startPositionUpdates()
+    }
+
+    private fun clearSession() {
+        handoff.clear()
+        sessionScope?.cancel()
+        sessionScope = null
+        syncResetJob = null
+        isReloadingQueue = false
+        isSyncingFromCast = false
+        remoteMediaClient?.unregisterCallback(remoteMediaClientCallback)
+        remoteMediaClient = null
+        currentMediaId = null
+        lastCastItemId = -1
+        _isCasting.value = false
+        _isConnecting.value = false
+        _castDeviceName.value = null
+        _castPosition.value = 0L
+        _castDuration.value = 0L
+        _castIsPlaying.value = false
+        _castIsBuffering.value = false
+    }
+
     private val sessionManagerListener = object : SessionManagerListener<CastSession> {
         override fun onSessionStarting(session: CastSession) {
-            Timber.d("Cast session starting")
             _isConnecting.value = true
         }
-        
+
         override fun onSessionStarted(session: CastSession, sessionId: String) {
-            Timber.d("Cast session started: $sessionId")
-            _isCasting.value = true
-            _isConnecting.value = false
-            _castDeviceName.value = session.castDevice?.friendlyName
-            castSession = session
-            remoteMediaClient = session.remoteMediaClient
-            remoteMediaClient?.registerCallback(remoteMediaClientCallback)
-            
-            _castVolume.value = session.volume.toFloat()
-            
-            startPositionUpdates()
-            
+            if (sessionManager?.currentCastSession !== session) return
+            attachSession(session)
             loadCurrentMedia()
         }
-        
+
         override fun onSessionStartFailed(session: CastSession, error: Int) {
             Timber.e("Cast session start failed: $error")
-            _isCasting.value = false
+            if (handoff.session === session) clearSession()
             _isConnecting.value = false
         }
-        
+
         override fun onSessionEnding(session: CastSession) {
-            Timber.d("Cast session ending")
-            // Capture Cast position before session ends
-            val castPosition = remoteMediaClient?.approximateStreamPosition ?: _castPosition.value
-            if (castPosition > 0) {
-                // Seek local player to Cast position so playback can continue from there
-                musicService.player.seekTo(castPosition)
-                Timber.d("Saved Cast position: $castPosition")
+            if (handoff.session !== session) return
+            val client = session.remoteMediaClient ?: remoteMediaClient ?: return
+            val status = client.mediaStatus ?: return
+            val mediaId = status.queueItems.firstOrNull { it.itemId == status.currentItemId }
+                ?.media?.customData?.optString("mediaId")
+            handoff.capture(
+                session, mediaId, client.approximateStreamPosition,
+                playing = status.playerState == MediaStatus.PLAYER_STATE_PLAYING,
+            )
+        }
+
+        override fun onSessionEnded(session: CastSession, error: Int) {
+            val player = musicService.player
+            val result = handoff.finish(session, player.currentMediaItem?.mediaId, successful = error == 0)
+                ?: return
+            clearSession()
+            result.positionMs?.let { player.seekTo(it) }
+            if (result.resumeLocalPlayback) {
+                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                player.play()
+            } else {
+                player.pause()
             }
         }
-        
-        override fun onSessionEnded(session: CastSession, error: Int) {
-            Timber.d("Cast session ended: error=$error")
-            _isCasting.value = false
-            _isConnecting.value = false
-            _castDeviceName.value = null
-            castSession = null
-            
-            remoteMediaClient?.unregisterCallback(remoteMediaClientCallback)
-            remoteMediaClient = null
-            
-            stopPositionUpdates()
-            
-            // Pause local playback when disconnecting from Cast
-            musicService.player.pause()
-        }
-        
+
         override fun onSessionResuming(session: CastSession, sessionId: String) {
             _isConnecting.value = true
         }
-        
+
         override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
-            _isCasting.value = true
-            _isConnecting.value = false
-            _castDeviceName.value = session.castDevice?.friendlyName
-            
-            remoteMediaClient = session.remoteMediaClient
-            remoteMediaClient?.registerCallback(remoteMediaClientCallback)
-            
-            startPositionUpdates()
+            if (sessionManager?.currentCastSession === session) attachSession(session)
         }
-        
+
         override fun onSessionResumeFailed(session: CastSession, error: Int) {
+            if (handoff.session === session) clearSession()
             _isConnecting.value = false
         }
-        
-        override fun onSessionSuspended(session: CastSession, reason: Int) {}
+
+        override fun onSessionSuspended(session: CastSession, reason: Int) {
+            if (handoff.session === session) handoff.attach(session)
+        }
     }
-    
+
     fun initialize(): Boolean {
+        if (sessionManager != null) return true
         return try {
             castContext = CastContext.getSharedInstance(context)
             sessionManager = castContext?.sessionManager
@@ -434,16 +459,10 @@ class CastConnectionHandler(
             
             sessionManager?.addSessionManagerListener(sessionManagerListener, CastSession::class.java)
             
-            sessionManager?.currentCastSession?.let { session ->
-                _isCasting.value = true
-                _castDeviceName.value = session.castDevice?.friendlyName
-                remoteMediaClient = session.remoteMediaClient
-                remoteMediaClient?.registerCallback(remoteMediaClientCallback)
-                startPositionUpdates()
-            }
-            
+            sessionManager?.currentCastSession?.takeIf { it.isConnected }?.let(::attachSession)
             true
         } catch (e: Exception) {
+            release()
             Timber.e(e, "Failed to initialize Cast")
             false
         }
@@ -467,8 +486,10 @@ class CastConnectionHandler(
         mediaRouter?.selectRoute(route)
     }
     
-    fun disconnect() {
-        sessionManager?.endCurrentSession(true)
+    fun disconnect(resumeOnPhone: Boolean = false) {
+        val manager = sessionManager ?: return
+        if (!handoff.requestDisconnect(manager.currentCastSession, resumeOnPhone)) return
+        manager.endCurrentSession(true)
     }
     
     fun loadCurrentMedia() {
@@ -514,7 +535,7 @@ class CastConnectionHandler(
         if (!_isCasting.value) return
         
         isReloadingQueue = true // Prevent sync logic from triggering during load
-        scope.launch {
+        sessionScope?.launch {
             try {
                 currentMediaId = metadata.id
                 _castIsBuffering.value = true
@@ -571,6 +592,8 @@ class CastConnectionHandler(
                 }
                 
                 Timber.d("Loaded media on Cast: ${metadata.title}")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Timber.e(e, "Failed to load media on Cast")
                 _castIsBuffering.value = false
@@ -603,7 +626,7 @@ class CastConnectionHandler(
     fun setVolume(volume: Float) {
         try {
             val clampedVolume = volume.coerceIn(0f, 1f)
-            castSession?.volume = clampedVolume.toDouble()
+            handoff.session?.volume = clampedVolume.toDouble()
             _castVolume.value = clampedVolume
             Timber.d("Set Cast volume to $clampedVolume")
         } catch (e: Exception) {
@@ -659,7 +682,7 @@ class CastConnectionHandler(
         currentMediaId = mediaId
         
         // Keep sync suppression active until the Cast jump event arrives.
-        scope.launch {
+        sessionScope?.launch {
             delay(300)
             isSyncingFromCast = false
         }
@@ -712,8 +735,7 @@ class CastConnectionHandler(
     }
     
     private fun startPositionUpdates() {
-        positionUpdateJob?.cancel()
-        positionUpdateJob = scope.launch {
+        sessionScope?.launch {
             while (isActive && _isCasting.value) {
                 remoteMediaClient?.let { client ->
                     _castPosition.value = client.approximateStreamPosition
@@ -723,14 +745,9 @@ class CastConnectionHandler(
         }
     }
     
-    private fun stopPositionUpdates() {
-        positionUpdateJob?.cancel()
-        positionUpdateJob = null
-    }
-    
     fun release() {
-        stopPositionUpdates()
-        remoteMediaClient?.unregisterCallback(remoteMediaClientCallback)
+        clearSession()
         sessionManager?.removeSessionManagerListener(sessionManagerListener, CastSession::class.java)
+        sessionManager = null
     }
 }
