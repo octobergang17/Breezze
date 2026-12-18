@@ -46,20 +46,14 @@ fun main() {
                 val offlineAudio = remember(directory) { DesktopOfflineAudio(directory.resolve("offline-audio")) }
                 val moduleEnvironment = remember(directory) { ModuleEnvironment(DesktopModuleStore(directory.resolve("modules.json"))) }
                 DisposableEffect(moduleEnvironment) { onDispose { moduleEnvironment.close() } }
-                val guestModule = remember {
+                val sessionModule = remember(directory) {
                     module {
-                        single<SecureSessionStore> {
-                            object : SecureSessionStore {
-                                override suspend fun read(): String? = null
-                                override suspend fun write(value: String) { error("Desktop secure storage unavailable") }
-                                override suspend fun clear() = Unit
-                            }
-                        }
+                        single<SecureSessionStore> { DesktopSecureSessionStore(directory) }
                     }
                 }
                 KoinApplication(application = {
                     modules(libraryDataModule(storage.library), playbackDataModule(storage.settings), libraryCoreModule,
-                        playbackPresentationModule(), guestModule, innertubeDataModule {
+                        playbackPresentationModule(), sessionModule, innertubeDataModule {
                             ModuleAudioStreamResolver(moduleEnvironment.repository, it, com.convx.music.playback.NativeAudioCapabilities::desktop)
                         },
                         musicAccountPresentationModule, catalogPresentationModule)

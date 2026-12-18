@@ -1,0 +1,100 @@
+package com.convx.music.playback
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CastHandoffPolicyTest {
+    // Equal by value. The framework's individual session instances still differ.
+    private data class Session(val device: String = "living room")
+
+    private val first = Session()
+    private val second = Session()
+    private val policy = CastHandoffPolicy<Session>().apply { attach(first) }
+
+    @Test
+    fun explicitPhoneDisconnectResumesTheExactCastPositionOnlyOnce() {
+        assertTrue(policy.requestDisconnect(first, true))
+        policy.capture(first, "song", 123_456L, playing = true)
+        policy.capture(first, "song", 0L, playing = false)
+        assertEquals(CastHandoffDecision(123_456L, true), policy.finish(first, "song", true))
+        assertNull(policy.finish(first, "song", true))
+    }
+
+    @Test
+    fun ordinaryDisconnectAndUnexpectedLossStayPaused() {
+        policy.capture(first, "song", 42_000L, playing = true)
+        assertFalse(policy.requestDisconnect(first, true))
+        assertEquals(CastHandoffDecision(42_000L, false), policy.finish(first, "song", true))
+        policy.attach(second)
+        policy.requestDisconnect(second, false)
+        policy.capture(second, "song", 77L, playing = true)
+        assertEquals(CastHandoffDecision(77L, false), policy.finish(second, "song", true))
+    }
+
+    @Test
+    fun pausedReceiverDoesNotAutoResumeLocalAudio() {
+        policy.requestDisconnect(first, true)
+        policy.capture(first, "song", 42_000L, playing = false)
+        assertEquals(CastHandoffDecision(42_000L, false), policy.finish(first, "song", true))
+    }
+
+    @Test
+    fun noSessionOrUnknownSessionCannotArmHandoff() {
+        assertFalse(policy.requestDisconnect(null, true))
+        assertFalse(policy.requestDisconnect(second, true))
+        policy.capture(first, "song", 4L, playing = true)
+        assertEquals(CastHandoffDecision(4L, false), policy.finish(first, "song", true))
+    }
+
+    @Test
+    fun attachingReplacementRejectsStaleCallbacksAndOldIntent() {
+        policy.requestDisconnect(first, true)
+        policy.capture(first, "song", 5L, playing = true)
+        policy.attach(second)
+        policy.capture(first, "song", 6L, playing = true)
+        assertNull(policy.finish(first, "song", true))
+        policy.capture(second, "song", 7L, playing = true)
+        assertEquals(CastHandoffDecision(7L, false), policy.finish(second, "song", true))
+    }
+
+    @Test
+    fun endWithoutSnapshotCannotSeekOrResume() {
+        policy.requestDisconnect(first, true)
+        assertEquals(CastHandoffDecision(null, false), policy.finish(first, "song", true))
+    }
+
+    @Test
+    fun invalidClockOrUnknownRecordingCannotSeekOrResume() {
+        policy.requestDisconnect(first, true)
+        policy.capture(first, "song", -10L, playing = true)
+        assertEquals(CastHandoffDecision(null, false), policy.finish(first, "song", true))
+        policy.attach(first)
+        policy.requestDisconnect(first, true)
+        policy.capture(first, null, 0L, playing = true)
+        assertEquals(CastHandoffDecision(null, false), policy.finish(first, null, true))
+    }
+
+    @Test
+    fun aDifferentLocalSongCannotInheritReceiverPosition() {
+        policy.requestDisconnect(first, true)
+        policy.capture(first, "previous", 47L, playing = true)
+        assertEquals(CastHandoffDecision(null, false), policy.finish(first, "next", true))
+    }
+
+    @Test
+    fun failedSessionCannotResumeOrLeakIntentAfterReattachment() {
+        policy.requestDisconnect(first, true)
+        policy.capture(first, "song", 7L, playing = true)
+        assertEquals(CastHandoffDecision(7L, false), policy.finish(first, "song", false))
+        policy.attach(first)
+        policy.requestDisconnect(first, true)
+        policy.clear()
+        assertNull(policy.finish(first, "song", true))
+        policy.attach(first)
+        policy.capture(first, "song", 0L, playing = true)
+        assertEquals(CastHandoffDecision(0L, false), policy.finish(first, "song", true))
+    }
+}
