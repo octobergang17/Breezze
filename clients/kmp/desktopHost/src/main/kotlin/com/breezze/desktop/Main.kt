@@ -11,7 +11,12 @@ import javafx.embed.swing.JFXPanel
 import androidx.compose.ui.window.MenuBar
 import java.awt.FileDialog
 import androidx.compose.ui.window.application
+import androidx.room.Room
 import com.convx.music.account.SecureSessionStore
+import com.convx.music.account.presentation.MusicAccountStateHolder
+import com.convx.music.playback.data.PlaybackSettingsDatabase
+import com.convx.music.playback.data.RoomPlaybackCheckpointRepository
+import com.convx.music.playback.data.buildPlaybackSettingsDatabase
 import com.convx.music.account.presentation.musicAccountPresentationModule
 import com.convx.music.catalog.presentation.ConvxMusicClientShell
 import com.convx.music.catalog.presentation.MusicBrowserScreen
@@ -58,18 +63,45 @@ fun main() {
                         },
                         musicAccountPresentationModule, catalogPresentationModule)
                 }) {
+                    val accountHolder = koinInject<MusicAccountStateHolder>()
+                    val account by accountHolder.state.collectAsState()
+                    DisposableEffect(accountHolder) { onDispose(accountHolder::close) }
+                    // A stored identity is applied before the provider validates it. Do not
+                    // start guest Home requests or load a queue during that interval.
+                    if (account.isRestoring) {
+                        ConvxMusicClientShell(
+                            accountSubtitle = "Restoring account",
+                            accountActionLabel = account.desktopActionLabel,
+                            accountActionEnabled = false,
+                            onAccountAction = {},
+                        ) {}
+                        return@KoinApplication
+                    }
+                    val signedInAccount = account.desktopAccount
                     val resolver = koinInject<AudioStreamResolver>()
                     val preferences = koinInject<PlaybackSettingsRepository>()
                     val portableStore = koinInject<com.convx.music.library.PortablePlaylistStore>()
                     val portableRepository = koinInject<com.convx.music.library.PlaylistRepository>()
                     val portableFiles = remember(window) { DesktopPlaylistFiles(window) }
-                    val checkpoints = koinInject<com.convx.music.playback.PlaybackCheckpointRepository>()
-                    val playback = remember(resolver, preferences, checkpoints) { DesktopPlaybackTransport(resolver, preferences, checkpoints, offlineAudio) }
+                    val guestCheckpoints = koinInject<com.convx.music.playback.PlaybackCheckpointRepository>()
+                    val queueDatabase = remember(directory, signedInAccount) {
+                        signedInAccount?.desktopQueueFileName()?.let { name ->
+                            buildPlaybackSettingsDatabase(
+                                Room.databaseBuilder<PlaybackSettingsDatabase>(directory.resolve(name).toString()),
+                            )
+                        }
+                    }
+                    DisposableEffect(queueDatabase) { onDispose { queueDatabase?.close() } }
+                    val playback = remember(resolver, preferences, guestCheckpoints, signedInAccount, queueDatabase) {
+                        val checkpoints = if (signedInAccount == null) guestCheckpoints
+                            else queueDatabase?.let { RoomPlaybackCheckpointRepository(it.playbackCheckpointDao()) }
+                        DesktopPlaybackTransport(resolver, preferences, checkpoints, offlineAudio)
+                    }
                     val timerState by playback.sleepTimer.state.collectAsState()
                     val currentPlayback by playback.playbackSnapshot.collectAsState()
                     val currentSettings by preferences.observeSettings().collectAsState(initial = com.convx.music.playback.PlaybackSettings())
                     val uiScope = rememberCoroutineScope()
-                    var showSleepTimer by remember { mutableStateOf(false) }
+                    var showSleepTimer by remember(playback) { mutableStateOf(false) }
                     var showModules by remember { mutableStateOf(false) }
                     var offlineTracks by remember { mutableStateOf(emptyList<com.convx.music.playback.PlaybackRequestTrack>()) }
                     var offlineBusy by remember { mutableStateOf(false) }
@@ -206,11 +238,11 @@ fun main() {
                     }
                     ConvxMusicClientShell(
                         onModulesAction = { showModules = !showModules },
-                        accountSubtitle = "Guest",
-                        statusMessages = listOfNotNull(offlineMessage),
-                        accountActionLabel = "Sign-in unavailable",
-                        accountActionEnabled = false,
-                        onAccountAction = {},
+                        accountSubtitle = signedInAccount?.name ?: "Guest",
+                        statusMessages = listOfNotNull(account.message, offlineMessage),
+                        accountActionLabel = account.desktopActionLabel,
+                        accountActionEnabled = account.canSignOut && !closing,
+                        onAccountAction = accountHolder::signOut,
                     ) { modifier ->
                         if (showModules) {
                             ModulesScreen(
@@ -234,10 +266,18 @@ fun main() {
                                     }
                                     SwingPanel(factory = { panel }, modifier = Modifier.fillMaxWidth().height(260.dp))
                                 }
-                                MusicBrowserScreen(playbackController = playback, modifier = Modifier.weight(1f),
-                                    isSleepTimerActive = timerState.isActive,
-                                    onSleepTimerRequested = { showSleepTimer = true },
-                                    portableStore = portableStore, portableRepository = portableRepository, portableFiles = portableFiles)
+                                key(signedInAccount?.dataSyncId, signedInAccount?.takeIf { it.dataSyncId.isBlank() }) {
+                                    MusicBrowserScreen(
+                                        playbackController = playback,
+                                        modifier = Modifier.weight(1f),
+                                        isSignedIn = signedInAccount != null,
+                                        isSleepTimerActive = timerState.isActive,
+                                        onSleepTimerRequested = { showSleepTimer = true },
+                                        portableStore = portableStore,
+                                        portableRepository = portableRepository,
+                                        portableFiles = portableFiles,
+                                    )
+                                }
                             }
                         }
                     }
