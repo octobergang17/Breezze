@@ -77,7 +77,7 @@ class CastConnectionHandler(
     
     private var sessionScope: CoroutineScope? = null
     private var currentMediaId: String? = null
-    private var lastCastItemId: Int = -1
+    private val queueCursor = CastQueueCursor()
     private val queueLoader = CastQueueLoader()
 
     // A seek originating on the receiver must not suppress a subsequent tap on another track.
@@ -97,14 +97,8 @@ class CastConnectionHandler(
                                          playerState == MediaStatus.PLAYER_STATE_LOADING
                 _castDuration.value = client.streamDuration
                 
-                // Detect skips made from the Cast controls.
                 val currentItemId = mediaStatus?.currentItemId ?: -1
-                if (currentItemId != -1 && currentItemId != lastCastItemId && lastCastItemId != -1 && mediaStatus != null) {
-                    Timber.d("Cast item changed: $lastCastItemId -> $currentItemId")
-                    handleCastItemChanged(mediaStatus)
-                }
-                lastCastItemId = currentItemId
-                
+                if (mediaStatus != null) handleCastItemChanged(mediaStatus)
                 Timber.d("Cast status updated: playing=${_castIsPlaying.value}, buffering=${_castIsBuffering.value}, itemId=$currentItemId")
             }
         }
@@ -114,7 +108,7 @@ class CastConnectionHandler(
         }
         
         override fun onQueueStatusUpdated() {
-            Timber.d("Cast queue status updated")
+            remoteMediaClient?.mediaStatus?.let(::handleCastItemChanged)
         }
     }
     
@@ -136,7 +130,7 @@ class CastConnectionHandler(
         val items = status.queueItems
         val index = items.indexOfFirst { it.itemId == status.currentItemId }
         val mediaId = items.getOrNull(index)?.media?.customData?.optString("mediaId")
-        if (mediaId.isNullOrBlank() || mediaId == currentMediaId) return
+        if (mediaId.isNullOrBlank() || !queueCursor.changed(status.currentItemId, mediaId) || mediaId == currentMediaId) return
         cancelQueueLoad()
         syncLocalPlayer(mediaId)
         if (items.lastIndex - index < CAST_QUEUE_CONTEXT_ITEMS) extendQueueIfNeeded(items)
@@ -212,8 +206,9 @@ class CastConnectionHandler(
         }
     }
     
-    private fun attachSession(session: CastSession) {
+    private fun attachSession(session: CastSession, resumed: Boolean) {
         clearSession()
+        queueCursor.reset(resumed)
         handoff.attach(session)
         sessionScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
         _isCasting.value = true
@@ -233,7 +228,7 @@ class CastConnectionHandler(
         remoteMediaClient?.unregisterCallback(remoteMediaClientCallback)
         remoteMediaClient = null
         currentMediaId = null
-        lastCastItemId = -1
+        queueCursor.reset()
         _isCasting.value = false
         _isConnecting.value = false
         _castDeviceName.value = null
@@ -250,7 +245,7 @@ class CastConnectionHandler(
 
         override fun onSessionStarted(session: CastSession, sessionId: String) {
             if (sessionManager?.currentCastSession !== session) return
-            attachSession(session)
+            attachSession(session, resumed = false)
             loadCurrentMedia()
         }
 
@@ -292,7 +287,7 @@ class CastConnectionHandler(
         }
 
         override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
-            if (sessionManager?.currentCastSession === session) attachSession(session)
+            if (sessionManager?.currentCastSession === session) attachSession(session, resumed = true)
         }
 
         override fun onSessionResumeFailed(session: CastSession, error: Int) {
@@ -320,7 +315,7 @@ class CastConnectionHandler(
             
             sessionManager?.addSessionManagerListener(sessionManagerListener, CastSession::class.java)
             
-            sessionManager?.currentCastSession?.takeIf { it.isConnected }?.let(::attachSession)
+            sessionManager?.currentCastSession?.takeIf { it.isConnected }?.let { attachSession(it, resumed = true) }
             true
         } catch (e: Exception) {
             release()
@@ -397,6 +392,7 @@ class CastConnectionHandler(
         val session = sessionScope ?: return
         val client = remoteMediaClient ?: return
         val player = musicService.player
+        queueCursor.reset()
         currentMediaId = metadata.id
         _castIsBuffering.value = true
         queueLoader.replace(
@@ -427,7 +423,7 @@ class CastConnectionHandler(
                 currentMediaId = null
                 return@replace
             }
-            lastCastItemId = -1
+            queueCursor.reset()
             client.queueLoad(
                 queue.first,
                 queue.second,
@@ -507,7 +503,7 @@ class CastConnectionHandler(
             val currentIndex = queueItems.indexOfFirst { it.itemId == currentItemId }
             if (currentIndex >= 0 && currentIndex < queueItems.size - 1) {
                 cancelQueueLoad()
-                lastCastItemId = currentItemId
+                queueCursor.reset(baseline = currentItemId)
                 client.queueNext(org.json.JSONObject())
                 musicService.player.pause()
                 return
@@ -531,7 +527,7 @@ class CastConnectionHandler(
             val currentIndex = queueItems.indexOfFirst { it.itemId == currentItemId }
             if (currentIndex > 0) {
                 cancelQueueLoad()
-                lastCastItemId = currentItemId
+                queueCursor.reset(baseline = currentItemId)
                 client.queuePrev(org.json.JSONObject())
                 musicService.player.pause()
                 return

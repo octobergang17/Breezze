@@ -97,4 +97,36 @@ class CastHandoffPolicyTest {
         policy.capture(first, "song", 0L, playing = true)
         assertEquals(CastHandoffDecision(0L, false), policy.finish(first, "song", true))
     }
+
+    @Test
+    fun resumedSessionUsesTheReceiversCurrentRecordingForHandoff() {
+        val cursor = CastQueueCursor()
+        assertFalse(cursor.changed(1, "old"))
+        cursor.reset(resumed = true)
+        assertTrue(cursor.changed(2, "new"))
+        assertFalse(cursor.changed(2, "new"))
+        policy.requestDisconnect(first, true)
+        policy.capture(first, "new", 1234L, playing = true)
+        assertEquals(CastHandoffDecision(1234L, true), policy.finish(first, "new", true))
+    }
+
+    @Test
+    fun incompleteStatusDoesNotConsumeTheFirstResumedItem() {
+        val cursor = CastQueueCursor()
+        cursor.reset(resumed = true)
+        assertFalse(cursor.changed(0, "old"))
+        assertFalse(cursor.changed(4, null))
+        assertFalse(cursor.changed(4, " "))
+        assertTrue(cursor.changed(4, "new"))
+    }
+
+    @Test
+    fun newLocalSelectionSupersedesPendingResume() {
+        val cursor = CastQueueCursor()
+        cursor.reset(resumed = true)
+        cursor.reset()
+        assertFalse(cursor.changed(5, "previous"))
+        assertTrue(cursor.changed(6, "next"))
+        assertFalse(cursor.changed(6, "next"))
+    }
 }

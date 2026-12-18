@@ -49,3 +49,23 @@ internal class CastHandoffPolicy<S : Any> {
         return CastHandoffDecision(result?.positionMs, successful && result?.resumeLocalPlayback == true)
     }
 }
+
+/** A resumed receiver owns its current selection. A fresh queue is loaded from the phone. */
+internal class CastQueueCursor {
+    private var lastItem: Int? = null
+    private var reconcileFirst = false
+
+    fun reset(resumed: Boolean = false, baseline: Int? = null) {
+        lastItem = baseline
+        reconcileFirst = resumed
+    }
+
+    fun changed(item: Int, mediaId: String?): Boolean {
+        // Cast sometimes reports the item before the queue metadata arrives.
+        if (item <= 0 || mediaId.isNullOrBlank() || item == lastItem) return false
+        val sync = reconcileFirst || lastItem != null
+        lastItem = item
+        reconcileFirst = false
+        return sync
+    }
+}
