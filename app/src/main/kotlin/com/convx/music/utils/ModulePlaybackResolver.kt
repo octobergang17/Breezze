@@ -12,8 +12,6 @@ import com.music.spine.SpineModule
 import java.net.URI
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -73,15 +71,16 @@ internal object ModulePlaybackResolver {
                 allowLossless = allowLossless,
                 forceSelectedQuality = forceSelectedQuality,
             )
-            val indexes = sourceUrls.distinct().map { source ->
-                async(Dispatchers.IO) {
-                    withTimeoutOrNull(5_000L) { ModuleManager.shared.fetchIndex(source) }
-                }
-            }.awaitAll().filterNotNull()
-            // A fast secondary grant can expire while the primary lookup is pending.
-            resolveInModuleOrder<Match>(enabledOrder, indexes, isCurrent = { candidate ->
-                candidate.stream.expiresAt?.let { it > System.currentTimeMillis() / 1000 } ?: true
-            }) { module ->
+            // Start module matching as each index arrives. Selection still awaits modules
+            // in configured order, so a fast secondary cannot outrank the primary.
+            resolveFromModuleIndexes<Match>(
+                enabledOrder = enabledOrder,
+                sources = sourceUrls,
+                fetchIndex = ModuleManager.shared::fetchIndex,
+                isCurrent = { candidate ->
+                    candidate.stream.expiresAt?.let { it > System.currentTimeMillis() / 1000 } ?: true
+                },
+            ) { module ->
                 gate.withPermit {
                     withTimeoutOrNull(5_000L) { findModuleMatch(module, request) }
                 }
