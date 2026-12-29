@@ -10,6 +10,7 @@ import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { isLossless, summary } from '@/addons/format';
 import { mimeTypeFor, MEDIA_SCHEME, proxied } from '@/addons/media';
 import { addonStreamFor, clearAddonLookups, isAddonKey, streamForKey, type ResolvedAddonStream } from '@/addons/resolve';
+import { AddonAccessDenied } from '@/addons/client';
 import { activeAddons, ensureAddonsLoaded, lengthSlackSec, useAddons } from '@/addons/store';
 import {
   allowUpgrades,
@@ -109,6 +110,7 @@ interface Lookup {
   promise: Promise<ResolvedAddonStream | null>;
   settled: boolean;
   value: ResolvedAddonStream | null;
+  denied: AddonAccessDenied | null;
 }
 
 const targetOf = (meta: TrackMeta) => ({ title: meta.title, artist: meta.artist, album: meta.album, durationSec: meta.durationSec });
@@ -266,6 +268,7 @@ export class YouTubeEngine {
         // Direct Source Stream: the addons are waited for, and YouTube is the fallback.
         const resolved = await Promise.race([lookup.promise, sleep(LOOKUP_TIMEOUT_MS).then(() => null)]);
         this.checkCurrent(generation);
+        if (lookup.settled && lookup.denied) throw lookup.denied;
         if (resolved) {
           const fromAddon = await this.playAddon(await this.ensurePlayer(), videoId, resolved, meta, startSec, autoplay, generation, started);
           if (fromAddon) return fromAddon;
@@ -393,9 +396,10 @@ export class YouTubeEngine {
   private lookUp(meta: TrackMeta): Lookup {
     const abort = new AbortController();
     this.trackAbort = abort;
-    const lookup: Lookup = { promise: Promise.resolve(null), settled: false, value: null };
+    const lookup: Lookup = { promise: Promise.resolve(null), settled: false, value: null, denied: null };
     lookup.promise = addonStreamFor(targetOf(meta), abort.signal)
       .catch((error: unknown) => {
+        if (error instanceof AddonAccessDenied) lookup.denied = error;
         trackLog.w(`addon lookup failed: ${describe(error)}`);
         return null;
       })
