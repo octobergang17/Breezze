@@ -71,6 +71,64 @@ class ModuleLookupOrderTest {
         assertEquals(null, selected)
     }
 
+    @Test fun unrelatedSlowIndexDoesNotDelayAnAlreadyDiscoveredPrimary() = runBlocking {
+        val slow = CompletableDeferred<Result<List<SpineModule>>>()
+        val result = resolveFromModuleIndexes(
+            enabledOrder = listOf(primary.id),
+            sources = listOf("primary-index", "unrelated-index"),
+            fetchIndex = { source ->
+                if (source == "primary-index") Result.success(listOf(primary))
+                else slow.await()
+            },
+        ) { module ->
+            if (module == primary) "primary" else null
+        }
+        assertEquals("primary", result)
+        assertEquals(false, slow.isCompleted)
+    }
+
+    @Test fun fastSecondaryLookupCannotOutrankDelayedPrimaryIndex() = runBlocking {
+        val releasePrimary = CompletableDeferred<Unit>()
+        val secondaryStarted = CompletableDeferred<Unit>()
+        val result = resolveFromModuleIndexes(
+            enabledOrder = order,
+            sources = listOf("primary-index", "secondary-index"),
+            fetchIndex = { source ->
+                if (source == "primary-index") {
+                    releasePrimary.await()
+                    Result.success(listOf(primary))
+                } else {
+                    Result.success(listOf(secondary))
+                }
+            },
+        ) { module ->
+            if (module == secondary) {
+                secondaryStarted.complete(Unit)
+                "secondary"
+            } else {
+                "primary"
+            }
+        }
+        assertEquals(true, secondaryStarted.isCompleted)
+        assertEquals("primary", result)
+    }
+
+    @Test fun deniedIndexStillBlocksSubstitutionForMissingHigherPriorityModule() {
+        val failure = assertThrows(ModuleHttpException::class.java) {
+            runBlocking {
+                resolveFromModuleIndexes(
+                    enabledOrder = order,
+                    sources = listOf("denied-index", "secondary-index"),
+                    fetchIndex = { source ->
+                        if (source == "denied-index") Result.failure(ModuleHttpException(403))
+                        else Result.success(listOf(secondary))
+                    },
+                ) { "secondary" }
+            }
+        }
+        assertEquals(403, failure.status)
+    }
+
     @Test fun temporaryFailureAllowsSecondaryAndCancellationDoesNot() {
         val selected = runBlocking {
             resolveInModuleOrder(order, indexes) {
