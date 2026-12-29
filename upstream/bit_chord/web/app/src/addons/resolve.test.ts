@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { addonStreamFor, searchAddons, streamForKey } from './resolve';
+import { AddonAccessDenied } from './client';
 import { useAddons, type AddonConfig } from './store';
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));
@@ -219,7 +220,7 @@ it.each([
   ['manifest.json', 401], ['search', 403], ['stream', 451],
 ] as const)('stops automatic selection on %s denial (%i)', async (endpoint, status) => {
   twoProviders('denied-' + status, async (path) => path === endpoint ? response({}, status) : null);
-  await expect(addonStreamFor(target)).resolves.toBeNull();
+  await expect(addonStreamFor(target)).rejects.toBeInstanceOf(AddonAccessDenied);
   if (endpoint === 'manifest.json') {
     expect(call.mock.calls.some(([, { url }]) => url?.includes('/first/search'))).toBe(false);
   }
@@ -258,7 +259,7 @@ it.each([
 ] as const)('stops automatic selection on HTTP 200 with %s', async (name, fields) => {
   twoProviders('body-' + name, async (path) => path === 'stream'
     ? response({ url: 'https://cdn.example/restricted.flac', ...fields }) : null);
-  await expect(addonStreamFor(target)).resolves.toBeNull();
+  await expect(addonStreamFor(target)).rejects.toBeInstanceOf(AddonAccessDenied);
 });
 
 it.each([
@@ -270,7 +271,7 @@ it.each([
     if (path === 'search') return response({ tracks: [{ id: 'recording', ...target, duration: 200, ...fields }] });
     return null;
   });
-  await expect(addonStreamFor(target)).resolves.toBeNull();
+  await expect(addonStreamFor(target)).rejects.toBeInstanceOf(AddonAccessDenied);
 });
 
 it('does not cache a refusal after the provider grants access on a later request', async () => {
