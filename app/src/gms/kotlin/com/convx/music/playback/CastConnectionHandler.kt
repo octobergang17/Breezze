@@ -439,8 +439,10 @@ class CastConnectionHandler(
             ).setResultCallback { result ->
                 // A rejected replacement leaves the receiver's previous queue active.
                 // Release only this request's guard; a newer phone selection must survive.
-                if (!result.status.isSuccess && currentMediaId == metadata.id) {
+                if (!result.status.isSuccess &&
+                    currentMediaId == metadata.id &&
                     selectionGuard.cancel(metadata.id)
+                ) {
                     currentMediaId = null
                     _castIsBuffering.value = false
                     Timber.w("Cast rejected queue load (%s)", result.status.statusCode)
