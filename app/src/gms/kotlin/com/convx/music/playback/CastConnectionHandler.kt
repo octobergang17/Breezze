@@ -436,7 +436,16 @@ class CastConnectionHandler(
                 MediaStatus.REPEAT_MODE_REPEAT_OFF,
                 player.currentPosition,
                 org.json.JSONObject(),
-            )
+            ).setResultCallback { result ->
+                // A rejected replacement leaves the receiver's previous queue active.
+                // Release only this request's guard; a newer phone selection must survive.
+                if (!result.status.isSuccess && currentMediaId == metadata.id) {
+                    selectionGuard.cancel(metadata.id)
+                    currentMediaId = null
+                    _castIsBuffering.value = false
+                    Timber.w("Cast rejected queue load (%s)", result.status.statusCode)
+                }
+            }
             player.pause()
         }
     }
