@@ -4210,8 +4210,8 @@ class MusicService :
         })
     }
 
-    /** Fetches a playback URL for Cast. */
-    suspend fun getStreamUrl(mediaId: String): String? {
+    /** Cast uses the same recording and provider authorization as local playback. */
+    internal suspend fun getCastStream(mediaId: String): CastStream? {
         return withContext(Dispatchers.IO) {
             try {
                 val playbackData = YTPlayerUtils.playerResponseForPlayback(
@@ -4219,10 +4219,17 @@ class MusicService :
                     audioQuality = audioQuality,
                     connectivityManager = connectivityManager,
                     context = this@MusicService,
-                ).getOrNull()
-                playbackData?.streamUrl
+                ).getOrThrow()
+                CastStream.fromPlayback(
+                    playbackData.streamUrl,
+                    playbackData.format.mimeType,
+                    playbackData.isDashStream,
+                    playbackData.isHlsStream,
+                )
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                timber.log.Timber.e(e, "Failed to get stream URL for Cast")
+                timber.log.Timber.w("Cast stream unavailable (%s)", e.javaClass.simpleName)
                 null
             }
         }

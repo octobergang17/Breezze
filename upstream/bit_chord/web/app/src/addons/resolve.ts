@@ -88,7 +88,12 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, row
   if (!currentSource(source)) return null;
   const name = addonName(source);
   const { url } = answer;
-  if (!url || answer.error) {
+  // Match Convx EclipseAddon. A denial in a 200 response has the same
+  // priority as HTTP 403, even when a lower-ranked source answered first.
+  if (answer.error || answer.isEncrypted) {
+    throw new AddonAccessDenied('The provider refused the requested stream');
+  }
+  if (!url) {
     trackLog.w(`${name}: no stream for the requested recording`);
     return null;
   }
@@ -98,10 +103,6 @@ function openable(source: AddonConfig, trackId: string, answer: AddonStream, row
   }
   if (answer.reportedTrackIds.some((id) => id !== trackId)) {
     trackLog.w(`${name}: the stream grant identifies a different recording`);
-    return null;
-  }
-  if (answer.isEncrypted) {
-    trackLog.w(`${name}: ${trackId} came back encrypted, which BitChord never asks for; passing`);
     return null;
   }
   if (expired(answer)) {
@@ -149,7 +150,7 @@ async function streamOf(
   let row = held?.row;
   if (manifest && declares(manifest, 'search') && !declares(manifest, 'stream')) {
     if (manifest.requiresBitChordAuth) return null;
-    if (held && (download || fresh || (held.row.stream && expired(held.row.stream)))) {
+    if (held && (download || fresh || !held.row.stream || expired(held.row.stream))) {
       const [query, title, artist] = held.query;
       // Retain the query for retry, never the stale grant after a failed refresh.
       remember(source, { ...held.row, stream: null }, held.query);
@@ -161,7 +162,13 @@ async function streamOf(
       row = found.find((candidate) => candidate.id === trackId);
       if (row) remember(source, row, held.query);
     }
-    return row?.stream ? openable(source, trackId, row.stream, row, download) : null;
+    if (!row?.stream) return null;
+    // Reject this attempt, but keep the query for a later change of entitlement.
+    const key = trackKey(source.id, trackId);
+    if (held && (row.stream.error || row.stream.isEncrypted) && rows.get(key)?.row === row) {
+      remember(source, { ...row, stream: null }, held.query);
+    }
+    return openable(source, trackId, row.stream, row, download);
   }
   let answer: AddonStream;
   try {
@@ -261,15 +268,24 @@ export async function addonStreamFor(
     !expired(stream) && sources.some((source) => source.id === stream.configId && currentSource(source));
   try {
     let best: ResolvedAddonStream | null = null;
+    let denied: AddonAccessDenied | null = null;
     for (const run of runs) {
       const answer = await Promise.race([run, cancelled]);
       if (lookup.signal.aborted || !useAddons.getState().playFromAddons) return null;
-      if (answer instanceof AddonAccessDenied) break;
+      if (answer instanceof AddonAccessDenied) {
+        denied = answer;
+        break;
+      }
       if (!answer || !valid(answer)) continue;
       if (!answer.belowRequest) return answer;
       if (!best || !valid(best) || isBetter(answer.format, best.format)) best = answer;
     }
-    return best && valid(best) ? best : null;
+    // A refusal from the highest-priority source is not an ordinary miss.
+    // Preserve it for the caller so Direct Source Stream cannot silently
+    // substitute YouTube or a lower-priority source.
+    if (best && valid(best)) return best;
+    if (denied) throw denied;
+    return null;
   } finally {
     // Stop remaining candidate searches without cancelling calls shared with other consumers.
     signal?.removeEventListener('abort', stop);

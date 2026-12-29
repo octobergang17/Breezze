@@ -2,11 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/state/player', () => ({
-  getPlayhead: vi.fn(),
+  sleepRemainingSec: vi.fn(),
   pauseForSleep: vi.fn(),
   setSleepGain: vi.fn(),
   setStopAfterTrack: vi.fn(),
-  usePlayer: { getState: () => ({ nowPlaying: null }) },
 }));
 vi.mock('@/playback/trackLog', () => ({ trackLog: { i: vi.fn() } }));
 

@@ -14,11 +14,15 @@ import com.music.innertube.utils.parseCookieString
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -226,7 +230,9 @@ class InnertubeMusicAccountRepository(
     }
 
     private suspend fun persistSession(session: StoredMusicSession): Result<Unit> = try {
+        currentCoroutineContext().ensureActive()
         secureSessionStore.write(json.encodeToString(session))
+        currentCoroutineContext().ensureActive()
         activeSession = session
         pendingSession = null
         pendingChannels = emptyList()
@@ -235,6 +241,19 @@ class InnertubeMusicAccountRepository(
         mutableState.value = MusicAccountState.SignedIn(session.account)
         Result.success(Unit)
     } catch (cancellation: CancellationException) {
+        restorePreviousSession()
+        // A dispatcher switch can report cancellation after the platform committed the write.
+        // Only undo our candidate, never a different session or an intervening sign-out.
+        withContext(NonCancellable) {
+            try {
+                if (activeSession != session && secureSessionStore.read() == json.encodeToString(session)) {
+                    secureSessionStore.clear()
+                    activeSession?.let { secureSessionStore.write(json.encodeToString(it)) }
+                }
+            } catch (failure: Exception) {
+                cancellation.addSuppressed(failure)
+            }
+        }
         throw cancellation
     } catch (error: Exception) {
         Result.failure(error)

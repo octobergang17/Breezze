@@ -146,7 +146,9 @@ export function parseSearch(raw: unknown): AddonTrack[] {
       artwork: optStr(t.artworkURL) ?? optStr(t.albumArtworkURL),
       format,
       audioQuality,
-      stream: streamURL ? parseStream({ ...t, url: streamURL }) : null,
+      // A denial may omit the URL. Keep it on the matching row until selection.
+      stream: streamURL || grantError(t.error) || isEncrypted(t.encrypted)
+        ? parseStream({ ...t, url: streamURL }) : null,
       downloadsAllowed: asFlag(t.allowDownloads),
       isDolbyAtmos: t.atmos === true || ATMOS_HINT.test(`${audioQuality} ${modes} ${format}`),
       isHiRes: HI_RES_HINT.test(`${audioQuality} ${format}`),
@@ -201,16 +203,22 @@ function transportOf(o: Json): AddonStream['transport'] {
   return null;
 }
 
+function isEncrypted(encrypted: unknown): boolean {
+  return encrypted != null && encrypted !== false && encrypted !== 0 &&
+    !(typeof encrypted === 'string' && ['', 'false', 'none', '0'].includes(encrypted.trim().toLowerCase()));
+}
+
+function grantError(value: unknown): string | null {
+  if (value == null || value === false || value === 0) return null;
+  if (typeof value === 'string') return value.trim() || null;
+  return 'Provider refused the stream';
+}
+
 export function parseStream(raw: unknown): AddonStream {
   const o = isObject(raw) ? raw : {};
   const format = str(o.format);
   const qualityText = `${str(o.quality)} ${str(o.streamQuality)} ${str(o.audioQuality)} ${format}`;
   const statedCodec = (optStr(o.codec) ?? optStr(o.fileCodec))?.toLowerCase() ?? null;
-  const encrypted = o.encrypted;
-  const isEncrypted =
-    encrypted != null && encrypted !== false && encrypted !== 0 &&
-    !(typeof encrypted === 'string' && ['', 'false', 'none', '0'].includes(encrypted.trim().toLowerCase()));
-
   const rate = num(o.sampleRate);
   const labelKhz = Number(KHZ_LABEL.exec(qualityText)?.[1]);
   const depth = num(o.bitDepth);
@@ -230,13 +238,13 @@ export function parseStream(raw: unknown): AddonStream {
     statedContainer: (optStr(o.container) ?? optStr(o.containerFormat))?.toLowerCase() ?? null,
     mimeType: optStr(o.mimeType),
     transport: transportOf(o),
-    isEncrypted,
+    isEncrypted: isEncrypted(o.encrypted),
     // Some publishers state kHz where the field is specified in Hz.
     sampleRateHz: rate && rate > 0 ? Math.trunc(rate < 1000 ? rate * 1000 : rate) : labelKhz > 0 ? Math.trunc(labelKhz * 1000) : null,
     bits: depth && depth > 0 ? Math.trunc(depth) : labelBits >= 8 && labelBits <= 32 ? labelBits : null,
     // Bits per second or kbps, whichever the addon used: nothing played here exceeds 3000 kbps.
     kbps: bitrate && bitrate > 0 ? Math.trunc(bitrate > 3000 ? bitrate / 1000 : bitrate) : labelKbps > 0 ? labelKbps : null,
     isDolbyAtmos: ATMOS_HINT.test(`${qualityText} ${modes} ${statedCodec ?? ''}`),
-    error: optStr(o.error),
+    error: grantError(o.error),
   };
 }

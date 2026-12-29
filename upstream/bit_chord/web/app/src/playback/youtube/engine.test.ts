@@ -37,6 +37,7 @@ vi.mock('./innertube', () => ({ getInnertube }));
 vi.mock('./botguard', () => ({}));
 
 import { YouTubeEngine } from './engine';
+import { AddonAccessDenied } from '@/addons/client';
 
 function grant(url: string) {
   return { url, transport: null, sourceName: 'Addon', durationSec: 200, configId: 'test', format: { codec: 'mp3' } };
@@ -138,6 +139,41 @@ it('reports a discovery recording as unavailable without opening raw YouTube aud
 
   expect(getInnertube).not.toHaveBeenCalled();
   expect(player.load).not.toHaveBeenCalled();
+});
+
+it('does not fall back to YouTube when Direct Source Stream receives an explicit provider refusal', async () => {
+  host.desktop = true;
+  const audio = document.createElement('audio');
+  vi.stubGlobal('HTMLMediaElement', { HAVE_FUTURE_DATA: 3 });
+  Object.defineProperty(audio, 'readyState', { value: 3 });
+  const engine = new YouTubeEngine(audio);
+  addonStreamFor.mockRejectedValue(new AddonAccessDenied('Subscription required'));
+
+  await expect(engine.load('catalog-id', {
+    autoplay: false,
+    meta: { title: 'Recording', artist: 'Artist', durationSec: 200, album: null, artworkUrl: null },
+  })).rejects.toThrow('Subscription required');
+
+  expect(getInnertube).not.toHaveBeenCalled();
+  expect(player.load).not.toHaveBeenCalled();
+});
+
+it('notifies the active fallback when a provider denial arrives after its wait deadline', async () => {
+  const engine = new YouTubeEngine(document.createElement('audio'));
+  const late = pendingGrant();
+  addonStreamFor.mockReturnValueOnce(late.promise);
+  const lookup = (engine as unknown as {
+    lookUp(meta: { title: string; artist: string; album: string | null; durationSec: number | null }): {
+      promise: Promise<unknown>;
+      onDenied: ((error: AddonAccessDenied) => void) | null;
+    };
+  }).lookUp({ title: 'Recording', artist: 'Artist', album: null, durationSec: 200 });
+  const onDenied = vi.fn();
+  lookup.onDenied = onDenied;
+  const refusal = new AddonAccessDenied('Subscription required');
+  late.reject(refusal);
+  await lookup.promise;
+  expect(onDenied).toHaveBeenCalledWith(refusal);
 });
 
 it('waits for a configured desktop add-on instead of using the undocumented provider fallback', async () => {

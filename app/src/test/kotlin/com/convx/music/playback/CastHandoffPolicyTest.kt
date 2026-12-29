@@ -97,4 +97,88 @@ class CastHandoffPolicyTest {
         policy.capture(first, "song", 0L, playing = true)
         assertEquals(CastHandoffDecision(0L, false), policy.finish(first, "song", true))
     }
+
+    @Test
+    fun oldReceiverAutoAdvanceCannotSupersedePendingPhoneSelection() {
+        val guard = CastSelectionGuard()
+        guard.begin("selected")
+
+        assertFalse(guard.accepts("old-auto-advance"))
+        assertTrue(guard.accepts("selected"))
+        assertTrue(guard.accepts("next-after-selection"))
+    }
+
+    @Test
+    fun newerPhoneSelectionSupersedesAnOlderPendingSelection() {
+        val guard = CastSelectionGuard()
+        guard.begin("first")
+        guard.begin("second")
+
+        assertFalse(guard.accepts("first"))
+        assertTrue(guard.accepts("second"))
+    }
+
+    @Test
+    fun rejectedReceiverQueueLoadReleasesOnlyItsPendingSelection() {
+        val guard = CastSelectionGuard()
+        guard.begin("rejected")
+        assertTrue(guard.cancel("rejected"))
+
+        // The receiver's still-active queue can now synchronize the local player.
+        assertTrue(guard.accepts("previous-queue-item"))
+    }
+
+    @Test
+    fun staleQueueLoadRejectionCannotReleaseANewerSelection() {
+        val guard = CastSelectionGuard()
+        guard.begin("first")
+        guard.begin("second")
+        assertFalse(guard.cancel("first"))
+
+        assertFalse(guard.accepts("old-queue-item"))
+        assertTrue(guard.accepts("second"))
+    }
+
+    @Test
+    fun staleCancellationCannotClearANewerSelection() {
+        val guard = CastSelectionGuard()
+        guard.begin("first")
+        guard.begin("second")
+        guard.cancel("first")
+
+        assertFalse(guard.accepts("first"))
+        assertTrue(guard.accepts("second"))
+    }
+
+    @Test
+    fun resumedSessionUsesTheReceiversCurrentRecordingForHandoff() {
+        val cursor = CastQueueCursor()
+        assertFalse(cursor.changed(1, "old"))
+        cursor.reset(resumed = true)
+        assertTrue(cursor.changed(2, "new"))
+        assertFalse(cursor.changed(2, "new"))
+        policy.requestDisconnect(first, true)
+        policy.capture(first, "new", 1234L, playing = true)
+        assertEquals(CastHandoffDecision(1234L, true), policy.finish(first, "new", true))
+    }
+
+    @Test
+    fun incompleteStatusDoesNotConsumeTheFirstResumedItem() {
+        val cursor = CastQueueCursor()
+        cursor.reset(resumed = true)
+        assertFalse(cursor.changed(0, "old"))
+        assertFalse(cursor.changed(4, null))
+        assertFalse(cursor.changed(4, " "))
+        assertTrue(cursor.changed(4, "new"))
+    }
+
+    @Test
+    fun newLocalSelectionSupersedesPendingResume() {
+        val cursor = CastQueueCursor()
+        cursor.reset(resumed = true)
+        cursor.reset()
+        assertFalse(cursor.changed(5, "previous"))
+        assertTrue(cursor.changed(6, "next"))
+        assertFalse(cursor.changed(6, "next"))
+    }
 }

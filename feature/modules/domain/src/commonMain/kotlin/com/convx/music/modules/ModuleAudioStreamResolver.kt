@@ -32,7 +32,7 @@ class ModuleAudioStreamResolver(
     override suspend fun resolve(track: PlaybackRequestTrack): Result<PlaybackAudioStream> {
         if (!isModuleProvider(track.providerId)) {
             if (track.providerId == "youtube_music") {
-                resolvePreferred(track)?.let { return Result.success(it) }
+                resolvePreferred(track)?.let { return it }
             }
             return resolveOriginal(track)
         }
@@ -64,11 +64,11 @@ class ModuleAudioStreamResolver(
         }
         // A new grant can replace an expired URL. Skip the rejected grant and
         // preserve same-recording checks for every enabled source considered.
-        resolvePreferred(track, rejectedUrl = failed.url)?.let { return Result.success(it) }
+        resolvePreferred(track, rejectedUrl = failed.url)?.let { return it }
         return resolveOriginal(track, failed.url)
     }
 
-    private suspend fun resolvePreferred(track: PlaybackRequestTrack, rejectedUrl: String? = null): PlaybackAudioStream? {
+    private suspend fun resolvePreferred(track: PlaybackRequestTrack, rejectedUrl: String? = null): Result<PlaybackAudioStream>? {
         val preferred = try {
             withTimeoutOrNull(MODULE_RESOLUTION_TIMEOUT_MS) {
                 modules.preferredStream(track) { stream ->
@@ -77,11 +77,12 @@ class ModuleAudioStreamResolver(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            if (failure.isModuleAccessDenied) return Result.failure(failure)
             null
         } ?: return null
         val durationMs = preferred.track.duration.takeIf { it > 0 }?.toLong()?.times(1_000L) ?: track.durationMs
-        return preferred.stream.playbackAudio(durationMs)
+        return Result.success(preferred.stream.playbackAudio(durationMs))
     }
 
     private suspend fun resolveOriginal(track: PlaybackRequestTrack, rejectedUrl: String? = null): Result<PlaybackAudioStream> =

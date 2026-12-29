@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PageHeader } from '@/components/PageHeader';
-import { pauseForSleep, usePlayer } from '@/state/player';
+import { bindOfflineMedia } from '@/state/player';
 import { listOfflineAudio, readOfflineMedia, removeOfflineAudio, saveOfflineMedia, localMediaKind, type OfflineRecord, type OfflineKind } from '@/playback/offlineLibrary';
 import { settingsUi } from './settingsStyles';
 
@@ -12,7 +12,7 @@ export default function OfflineAudioPage() {
   const [rows, setRows] = useState<OfflineRecord[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [active, setActive] = useState<{ id: string; url: string; name: string; kind: OfflineKind } | null>(null);
+  const [active, setActive] = useState<{ id: string; file: Blob; name: string; kind: OfflineKind } | null>(null);
   const [storage, setStorage] = useState<StorageEstimate | null>(null);
   const media = useRef<HTMLMediaElement | null>(null);
   const busyRef = useRef(false);
@@ -22,13 +22,18 @@ export default function OfflineAudioPage() {
   }
   useEffect(() => { void refresh().catch(() => setMessage('Could not open browser storage.')); }, []);
   useEffect(() => {
-    if (!active) return;
-    const url = active.url;
-    return () => URL.revokeObjectURL(url);
+    const element = media.current;
+    if (!active || !element) return;
+    const url = URL.createObjectURL(active.file);
+    const release = bindOfflineMedia(element);
+    element.src = url;
+    return () => {
+      release();
+      element.removeAttribute('src');
+      element.load();
+      URL.revokeObjectURL(url);
+    };
   }, [active]);
-  useEffect(() => usePlayer.subscribe((state) => {
-    if (['loading', 'playing', 'buffering'].includes(state.status)) media.current?.pause();
-  }), []);
   async function run(task: () => Promise<void>) {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -96,8 +101,8 @@ export default function OfflineAudioPage() {
         {active && <section className={settingsUi.group + ' mt-4 p-4'}>
           <p>{active.name}</p>
           {active.kind === 'video'
-            ? <video key={active.id} ref={(node) => { media.current = node; }} src={active.url} controls autoPlay playsInline className="mt-2 w-full max-h-[60vh] bg-black" onPlay={pauseForSleep} aria-label="Offline video player" />
-            : <audio key={active.id} ref={(node) => { media.current = node; }} src={active.url} controls autoPlay className="mt-2 w-full" onPlay={pauseForSleep} aria-label="Offline audio player" />}
+            ? <video key={active.id} ref={(node) => { media.current = node; }} controls autoPlay playsInline className="mt-2 w-full max-h-[60vh] bg-black" aria-label="Offline video player" />
+            : <audio key={active.id} ref={(node) => { media.current = node; }} controls autoPlay className="mt-2 w-full" aria-label="Offline audio player" />}
         </section>}
         <section className={settingsUi.group + ' mt-4'}>
           {!rows.length && <p className="p-4 text-secondary">No offline media yet.</p>}
@@ -106,8 +111,7 @@ export default function OfflineAudioPage() {
             <button disabled={busy} type="button" className={settingsUi.secondaryButton} aria-label={`Play ${row.name}`} onClick={() => void run(async () => {
               const recording = await readOfflineMedia(row.id);
               if (!recording) throw new Error('Missing recording');
-              pauseForSleep();
-              setActive({ id: row.id, url: URL.createObjectURL(recording.file), name: row.name, kind: recording.kind });
+              setActive({ id: row.id, file: recording.file, name: row.name, kind: recording.kind });
             })}>Play</button>
             <button disabled={busy} type="button" className={settingsUi.secondaryButton} aria-label={`Remove ${row.name}`} onClick={() => {
               if (!window.confirm('Remove this offline copy? Your original file is untouched.')) return;

@@ -1,12 +1,15 @@
 package com.music.spine
 
 import android.util.Log
+import com.convx.music.modules.ModuleAccessGuard
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.AsyncFunctionBinding
 import com.dokar.quickjs.binding.FunctionBinding
 import com.dokar.quickjs.binding.define
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -39,11 +42,13 @@ internal object QuickJsExecutor {
             .build()
     }
 
+    private class Engine(val js: QuickJs, val access: ModuleAccessGuard)
+
     private class Pool(source: String, val baseUrl: String) {
         val code by lazy { preprocessModuleCode(source) }
         val initialization = Mutex()
         val permits = Semaphore(ENGINES_PER_MODULE)
-        val idle = ArrayDeque<QuickJs>()
+        val idle = ArrayDeque<Engine>()
         var initialized = false
         var manifest = "{}"
         var users = 0
@@ -82,12 +87,13 @@ internal object QuickJsExecutor {
         }
     }
 
-    private suspend fun newEngine(pool: Pool): QuickJs = withContext(Dispatchers.Default) {
+    private suspend fun newEngine(pool: Pool): Engine = withContext(Dispatchers.Default) {
+        val access = ModuleAccessGuard()
         val qjs = QuickJs.create(Dispatchers.Default)
         qjs.maxStackSize = 512 * 1024L
         try {
             bindConsole(qjs)
-            bindAsyncFetch(qjs, pool.baseUrl)
+            bindAsyncFetch(qjs, pool.baseUrl, access)
             qjs.evaluate<String>(POLYFILLS)
             val code = pool.code
             qjs.evaluate<String>(
@@ -112,10 +118,13 @@ internal object QuickJsExecutor {
             val manifest = qjs.evaluate<String>(
                 "JSON.stringify({settings: __spine_mod.settings || {}, noStreamCache: !!__spine_mod.noStreamCache})",
             )
+            access.throwIfDenied()
             synchronized(engineLock) { pool.manifest = manifest }
-            qjs
+            Engine(qjs, access)
         } catch (e: Throwable) {
             qjs.close()
+            currentCoroutineContext().ensureActive()
+            access.throwIfDenied()
             throw e
         }
     }
@@ -126,7 +135,8 @@ internal object QuickJsExecutor {
         } ?: return Result.failure(IllegalStateException("Module $moduleId is not loaded"))
         return try {
             pool.permits.withPermit {
-                val qjs = synchronized(engineLock) { pool.idle.removeFirstOrNull() } ?: newEngine(pool)
+                val engine = synchronized(engineLock) { pool.idle.removeFirstOrNull() } ?: newEngine(pool)
+                val qjs = engine.js
                 var reusable = false
                 try {
                     val answer = withContext(Dispatchers.Default) {
@@ -150,15 +160,20 @@ internal object QuickJsExecutor {
                         )
                         qjs.evaluate<String>("__spine_resolved_json")
                     }
+                    engine.access.throwIfDenied()
                     val response = JSONObject(answer)
                     check(!response.has("error")) {
                         response.optString("error", "Module call failed")
                     }
                     reusable = true
                     Result.success(answer)
+                } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    engine.access.throwIfDenied()
+                    throw e
                 } finally {
                     synchronized(engineLock) {
-                        if (reusable && !pool.retired) pool.idle.addLast(qjs) else qjs.close()
+                        if (reusable && !pool.retired) pool.idle.addLast(engine) else qjs.close()
                     }
                 }
             }
@@ -183,7 +198,7 @@ internal object QuickJsExecutor {
     }
 
     private fun closeIdle(pool: Pool) {
-        while (pool.idle.isNotEmpty()) pool.idle.removeFirst().close()
+        while (pool.idle.isNotEmpty()) pool.idle.removeFirst().js.close()
     }
 
     fun unload(moduleId: String) = synchronized(engineLock) {
@@ -243,7 +258,7 @@ internal object QuickJsExecutor {
         }
     }
 
-    private suspend fun bindAsyncFetch(qjs: QuickJs, fetchBase: String) {
+    private suspend fun bindAsyncFetch(qjs: QuickJs, fetchBase: String, access: ModuleAccessGuard) {
         qjs.define("__spine") {
             asyncFunction("fetch", object : AsyncFunctionBinding<String> {
                 override suspend fun invoke(args: Array<Any?>): String {
@@ -251,10 +266,9 @@ internal object QuickJsExecutor {
                     val method = args[1]?.toString() ?: "GET"
                     val headersJson = args[2]?.toString() ?: "{}"
                     val body = args[3]?.toString()
+                    access.throwIfDenied()
                     val url = resolveUrl(rawUrl, fetchBase)
-
-
-                    val (statusCode, responseBody) = fetchUrl(url, method, headersJson, body)
+                    val (statusCode, responseBody) = fetchUrl(url, method, headersJson, body, access)
 
                     val respObj = org.json.JSONObject().apply {
                         put("status", statusCode)
@@ -327,7 +341,7 @@ internal object QuickJsExecutor {
         return if (base.isEmpty()) url else URI(base.trimEnd('/') + "/").resolve(url).toString()
     }
 
-    private suspend fun fetchUrl(url: String, method: String, headersJson: String, body: String?): Pair<Int, String> {
+    private suspend fun fetchUrl(url: String, method: String, headersJson: String, body: String?, access: ModuleAccessGuard): Pair<Int, String> {
         return try {
             val builder = Request.Builder()
                 .url(url)
@@ -375,7 +389,10 @@ internal object QuickJsExecutor {
 
                     override fun onResponse(call: Call, response: Response) {
                         try {
-                            val result = response.use { it.code to it.body.string() }
+                            val result = response.use {
+                                access.checkStatus(it.code)
+                                it.code to it.body.string()
+                            }
                             if (continuation.isActive) continuation.resume(result)
                         } catch (error: Exception) {
                             if (continuation.isActive) continuation.resumeWithException(error)

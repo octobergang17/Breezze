@@ -373,6 +373,17 @@ party/party_test.go   Capacity limits, queue limits, delta moves, step
 ```
 
 
+### Verify the local room protocol
+
+With the loopback-only container above running on port 8000, use a Python environment with `websockets` 16.0 installed. Run from the backend directory.
+
+```sh
+python -B tools/test_jam_probe.py
+python -B tools/jam_probe.py http://127.0.0.1:8000
+```
+
+The probe creates five temporary rooms on the selected test server. It waits 31 seconds between creations to respect the default per-address quota. Allow just over two minutes. It verifies queue order and capacity, host-only controls after a host disconnect, and preservation of the host’s AutoPlay setting. Each check requires a fresh WebSocket reply. Passing this probe establishes protocol behavior only. Device playback and synchronization require separate runtime tests.
+
 ### Shared Jam request quotas
 
 Party creation and presence pings use per-address fixed windows. A single instance can use the default in-process limiters. To share quota across backend instances, set `JAM_RATE_LIMIT_REDIS_URL` to a Redis 7 or later connection URL on each instance and use the same namespace and quota settings. Use `rediss://` when Redis is reachable outside a private service network. Store the connection URL in the deployment secret settings.

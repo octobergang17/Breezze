@@ -49,3 +49,50 @@ internal class CastHandoffPolicy<S : Any> {
         return CastHandoffDecision(result?.positionMs, successful && result?.resumeLocalPlayback == true)
     }
 }
+
+/**
+ * Keeps a phone-selected track authoritative while Cast is still reporting the old queue.
+ * The first status for the requested recording confirms the replacement; stale old-queue
+ * transitions are ignored without consuming the pending selection.
+ */
+internal class CastSelectionGuard {
+    private var pendingMediaId: String? = null
+
+    fun begin(mediaId: String) {
+        pendingMediaId = mediaId
+    }
+
+    fun accepts(mediaId: String?): Boolean {
+        val pending = pendingMediaId ?: return true
+        if (mediaId != pending) return false
+        pendingMediaId = null
+        return true
+    }
+
+    fun cancel(mediaId: String? = null): Boolean {
+        if (mediaId != null && pendingMediaId != mediaId) return false
+        if (pendingMediaId == null) return false
+        pendingMediaId = null
+        return true
+    }
+}
+
+/** A resumed receiver owns its current selection. A fresh queue is loaded from the phone. */
+internal class CastQueueCursor {
+    private var lastItem: Int? = null
+    private var reconcileFirst = false
+
+    fun reset(resumed: Boolean = false, baseline: Int? = null) {
+        lastItem = baseline
+        reconcileFirst = resumed
+    }
+
+    fun changed(item: Int, mediaId: String?): Boolean {
+        // Cast sometimes reports the item before the queue metadata arrives.
+        if (item <= 0 || mediaId.isNullOrBlank() || item == lastItem) return false
+        val sync = reconcileFirst || lastItem != null
+        lastItem = item
+        reconcileFirst = false
+        return sync
+    }
+}

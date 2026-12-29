@@ -10,6 +10,7 @@ import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { isLossless, summary } from '@/addons/format';
 import { mimeTypeFor, MEDIA_SCHEME, proxied } from '@/addons/media';
 import { addonStreamFor, clearAddonLookups, isAddonKey, streamForKey, type ResolvedAddonStream } from '@/addons/resolve';
+import { AddonAccessDenied } from '@/addons/client';
 import { activeAddons, ensureAddonsLoaded, lengthSlackSec, useAddons } from '@/addons/store';
 import {
   allowUpgrades,
@@ -109,6 +110,9 @@ interface Lookup {
   promise: Promise<ResolvedAddonStream | null>;
   settled: boolean;
   value: ResolvedAddonStream | null;
+  denied: AddonAccessDenied | null;
+  /** Installed after the direct-source wait expires; a later refusal still stops fallback playback. */
+  onDenied: ((error: AddonAccessDenied) => void) | null;
 }
 
 const targetOf = (meta: TrackMeta) => ({ title: meta.title, artist: meta.artist, album: meta.album, durationSec: meta.durationSec });
@@ -266,11 +270,22 @@ export class YouTubeEngine {
         // Direct Source Stream: the addons are waited for, and YouTube is the fallback.
         const resolved = await Promise.race([lookup.promise, sleep(LOOKUP_TIMEOUT_MS).then(() => null)]);
         this.checkCurrent(generation);
+        if (lookup.settled && lookup.denied) throw lookup.denied;
         if (resolved) {
           const fromAddon = await this.playAddon(await this.ensurePlayer(), videoId, resolved, meta, startSec, autoplay, generation, started);
           if (fromAddon) return fromAddon;
           addonFailed = true;
         } else if (!lookup.settled && YOUTUBE_MEDIA_AVAILABLE) {
+          // The wait deadline is not a permission bypass: if the outstanding
+          // lookup later reports an entitlement refusal, stop this fallback.
+          lookup.onDenied = (denied) => {
+            if (generation !== this.generation) return;
+            trackLog.e(`late addon access denial: ${describe(denied)}`, videoId);
+            void this.stop().finally(() => this.onFatal(videoId, describe(denied), false));
+          };
+          // Close the race where the denial arrived between the settled check
+          // above and installing the callback.
+          if (lookup.denied) lookup.onDenied(lookup.denied);
           trackLog.w(`no addon answered within ${LOOKUP_TIMEOUT_MS / 1000}s; starting on YouTube, still looking`, videoId);
         }
       }
@@ -393,9 +408,13 @@ export class YouTubeEngine {
   private lookUp(meta: TrackMeta): Lookup {
     const abort = new AbortController();
     this.trackAbort = abort;
-    const lookup: Lookup = { promise: Promise.resolve(null), settled: false, value: null };
+    const lookup: Lookup = { promise: Promise.resolve(null), settled: false, value: null, denied: null, onDenied: null };
     lookup.promise = addonStreamFor(targetOf(meta), abort.signal)
       .catch((error: unknown) => {
+        if (error instanceof AddonAccessDenied) {
+          lookup.denied = error;
+          lookup.onDenied?.(error);
+        }
         trackLog.w(`addon lookup failed: ${describe(error)}`);
         return null;
       })

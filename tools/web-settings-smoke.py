@@ -167,6 +167,56 @@ def check_custom_party_invite(browser):
         context.close()
 
 
+def check_offline_transport(page, kind):
+    """Exercise the actual element, including decoded audio and independent video frames."""
+    media = page.locator(f'{kind}[aria-label="Offline {kind} player"]')
+    media.evaluate("""element => {
+        element.pause();
+        element.currentTime = 1;
+    }""")
+    page.wait_for_function("""kind => {
+        const media = document.querySelector(kind + '[aria-label^="Offline"]');
+        return media.paused && !media.seeking && Math.abs(media.currentTime - 1) < 0.15;
+    }""", arg=kind, timeout=5000)
+    media.evaluate("""async element => {
+        const context = new AudioContext();
+        const analyser = context.createAnalyser();
+        context.createMediaElementSource(element).connect(analyser).connect(context.destination);
+        await context.resume();
+        const samples = new Float32Array(analyser.fftSize);
+        const canvas = document.createElement('canvas');
+        canvas.width = 40;
+        canvas.height = 30;
+        const pixels = canvas.getContext('2d', {willReadFrequently: true});
+        let sound = false;
+        const frames = new Set();
+        const sample = () => {
+            analyser.getFloatTimeDomainData(samples);
+            if (samples.some(x => Math.abs(x) > 0.01)) sound = true;
+            if (element.videoWidth && !element.seeking) {
+                pixels.drawImage(element, 0, 0, canvas.width, canvas.height);
+                frames.add(canvas.toDataURL());
+            }
+        };
+        const poll = setInterval(sample, 50);
+        try {
+            await element.play();
+            await new Promise((resolve, reject) => {
+                const timeout = setTimeout(() => reject(new Error('Playback did not end')), 12000);
+                element.addEventListener('ended', () => { clearTimeout(timeout); resolve(); }, {once: true});
+            });
+            if (!sound) throw new Error('No non-silent decoded audio');
+            if (element.tagName === 'VIDEO' && frames.size < 3) throw new Error('No moving frames');
+            if (element.error || Math.abs(element.duration - element.currentTime) > 0.2)
+                throw new Error('Media stopped before completion');
+        } finally {
+            clearInterval(poll);
+            await context.close();
+        }
+    }""")
+    print(f"Chromium: offline {kind} pause, seek, resume, decoded sound and completion passed")
+
+
 for attempt in range(60):
     try:
         with urlopen(BASE, timeout=2) as response:
@@ -448,6 +498,7 @@ with sync_playwright() as p:
         const audio = document.querySelector('audio[aria-label="Offline audio player"]');
         return audio && !audio.paused && !audio.error && audio.duration >= 3.9 && audio.currentTime >= 0.5;
     }""", timeout=15000)
+    check_offline_transport(page, "audio")
     page.on("dialog", lambda dialog: dialog.accept())
     page.get_by_role("button", name="Remove offline-test.wav", exact=True).press("Space")
     expect(page.get_by_text("No offline media yet.", exact=True)).to_be_visible()
@@ -468,6 +519,7 @@ with sync_playwright() as p:
         const v = document.querySelector('video[aria-label="Offline video player"]');
         return v && !v.paused && !v.error && v.videoWidth > 0 && v.currentTime >= 0.5;
     }""", timeout=20000)
+    check_offline_transport(page, "video")
     page.get_by_role("button", name=f"Remove {fixture.name}", exact=True).press("Space")
     expect(page.get_by_text("No offline media yet.", exact=True)).to_be_visible()
     context.set_offline(False)
