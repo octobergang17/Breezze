@@ -158,6 +158,24 @@ it('does not fall back to YouTube when Direct Source Stream receives an explicit
   expect(player.load).not.toHaveBeenCalled();
 });
 
+it('notifies the active fallback when a provider denial arrives after its wait deadline', async () => {
+  const engine = new YouTubeEngine(document.createElement('audio'));
+  const late = pendingGrant();
+  addonStreamFor.mockReturnValueOnce(late.promise);
+  const lookup = (engine as unknown as {
+    lookUp(meta: { title: string; artist: string; album: string | null; durationSec: number | null }): {
+      promise: Promise<unknown>;
+      onDenied: ((error: AddonAccessDenied) => void) | null;
+    };
+  }).lookUp({ title: 'Recording', artist: 'Artist', album: null, durationSec: 200 });
+  const onDenied = vi.fn();
+  lookup.onDenied = onDenied;
+  const refusal = new AddonAccessDenied('Subscription required');
+  late.reject(refusal);
+  await lookup.promise;
+  expect(onDenied).toHaveBeenCalledWith(refusal);
+});
+
 it('waits for a configured desktop add-on instead of using the undocumented provider fallback', async () => {
   vi.useFakeTimers();
   host.desktop = true;
