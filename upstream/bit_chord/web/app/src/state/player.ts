@@ -389,6 +389,9 @@ export function pauseForSleep(): void {
 }
 
 function pauseCatalog(): void {
+  // A sleep deadline or offline handoff is still a transport action in Listen Together.
+  // Locked listeners pause locally; hosts/unlocked listeners publish the pause intent.
+  const handledByLockedParty = partyHooks?.onLockedTransport(false) ?? false;
   // Invalidate a pending handoff and stop the spare deck before pausing the front one.
   cancelCrossfade();
   const { status } = usePlayer.getState();
@@ -404,6 +407,7 @@ function pauseCatalog(): void {
     }
     usePlayer.setState({ status: 'paused' });
   }
+  if (!handledByLockedParty && partyHooks?.inParty()) intent();
 }
 
 function applyVolumes() {
