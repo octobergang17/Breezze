@@ -74,7 +74,7 @@ internal object ModulePlaybackResolver {
             // in configured order, so a fast secondary cannot outrank the primary.
             resolveFromModuleIndexes<Match>(
                 enabledOrder = enabledOrder,
-                sources = sourceUrls,
+                sources = sourceUrls.distinct(),
                 fetchIndex = ModuleManager.shared::fetchIndex,
                 isCurrent = { candidate ->
                     candidate.stream.expiresAt?.let { it > System.currentTimeMillis() / 1000 } ?: true
