@@ -122,7 +122,7 @@ class CastHandoffPolicyTest {
     fun rejectedReceiverQueueLoadReleasesOnlyItsPendingSelection() {
         val guard = CastSelectionGuard()
         guard.begin("rejected")
-        guard.cancel("rejected")
+        assertTrue(guard.cancel("rejected"))
 
         // The receiver's still-active queue can now synchronize the local player.
         assertTrue(guard.accepts("previous-queue-item"))
@@ -133,7 +133,7 @@ class CastHandoffPolicyTest {
         val guard = CastSelectionGuard()
         guard.begin("first")
         guard.begin("second")
-        guard.cancel("first")
+        assertFalse(guard.cancel("first"))
 
         assertFalse(guard.accepts("old-queue-item"))
         assertTrue(guard.accepts("second"))
