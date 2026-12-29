@@ -69,8 +69,11 @@ internal class CastSelectionGuard {
         return true
     }
 
-    fun cancel(mediaId: String? = null) {
-        if (mediaId == null || pendingMediaId == mediaId) pendingMediaId = null
+    fun cancel(mediaId: String? = null): Boolean {
+        if (mediaId != null && pendingMediaId != mediaId) return false
+        if (pendingMediaId == null) return false
+        pendingMediaId = null
+        return true
     }
 }
 
