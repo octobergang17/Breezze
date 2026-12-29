@@ -268,15 +268,24 @@ export async function addonStreamFor(
     !expired(stream) && sources.some((source) => source.id === stream.configId && currentSource(source));
   try {
     let best: ResolvedAddonStream | null = null;
+    let denied: AddonAccessDenied | null = null;
     for (const run of runs) {
       const answer = await Promise.race([run, cancelled]);
       if (lookup.signal.aborted || !useAddons.getState().playFromAddons) return null;
-      if (answer instanceof AddonAccessDenied) break;
+      if (answer instanceof AddonAccessDenied) {
+        denied = answer;
+        break;
+      }
       if (!answer || !valid(answer)) continue;
       if (!answer.belowRequest) return answer;
       if (!best || !valid(best) || isBetter(answer.format, best.format)) best = answer;
     }
-    return best && valid(best) ? best : null;
+    // A refusal from the highest-priority source is not an ordinary miss.
+    // Preserve it for the caller so Direct Source Stream cannot silently
+    // substitute YouTube or a lower-priority source.
+    if (best && valid(best)) return best;
+    if (denied) throw denied;
+    return null;
   } finally {
     // Stop remaining candidate searches without cancelling calls shared with other consumers.
     signal?.removeEventListener('abort', stop);
