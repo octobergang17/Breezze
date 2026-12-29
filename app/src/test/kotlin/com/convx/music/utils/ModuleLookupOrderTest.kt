@@ -4,6 +4,7 @@ import com.convx.music.modules.ModuleHttpException
 import com.music.spine.SpineModule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -88,14 +89,13 @@ class ModuleLookupOrderTest {
     }
 
     @Test fun fastSecondaryLookupCannotOutrankDelayedPrimaryIndex() = runBlocking {
-        val releasePrimary = CompletableDeferred<Unit>()
         val secondaryStarted = CompletableDeferred<Unit>()
         val result = resolveFromModuleIndexes(
             enabledOrder = order,
             sources = listOf("primary-index", "secondary-index"),
             fetchIndex = { source ->
                 if (source == "primary-index") {
-                    releasePrimary.await()
+                    delay(50)
                     Result.success(listOf(primary))
                 } else {
                     Result.success(listOf(secondary))
