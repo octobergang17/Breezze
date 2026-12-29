@@ -37,6 +37,7 @@ vi.mock('./innertube', () => ({ getInnertube }));
 vi.mock('./botguard', () => ({}));
 
 import { YouTubeEngine } from './engine';
+import { AddonAccessDenied } from '@/addons/client';
 
 function grant(url: string) {
   return { url, transport: null, sourceName: 'Addon', durationSec: 200, configId: 'test', format: { codec: 'mp3' } };
@@ -135,6 +136,23 @@ it('reports a discovery recording as unavailable without opening raw YouTube aud
   await expect(engine.load('catalog-id', { isVideo: true })).rejects.toThrow('YouTube playback is unavailable');
   await expect(engine.videoStream()).resolves.toBeNull();
   await engine.warm();
+
+  expect(getInnertube).not.toHaveBeenCalled();
+  expect(player.load).not.toHaveBeenCalled();
+});
+
+it('does not fall back to YouTube when Direct Source Stream receives an explicit provider refusal', async () => {
+  host.desktop = true;
+  const audio = document.createElement('audio');
+  vi.stubGlobal('HTMLMediaElement', { HAVE_FUTURE_DATA: 3 });
+  Object.defineProperty(audio, 'readyState', { value: 3 });
+  const engine = new YouTubeEngine(audio);
+  addonStreamFor.mockRejectedValue(new AddonAccessDenied('Subscription required'));
+
+  await expect(engine.load('catalog-id', {
+    autoplay: false,
+    meta: { title: 'Recording', artist: 'Artist', durationSec: 200, album: null, artworkUrl: null },
+  })).rejects.toThrow('Subscription required');
 
   expect(getInnertube).not.toHaveBeenCalled();
   expect(player.load).not.toHaveBeenCalled();
