@@ -99,6 +99,37 @@ class CastHandoffPolicyTest {
     }
 
     @Test
+    fun oldReceiverAutoAdvanceCannotSupersedePendingPhoneSelection() {
+        val guard = CastSelectionGuard()
+        guard.begin("selected")
+
+        assertFalse(guard.accepts("old-auto-advance"))
+        assertTrue(guard.accepts("selected"))
+        assertTrue(guard.accepts("next-after-selection"))
+    }
+
+    @Test
+    fun newerPhoneSelectionSupersedesAnOlderPendingSelection() {
+        val guard = CastSelectionGuard()
+        guard.begin("first")
+        guard.begin("second")
+
+        assertFalse(guard.accepts("first"))
+        assertTrue(guard.accepts("second"))
+    }
+
+    @Test
+    fun staleCancellationCannotClearANewerSelection() {
+        val guard = CastSelectionGuard()
+        guard.begin("first")
+        guard.begin("second")
+        guard.cancel("first")
+
+        assertFalse(guard.accepts("first"))
+        assertTrue(guard.accepts("second"))
+    }
+
+    @Test
     fun resumedSessionUsesTheReceiversCurrentRecordingForHandoff() {
         val cursor = CastQueueCursor()
         assertFalse(cursor.changed(1, "old"))
