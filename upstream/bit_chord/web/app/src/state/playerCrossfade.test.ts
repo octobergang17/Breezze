@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
-import { expect, it, vi } from 'vitest';
-import { bindOfflineMedia, getAudio, pauseForSleep, usePlayer } from './player';
+import { afterEach, expect, it, vi } from 'vitest';
+import { bindOfflineMedia, getAudio, pauseForSleep, setPartyHooks, usePlayer } from './player';
+
+afterEach(() => setPartyHooks(null));
 
 const { stopped, nextLoad } = vi.hoisted(() => ({ stopped: vi.fn(), nextLoad: vi.fn<() => Promise<void>>() }));
 vi.mock('@/playback/youtube/videoDeck', () => ({ followVideo: vi.fn() }));
@@ -62,6 +64,49 @@ it.each(['sleep', 'offline'] as const)('cancels a pending crossfade on %s withou
     expect(front.paused).toBe(true);
     expect(usePlayer.getState()).toMatchObject({ status: 'paused', index: 0 });
   } finally { release(); }
+});
+
+it('publishes sleep pauses and offline handoffs through Listen Together transport hooks', async () => {
+  const onIntent = vi.fn();
+  const onLockedTransport = vi.fn(() => false);
+  setPartyHooks({ onIntent, onLockedTransport, shouldDeferPlay: () => false, inParty: () => true });
+  usePlayer.setState({ crossfadeSec: 0, preferMusicOnly: false, automix: false, autoplay: false, shuffle: false });
+  usePlayer.getState().playTracks(tracks, 0, { title: 'Test', type: 'other' });
+  await vi.waitFor(() => expect(usePlayer.getState().status).toBe('playing'));
+  onIntent.mockClear();
+  onLockedTransport.mockClear();
+
+  pauseForSleep();
+  expect(onLockedTransport).toHaveBeenCalledWith(false);
+  expect(onIntent).toHaveBeenCalledTimes(1);
+
+  const local = document.createElement('audio');
+  const release = bindOfflineMedia(local);
+  try {
+    onIntent.mockClear();
+    onLockedTransport.mockClear();
+    local.dispatchEvent(new Event('play'));
+    expect(onLockedTransport).toHaveBeenCalledWith(false);
+    expect(onIntent).toHaveBeenCalledTimes(1);
+  } finally {
+    release();
+  }
+});
+
+it('keeps a locked listener pause local instead of publishing a host transport intent', async () => {
+  const onIntent = vi.fn();
+  const onLockedTransport = vi.fn(() => true);
+  setPartyHooks({ onIntent, onLockedTransport, shouldDeferPlay: () => false, inParty: () => true });
+  usePlayer.setState({ crossfadeSec: 0, preferMusicOnly: false, automix: false, autoplay: false, shuffle: false });
+  usePlayer.getState().playTracks(tracks, 0, { title: 'Test', type: 'other' });
+  await vi.waitFor(() => expect(usePlayer.getState().status).toBe('playing'));
+  onIntent.mockClear();
+  onLockedTransport.mockClear();
+
+  pauseForSleep();
+
+  expect(onLockedTransport).toHaveBeenCalledWith(false);
+  expect(onIntent).not.toHaveBeenCalled();
 });
 
 it('stops the outgoing deck and pauses the incoming one during a running crossfade', async () => {
