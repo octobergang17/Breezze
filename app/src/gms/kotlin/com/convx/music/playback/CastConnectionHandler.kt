@@ -79,6 +79,7 @@ class CastConnectionHandler(
     private var currentMediaId: String? = null
     private val queueCursor = CastQueueCursor()
     private val queueLoader = CastQueueLoader()
+    private val selectionGuard = CastSelectionGuard()
 
     // A seek originating on the receiver must not suppress a subsequent tap on another track.
     val isSyncingFromCast: Boolean
@@ -130,7 +131,8 @@ class CastConnectionHandler(
         val items = status.queueItems
         val index = items.indexOfFirst { it.itemId == status.currentItemId }
         val mediaId = items.getOrNull(index)?.media?.customData?.optString("mediaId")
-        if (mediaId.isNullOrBlank() || !queueCursor.changed(status.currentItemId, mediaId) || mediaId == currentMediaId) return
+        if (mediaId.isNullOrBlank() || !selectionGuard.accepts(mediaId)) return
+        if (!queueCursor.changed(status.currentItemId, mediaId) || mediaId == currentMediaId) return
         cancelQueueLoad()
         syncLocalPlayer(mediaId)
         if (items.lastIndex - index < CAST_QUEUE_CONTEXT_ITEMS) extendQueueIfNeeded(items)
@@ -225,6 +227,7 @@ class CastConnectionHandler(
         sessionScope?.cancel()
         sessionScope = null
         queueLoader.cancel()
+        selectionGuard.cancel()
         remoteMediaClient?.unregisterCallback(remoteMediaClientCallback)
         remoteMediaClient = null
         currentMediaId = null
@@ -393,6 +396,7 @@ class CastConnectionHandler(
         val client = remoteMediaClient ?: return
         val player = musicService.player
         queueCursor.reset()
+        selectionGuard.begin(metadata.id)
         currentMediaId = metadata.id
         _castIsBuffering.value = true
         queueLoader.replace(
@@ -414,13 +418,15 @@ class CastConnectionHandler(
             },
             onFailure = {
                 Timber.w("Cast queue load failed (%s)", it.javaClass.simpleName)
+                selectionGuard.cancel(metadata.id)
                 _castIsBuffering.value = false
-                currentMediaId = null
+                if (currentMediaId == metadata.id) currentMediaId = null
             },
         ) { queue ->
             if (queue == null || player.currentMediaItem?.mediaId != metadata.id) {
+                selectionGuard.cancel(metadata.id)
                 _castIsBuffering.value = false
-                currentMediaId = null
+                if (currentMediaId == metadata.id) currentMediaId = null
                 return@replace
             }
             queueCursor.reset()
@@ -486,6 +492,7 @@ class CastConnectionHandler(
         val currentItemId = mediaStatus.currentItemId
         val currentIndex = queueItems.indexOfFirst { it.itemId == currentItemId }
         
+        selectionGuard.cancel()
         cancelQueueLoad()
         syncLocalPlayer(mediaId)
         if (targetIndex != currentIndex) {
@@ -502,6 +509,7 @@ class CastConnectionHandler(
             val queueItems = mediaStatus.queueItems
             val currentIndex = queueItems.indexOfFirst { it.itemId == currentItemId }
             if (currentIndex >= 0 && currentIndex < queueItems.size - 1) {
+                selectionGuard.cancel()
                 cancelQueueLoad()
                 queueCursor.reset(baseline = currentItemId)
                 client.queueNext(org.json.JSONObject())
@@ -526,6 +534,7 @@ class CastConnectionHandler(
             val queueItems = mediaStatus.queueItems
             val currentIndex = queueItems.indexOfFirst { it.itemId == currentItemId }
             if (currentIndex > 0) {
+                selectionGuard.cancel()
                 cancelQueueLoad()
                 queueCursor.reset(baseline = currentItemId)
                 client.queuePrev(org.json.JSONObject())
