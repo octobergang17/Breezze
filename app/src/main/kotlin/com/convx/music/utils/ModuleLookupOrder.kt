@@ -70,7 +70,7 @@ internal suspend fun <T : Any> resolveFromModuleIndexes(
     val modules = linkedMapOf<String, SpineModule>()
     val lookups = linkedMapOf<String, kotlinx.coroutines.Deferred<T?>>()
     var received = 0
-    var denied: Exception? = null
+    var denied: Throwable? = null
 
     suspend fun receiveIndex() {
         val (_, result) = completed.receive()
